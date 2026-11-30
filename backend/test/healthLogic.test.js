@@ -118,14 +118,30 @@ test('reminder: the active routine sets both limits', () => {
   assert.deepEqual([stand.action, stand.limitMinutes, stand.minutesInPosition], ['sit', 10, 11]);
 });
 
-test('minutesBetween: counts from midnight using the row before it', () => {
+test('minutesBetween: counts from the first row recorded today, not from midnight', () => {
   const rows = [
     { position: 'sitting', recorded_at: new Date(T0 - 60 * MIN).toISOString() },
     { position: 'standing', recorded_at: new Date(T0 + 30 * MIN).toISOString() },
     { position: 'sitting', recorded_at: new Date(T0 + 50 * MIN).toISOString() },
   ];
-  assert.deepEqual(minutesBetween(rows, T0, T0 + 90 * MIN), { sittingMinutes: 70, standingMinutes: 20 });
+  assert.deepEqual(minutesBetween(rows, T0, T0 + 90 * MIN), { sittingMinutes: 40, standingMinutes: 20 });
   assert.deepEqual(minutesBetween([], T0, T0 + MIN), { sittingMinutes: 0, standingMinutes: 0 });
+});
+
+test('minutesBetween: a desk left low overnight does not show hours of sitting at 09:00', () => {
+  const midnight = Date.UTC(2026, 10, 30, 0, 0, 0);
+  const nine = midnight + 9 * 60 * MIN;
+  const rows = [{ position: 'sitting', recorded_at: new Date(midnight - 3 * 60 * MIN).toISOString() }]; // 21:00 yesterday
+  assert.deepEqual(minutesBetween(rows, midnight, nine), { sittingMinutes: 0, standingMinutes: 0 });
+  // the backend has watched the desk since 08:50 today: only those minutes count
+  assert.deepEqual(minutesBetween(rows, midnight, nine, nine - 10 * MIN), { sittingMinutes: 10, standingMinutes: 0 });
+  // watched since yesterday: still nothing before the first row of today
+  assert.deepEqual(minutesBetween(rows, midnight, nine, midnight - MIN), { sittingMinutes: 0, standingMinutes: 0 });
+});
+
+test('tracker: snapshot has the time of the first sample', () => {
+  const { tracker } = run(hold(720, 30));
+  assert.equal(tracker.snapshot().firstSeenAt, T0);
 });
 
 test('config: env overrides the defaults, bad values fall back', () => {

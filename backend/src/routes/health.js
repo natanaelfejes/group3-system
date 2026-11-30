@@ -27,7 +27,7 @@ export function healthRouter(monitor, config) {
         if (last) period = { position: last.position, since: new Date(last.recorded_at).getTime() };
       }
       const routine = await getActiveRoutine(userId);
-      const today = minutesBetween(await getHealthWithPrevious(userId, new Date(startOfDay)), startOfDay, now);
+      const today = minutesBetween(await getHealthWithPrevious(userId, new Date(startOfDay)), startOfDay, now, live?.firstSeenAt);
       const lastMovedAt = live?.lastMovedAt ?? null;
       res.json({
         userId,

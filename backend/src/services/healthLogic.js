@@ -38,10 +38,12 @@ export function createTracker(config = {}, seed = null) {
   let candidate = null; // { position, since }: a different class that is not yet confirmed
   let lastHeight = null;
   let lastMovedAt = null;
+  let firstSeenAt = null;
 
   return {
     observe(heightMm) {
       const t = now();
+      firstSeenAt ??= t;
       const moved = lastHeight !== null && Math.abs(heightMm - lastHeight) > moveEpsMm;
       lastHeight = heightMm;
       if (moved) lastMovedAt = t;
@@ -64,7 +66,7 @@ export function createTracker(config = {}, seed = null) {
       candidate = null;
       return { position, since };
     },
-    snapshot: () => ({ position, since, lastMovedAt }),
+    snapshot: () => ({ position, since, lastMovedAt, firstSeenAt }),
   };
 }
 
@@ -86,17 +88,22 @@ export function dueReminder(period, routine, nowMs, config = {}) {
   };
 }
 
-// Sitting and standing minutes between startMs and nowMs from health rows (any order).
-// The row before startMs (if any) must be included: it says what the user was doing at startMs.
-export function minutesBetween(healthRows, startMs, nowMs) {
+// Minutes at sitting height and at standing height between startMs (midnight) and nowMs, from health rows.
+// Counting starts at the first row recorded today. With no row today, it starts when the backend first saw
+// the desk (trackedSinceMs), if that was today; otherwise there is nothing to count. Without this, a desk left
+// low overnight would show hours of "sitting" at 09:00. The row before startMs only supplies the position.
+export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null) {
   const sorted = healthRows
     .map((r) => ({ position: r.position, t: new Date(r.recorded_at).getTime() }))
     .sort((a, b) => a.t - b.t);
+  const firstToday = sorted.find((r) => r.t >= startMs)?.t;
+  const countFrom = firstToday ?? (trackedSinceMs >= startMs ? trackedSinceMs : null);
   const ms = { sitting: 0, standing: 0 };
-  sorted.forEach((row, i) => {
-    const from = Math.max(row.t, startMs);
-    const to = Math.min(sorted[i + 1]?.t ?? nowMs, nowMs);
-    if (to > from) ms[row.position] += to - from;
-  });
+  if (countFrom !== null)
+    sorted.forEach((row, i) => {
+      const from = Math.max(row.t, countFrom);
+      const to = Math.min(sorted[i + 1]?.t ?? nowMs, nowMs);
+      if (to > from) ms[row.position] += to - from;
+    });
   return { sittingMinutes: Math.floor(ms.sitting / 60_000), standingMinutes: Math.floor(ms.standing / 60_000) };
 }
