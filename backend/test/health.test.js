@@ -164,3 +164,15 @@ dbTest('simulator unreachable: the server stays up and the endpoint still answer
   assert.equal(b.position, 'sitting');
   assert.equal(b.lastMovedAt, null);
 });
+
+dbTest('a health row stamped in the future never gives negative minutes', async () => {
+  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0' });
+  await db.query(`update health set recorded_at = now() + interval '10 minutes' where user_id = $1`, [USER_B]);
+  try {
+    const b = await (await fetch(`${url}/api/health/${USER_B}`)).json();
+    assert.equal(b.minutesInPosition, 0);
+  } finally {
+    await db.query(`update health set recorded_at = now() - interval '50 minutes' where user_id = $1`, [USER_B]);
+  }
+});

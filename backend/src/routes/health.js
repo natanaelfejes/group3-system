@@ -57,7 +57,7 @@ export function healthRouter(monitor, config) {
         userId,
         position: period?.position ?? null,
         since: period ? new Date(period.since).toISOString() : null,
-        minutesInPosition: period ? Math.floor((now - period.since) / 60_000) : null,
+        minutesInPosition: period ? Math.max(0, Math.floor((now - period.since) / 60_000)) : null, // not negative if the row's clock is ahead
         reminder: dueReminder(period, routine, now, config),
         today,
         // for the "stand now" button: PUT /api/desks/:deskId/position with { position_mm: standHeightMm }
