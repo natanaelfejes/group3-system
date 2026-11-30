@@ -15,8 +15,9 @@ export function MaintenanceDeskPage() {
     const [openPopup, setOpenPopup] = useState<boolean>(false);
 
     useEffect(() => {
+        if (!id) return;
         let ignore = false;
-        getDesk(id ?? "")
+        getDesk(id)
             .then((loaded) => { if (!ignore) setLoadedDesk(loaded); })
             .catch(() => { if (!ignore) setFailedId(id); });
         return () => { ignore = true; };

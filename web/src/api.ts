@@ -22,7 +22,9 @@ async function get<T>(path: string): Promise<T> {
 export async function getDesks(): Promise<DeskData[]> {
   const ids = await get<string[]>('/api/desks')
   const results = await Promise.allSettled(ids.map(getDesk))
-  return results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+  const desks = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+  if (ids.length > 0 && desks.length === 0) throw new Error('No desk could be loaded')
+  return desks
 }
 
 export function getDesk(id: string): Promise<DeskData> {
