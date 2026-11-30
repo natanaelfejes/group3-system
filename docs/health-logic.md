@@ -1,6 +1,6 @@
 # Health logic: architecture note
 
-The backend turns desk height into sit/stand periods, stores them in the `health` table and tells the dashboard when a reminder is due. It only knows the desk, never the person: "sitting" always means "the desk is at sitting height".
+The backend turns desk height into sit/stand periods, stores them in the `health` table and tells the dashboard when a reminder is due. It reads the desk, not the person: "sitting" means "the desk is at sitting height". But a desk MAC identifies one person (`desks.user_id` is unique), so everything below that is tied to a desk or a user id is personal data, and is handled that way.
 
 ## Components
 
@@ -9,10 +9,10 @@ The backend turns desk height into sit/stand periods, stores them in the `health
 | Pure logic | `backend/src/services/healthLogic.js` | Threshold + buffer + settle time, reminder rule, minutes per day, stand height. No I/O, injectable clock, fully unit-tested. |
 | Monitor loop | `backend/src/services/healthMonitor.js` | Every poll: list assigned desks, read each height, feed a per-user tracker, write confirmed changes. Dependencies are injected, so it is tested with fakes. |
 | Repository | `backend/src/repositories/health.js` | `recordPositionAt`, `getLastHealth`, `getHealthWithPrevious` on the `health` table. |
-| Routes | `backend/src/routes/health.js` | `GET /api/health/:userId` and `GET /api/health/activity`. |
+| Routes | `backend/src/routes/health.js` | `GET /api/health/:userId` and `GET /api/health/activity` (admin switch, see Endpoints). |
 | Presence | `routes/presence.js`, `services/presence.js`, `web/src/presence.ts` | Heartbeat route, in-memory store, browser hook. See "Presence signal". |
 | Dashboard card | `web/src/pages/DashboardPage.tsx` | Polls the status every 5 s, shows desk height time, last movement, the reminder and the "Stand now" button. |
-| Admin list | `web/src/pages/admin/AdminDesksPage.tsx` | One row per desk: "moved N min ago", "idle N min" or "no data". |
+| Admin lists | `web/src/pages/admin/AdminDesksPage.tsx` | Desk activity ("moved N min ago", "idle N min", "no data") and user activity. Shows "Admin data is switched off." on 404 or 503. |
 
 ## Data flow
 
@@ -62,27 +62,47 @@ Due when the current period reaches its limit: the active routine's `sit_minutes
 - `reminder` is `null` when nothing is due. `lastMovedAt` is `null` until the desk has moved since the backend started.
 - `deskId` and `standHeightMm` are for "Stand now": `PUT /api/desks/:deskId/position` with `{"position_mm": standHeightMm}`. The height is the active routine's standing preset (cm times 10, clamped to 680-1320 mm), else 1100 mm.
 
-`GET /api/health/activity` returns one row per desk with a MAC address: `{deskId, manufacturer, lastMovedMinutesAgo}`, and nothing else (no height, no person, no reminder). The admin page shows "moved N min ago" up to 10 min, "idle N min" after that, "no data" when null.
+`GET /api/health/activity` returns one row per desk with a MAC address: `{deskId, manufacturer, lastMovedMinutesAgo}` (no height, no name, no reminder). Because a desk MAC identifies one person, this is a list of personal data for every worker, including people who never opted in to anything. It is **only served when `ENABLE_USER_ADMIN_API=1`** (the switch of the users admin routes, off by default) and answers 404 otherwise. The admin page shows "moved N min ago" up to 10 min, "idle N min" after that, "no data" when null.
+
+**Demo:** the admin lists need `ENABLE_USER_ADMIN_API=1` in `.env` (docker-compose passes it through, empty = off). Set it only on your own machine or for the demo: there is no auth, and nginx exposes `/api/` publicly.
+
+`GET /api/health/:userId` stays open because the dashboard card needs it, until PR #13 gives it a login (see the checklist below). Anyone who knows a user id can read that person's position and times.
 
 ## Presence signal
 
-Answers one question for an admin: did this person use HeightHub, or did their desk move, in the last few minutes?
+Answers one question for an admin: did this person use HeightHub recently? Only people who opted in and have a fresh app heartbeat are listed.
 
-- **Measured:** the time of the last input (mouse move, key press, scroll, click, tab becoming visible) in the user's own HeightHub browser tab, and the time the desk last moved (from the monitor).
-- **Not measured:** which keys, any text, pointer coordinates, screenshots, other tabs or apps, where the person is. No history, no per-day totals, no ranking (the admin list is sorted by name).
-- **Status rule** (`presenceStatus` in `healthLogic.js`): `active` if app input or a desk move is under 5 min old. `idle` if both are 5 min or older. `unknown` if there is no heartbeat and no desk data, or the heartbeat is over 30 min old and there is no desk data. `minutesAgo` counts from the newer of the two and `source` (`app` or `desk`) names it. Env: `HEALTH_ACTIVE_WINDOW_MIN` (5), `HEALTH_PRESENCE_STALE_MIN` (30).
-- **Flow:** the browser notes input with a 1 s throttle, and every 30 s, only if there was input since the last send, posts `{userId}` to `POST /api/presence/heartbeat` (204, 400 for a bad uuid or body, 413 over 1 kB). The backend keeps one timestamp per user in memory (at most 5000 users). `GET /api/presence` returns `[{userId, name, status, source, minutesAgo}]` for users who sent a heartbeat and exist in `users`.
-- **Consent:** off by default. Settings has an "Activity sharing" switch stored in the browser (`localStorage`, `heighthub.shareActivity`). While off, no listener is attached and nothing is sent. While on, the health card says "Your admin can see whether you are active."
-- **Limits:** a web page sees only its own tab, so "active" means "used the app", never "at the desk". The consent lives in the browser; a server-side consent flag has to come with the login work, and until then a script can post heartbeats for any user id. Memory only: a backend restart clears it. No auth yet (PR #13): `GET /api/presence` must go behind the admin role and the heartbeat behind the logged-in user.
-- **GDPR:** opt-in, data minimisation (one timestamp per user, in memory, no content captured), and the user can switch it off at any time.
+- **Measured:** the time of the last input (mouse move, key press, scroll, click, tab becoming visible) in the user's own HeightHub browser tab, and the time the desk last moved (from the monitor, used only for people who also have a fresh heartbeat).
+- **Not measured:** which keys, any text, pointer coordinates, screenshots, other tabs or apps, where the person is. No history, no per-day totals, no ranking (the list is sorted by name).
+- **Status rule** (`presenceStatus` in `healthLogic.js`): `unknown` without an app heartbeat, or one over 30 min old (desk movement alone never shows a person). Otherwise `active` if app input or a desk move is under 5 min old, else `idle`. `minutesAgo` counts from the newer of the two and `source` (`app` or `desk`) names it. Env: `HEALTH_ACTIVE_WINDOW_MIN` (5), `HEALTH_PRESENCE_STALE_MIN` (30).
+- **Flow:** every 30 s, only if there was input since the last send and the user's own switch is on, the browser posts `{userId}` to `POST /api/presence/heartbeat` (204, 400 for a bad uuid or body, 413 over 1 kB). Switching off sends `DELETE /api/presence/heartbeat` with the same body (204), which removes the entry at once. The backend keeps one timestamp per user in memory (at most 5000). `GET /api/presence` returns `[{name, status, source, minutesAgo}]` (no user id) and is only mounted when `ENABLE_USER_ADMIN_API=1`.
+- **Consent:** off by default, per user: Settings stores the switch under `heighthub.shareActivity.<userId>` in the browser and only the current user's flag is read. While off, no listener is attached and nothing is sent. While on, the health card says "Your admin can see whether you are active."
+
+## GDPR
+
+Opt-in: nothing is sent until the person switches it on, and they can switch it off at any time, which also deletes their entry. Purpose: let an admin see whether people are using the system. Data minimisation: one timestamp per user, no content. Retention: in memory only, dropped after 30 minutes without a heartbeat, gone on restart. Transparency: Settings lists what is sent and who sees it. Sit and stand minutes tied to a named person could be argued to be wellbeing data; they are not medical data, but treat them with the same care.
 
 ## Limits
 
-- Desk height and movement are the only desk signals, plus the opt-in app input above. Nobody can tell whether a person is at the desk, so the UI shows desk height time and "last moved" only.
+- Desk height and movement are the only desk signals, plus the opt-in app input. Neither says whether a person is at the desk, so the UI shows desk height time and "last moved" only.
 - Last-moved is in memory: it resets when the backend restarts and is `null` until the next movement.
 - After a restart the loop continues from the last `health` row; downtime counts as one continuous period.
 - Only desks with both a `mac_address` and a `user_id` are tracked. One poll per desk per interval, not load-tested.
-- No authentication yet: both endpoints are open like `/api/desks`. `/api/health/activity` must go behind the admin role, and `/api/health/:userId` behind the logged-in user, once PR #13 lands. The dashboard reads the user id from the saved login; the demo login id is not a uuid, so the card shows a quiet "no health data" line until real login exists.
+- No auth yet: while there is none, anyone can forge or erase presence for any user id (POST/DELETE with a uuid), and `GET /api/health/:userId` is open.
+- About 5000 random uuids evict real entries from the memory (the nginx rate limit makes that slow).
+- Consent is scoped to the browser until the server flag exists: another browser or a script is not bound by it.
+- "Active" can be wrong: mouse movement over an unfocused window, or just revisiting the tab, counts as input.
+- nginx access logs contain user uuids, from the 5 s dashboard poll.
+- The DB route tests need `TEST_DATABASE_URL` (a local `*_test` database) and are skipped in CI, which has no Postgres. The pure logic and no-database route tests always run.
+- The dashboard reads the user id from the saved login; the demo login id is not a uuid, so the card shows a quiet "no health data" line until real login exists.
+
+## When PR #13 merges
+
+1. `GET /api/presence` and `GET /api/health/activity`: admin role, then drop the `ENABLE_USER_ADMIN_API` gate for them.
+2. `GET /api/health/:userId`: logged-in user whose token id equals `:userId` (admin may override).
+3. `POST` and `DELETE /api/presence/heartbeat`: take the userId from the token and ignore the body.
+4. `PUT /api/desks/:id/position`: needs desk ownership, admin or maintenance, and the Pico needs its own device token.
+5. Consent on the server: `users.share_activity boolean not null default false`, toggled by `PATCH /api/me`, heartbeat answers 403 while false, `GET /api/presence` filters on it, then remove the localStorage switch.
 
 ## Not built
 
