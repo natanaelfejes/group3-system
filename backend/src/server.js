@@ -2,12 +2,13 @@ import express from 'express';
 import cors from "cors"
 import { desksRouter } from './routes/desks.js';
 import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
-import {parseCookieHeader} from "@supabase/ssr";
 import {AuthenticatorService} from "./services/authenticatorService.js";
-import * as simulator from "./services/deskSimulatorClient.js";
 import {config} from "./config/var.js";
 import {authRouter} from "./routes/auth.js";
 
+///!! Important
+///   The requireAuth() method has to be added to all routes that require auth.
+///!!
 
 const app = express();
 
@@ -20,11 +21,14 @@ app.use(cors({
 
 app.use(express.json()); // lets us read JSON sent in requests
 app.use((req, res, next) => {
-  const authService = new AuthenticatorService(config.supaBase.publishableKey, config.supaBase.url);
-  req.supabase = authService.getClient(req, res);
-  console.log("Supabase must have been added to the req.")
+  try {
+    const authService = new AuthenticatorService(config.supaBase.publishableKey, config.supaBase.url);
+    req.supabase = authService.getClient(req, res);
 
-  next();
+    next();
+  } catch(err) {
+    res.status(500).json({error: "Failed internal initialisation"})
+  }
 })
 // ===== Routes =====
 
@@ -67,10 +71,6 @@ app.use((err, _req, res, _next) => {
     res.status(500).json({ error: 'Internal server error' });
   }
 });
-
-app.use((req, res, next) => {
-  const cookies = new map(parseCookieHeader(req.headers.cookie ?? '')).map(({name, value}) => [name, value])
-})
 
 // ===== Start the server =====
 app.listen(config.server.port, config.server.host, (error) => {

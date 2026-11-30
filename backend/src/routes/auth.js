@@ -9,8 +9,6 @@ export const authRouter = Router();
 
 authRouter.get("/auth/google", async (req, res) => {
     const currentUrl = urlNoPath(req);
-
-    console.log(req.supabase);
     const supabase = req.supabase;
 
     const {data, error} = await supabase.auth.signInWithOAuth({
@@ -34,17 +32,17 @@ authRouter.get("/auth/callback", async (req, res) => {
     const code = req.query.code;
 
     if(typeof code !== 'string') {
-        return res.redirect(`${config.client.url}/login?error=oauth`);
+        return res.redirect(`${config.client.url}/login?error=oauth`); // Routes should be adjusted later to fit the application structure
     }
 
     const { error } = await req.supabase.auth.exchangeCodeForSession(code);
 
     if (error) {
-        return res.redirect(`${config.client.url}/login?error=oauth`);
+        return res.redirect(`${config.client.url}/login?error=oauth`); // Routes should be adjusted later to fit the application structure
     }
 
     // Session cookies have been written automatically.
-    return res.redirect(`${config.client.url}/dashboard`);
+    return res.redirect(`${config.client.url}/dashboard`); // Routes should be adjusted later to fit the application structure
 })
 
 export async function requireAuth(req, res, next) {

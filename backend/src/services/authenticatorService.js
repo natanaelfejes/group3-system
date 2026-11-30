@@ -1,6 +1,4 @@
-import {createClient} from "@supabase/supabase-js";
 import {createServerClient, parseCookieHeader, serializeCookieHeader} from "@supabase/ssr";
-import cookies from "express/lib/application.js";
 import {config} from "../config/var.js";
 
 export class AuthenticatorService {
@@ -26,7 +24,7 @@ export class AuthenticatorService {
                     cookieOptions: {
                         path: '/',
                         sameSite: 'lax',
-                        secure: config.env.isProduction,
+                        secure: process.env.NODE_ENV === 'production',
                         httpOnly: true
                     },
                     cookies: {
