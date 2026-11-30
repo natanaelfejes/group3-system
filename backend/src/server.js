@@ -2,7 +2,13 @@ import express from 'express';
 import { desksRouter } from './routes/desks.js';
 import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
 import { usersRouter } from './routes/users.js';
-import { checkDb } from './db.js';
+import { checkDb, pool } from './db.js';
+import { healthRouter } from './routes/health.js';
+import { createMonitor, startLoop } from './services/healthMonitor.js';
+import { configFromEnv } from './services/healthLogic.js';
+import { getAllDesks } from './repositories/desks.js';
+import { getLastHealth, recordPositionAt } from './repositories/health.js';
+import { getDeskState } from './services/deskSimulatorClient.js';
 
 // ===== Settings (from .env) =====
 const PORT = Number(process.env.PORT ?? 3000);
@@ -40,6 +46,19 @@ app.use('/api/desks', desksRouter);
 // User admin (/api/users, /api/db/desks): no authentication yet, so it is off unless ENABLE_USER_ADMIN_API=1.
 // Enable it only when requests are authenticated (nginx exposes /api/ publicly).
 if (process.env.ENABLE_USER_ADMIN_API === '1') app.use('/api', usersRouter);
+
+// Sit/stand status for the dashboard (see docs/health-logic.md). The monitor loop is started below.
+const healthConfig = configFromEnv();
+const monitor = createMonitor(
+  {
+    listAssignedDesks: async () => (await getAllDesks()).filter((d) => d.user_id && d.mac_address),
+    getHeight: async (mac) => (await getDeskState(mac)).position_mm,
+    getLast: getLastHealth,
+    record: recordPositionAt,
+  },
+  healthConfig,
+);
+app.use('/api/health', healthRouter(monitor, healthConfig));
 
 // Any other URL gets a 404
 app.use((_req, res) => {
@@ -80,4 +99,9 @@ app.listen(PORT, HOST, (error) => {
     process.exit(1);
   }
   console.log(`API listening on http://${HOST}:${PORT}`);
+  // The health loop needs the database. HEALTH_LOOP=0 turns it off.
+  if (pool && process.env.HEALTH_LOOP !== '0') {
+    const pollMs = Number(process.env.HEALTH_POLL_MS) > 0 ? Number(process.env.HEALTH_POLL_MS) : 10_000;
+    startLoop(monitor, pollMs);
+  }
 });
