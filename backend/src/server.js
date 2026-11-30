@@ -5,6 +5,8 @@ import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
 import {AuthenticatorService} from "./services/authenticatorService.js";
 import {config} from "./config/var.js";
 import {authRouter} from "./routes/auth.js";
+import { usersRouter } from './routes/users.js';
+import { checkDb } from './db.js';
 
 ///!! Important
 ///   The requireAuth() method has to be added to all routes that require auth.
@@ -18,7 +20,7 @@ app.use(cors({
   origin: config.client.url,
   credentials: true,
 }));
-
+app.set('trust proxy', 1); // behind nginx in compose, so req.ip is the real client (nginx sets X-Forwarded-For)
 app.use(express.json()); // lets us read JSON sent in requests
 app.use((req, res, next) => {
   try {
@@ -32,19 +34,31 @@ app.use((req, res, next) => {
 })
 // ===== Routes =====
 
-// Checks if the API and the simulator are both working
+// Checks if the API, the simulator and the database are working.
+// The database does not change the status code: the Pico only needs the simulator.
+// db is "ok", "not configured" (no DATABASE_URL) or "error".
+// Both checks run at the same time so a slow database can't push us past the 5 s Docker healthcheck.
 app.get('/api/health', async (_req, res) => {
-  try {
-    await listDeskIds();
-    res.json({ api: 'ok', simulator: 'ok' });
-  } catch (err) {
-    res.status(503).json({ api: 'ok', simulator: 'error', error: err.message });
+  const [db, simulatorError] = await Promise.all([
+    checkDb().catch((err) => {
+      console.error(`Database check failed: ${err.message || err.code}`); // connection refused has an empty message
+      return 'error';
+    }),
+    listDeskIds().then(() => null, (err) => err),
+  ]);
+  if (simulatorError) {
+    return res.status(503).json({ api: 'ok', simulator: 'error', db, error: simulatorError.message });
   }
+  res.json({ api: 'ok', simulator: 'ok', db });
 });
 
 // All desk endpoints are in routes/desks.js
 app.use('/api/desks', desksRouter);
 app.use("/api/", authRouter);
+
+// User admin (/api/users, /api/db/desks): no authentication yet, so it is off unless ENABLE_USER_ADMIN_API=1.
+// Enable it only when requests are authenticated (nginx exposes /api/ publicly).
+if (process.env.ENABLE_USER_ADMIN_API === '1') app.use('/api', usersRouter);
 
 // Any other URL gets a 404
 app.use((_req, res) => {
@@ -63,7 +77,8 @@ app.use((err, _req, res, _next) => {
     res.status(404).json({ error: 'Desk not found (it may be powered off)' });
   } else if (err instanceof SimulatorError) {
     // 503 = simulator is not running, 502 = simulator gave some other error
-    console.error(err);
+    // Only the message: err.cause can contain the full simulator URL, API key included.
+    console.error(err.message);
     res.status(err.status === null ? 503 : 502).json({ error: err.message });
   } else {
     // 500 = a bug in our own code

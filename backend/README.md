@@ -10,27 +10,43 @@ Pico W / web app  --HTTP-->  this API (:3000)  --HTTP-->  simulator (:8000, loca
 
 ## Running it
 
-Requires Node.js 22.9 or newer, and Python 3 for the simulator.
+Easiest: `docker compose up --build` in the repo root runs the simulator, this API and the web app (see [docs/deployment.md](../docs/deployment.md)). The API is then on http://localhost:3000.
 
-1. Start the simulator in HTTP mode (in the simulator repo):
-   ```bash
-   python simulator/main.py --port 8000
+To work on the backend with auto-restart instead:
+
+1. Start only the simulator (repo root, needs the root `.env` with `SIMULATOR_API_KEY`): `docker compose up simulator`. Leave the `api` container off, it uses port 3000 too.
+2. Create `backend/.env` (not in git):
    ```
-   Add `--no-user-simulation` if you don't want the simulated users moving the desks while you test.
-2. Create `backend/.env`. It's not in git (`.gitignore` skips it), so everyone makes their own:
-   ```
-   PORT=3000
-   HOST=0.0.0.0
    SIMULATOR_URL=http://localhost:8000
-   SIMULATOR_API_KEY=<your simulator API key>
+   SIMULATOR_API_KEY=<same key as SIMULATOR_API_KEY in the root .env>
+   DATABASE_URL=<Supabase connection string, optional, see below>
    ```
-   Get the API key from the simulator repo. `HOST=0.0.0.0` lets the Pico W connect over Wi-Fi; leave it out to only allow this computer (`127.0.0.1`, the default).
-3. Start the API (in `backend/`):
-   ```bash
-   npm install
-   npm run dev              # restarts on file changes; use `npm start` otherwise
-   ```
-4. Check it: open http://localhost:3000/api/health. It should show `{"api":"ok","simulator":"ok"}`.
+3. In `backend/`: `npm install`, then `npm run dev`.
+4. Check http://localhost:3000/api/health. It should show `{"api":"ok","simulator":"ok","db":"ok"}`. `db` is `"not configured"` without `DATABASE_URL` and `"error"` if the database cannot be reached (the status code only depends on the simulator).
+
+Requires Node.js 22.9 or newer.
+
+## Database (Supabase)
+
+`src/db.js` exports a `pg` connection pool built from `DATABASE_URL`. Get the string in the Supabase dashboard: Project > Connect > Session pooler (works over IPv4, the VM needs that). Keep it in `.env` only. Connections to a remote database use TLS, but the certificate is not checked yet (see the TODO in `src/db.js`). Tables (`users`, `desks`, `presets`, ...) are created in Supabase, not by this code.
+
+## User admin API (off by default)
+
+`GET/POST /api/users`, `PATCH/DELETE /api/users/:user_id` and `GET /api/db/desks` read and change the `users` and `desks` tables. They are only mounted when `ENABLE_USER_ADMIN_API=1` is set; otherwise they answer the normal JSON 404. With the flag on and no database they answer 503 `Database not configured`.
+
+> **Warning:** there is no authentication. nginx exposes `/api/` publicly on the VM, so anyone could create, change or delete users. Enable it only when requests are authenticated (or locally). It is not set in docker-compose or CI on purpose.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/users` | | `[{user_id, name, email, role, created_at, desk_id}]` ordered by name. `desk_id` is the user's desk or `null` |
+| GET | `/api/db/desks` | | `[{desk_id, manufacturer, user_id}]` (`user_id` is `null` when free) |
+| POST | `/api/users` | `{name, email, role, desk_id?}` | 201 and the user. `desk_id` missing or `null` means no desk. `name` 1 to 100 characters (trimmed), `email` valid and at most 254, `role` is `admin`, `worker` or `maintenance_worker` |
+| PATCH | `/api/users/:user_id` | `{role?, desk_id?}` | 200 and the user. `desk_id: null` unassigns, a uuid moves the user to that (free) desk. Other keys are a 400 |
+| DELETE | `/api/users/:user_id` | | 204. Frees the desk and deletes the user's `routines`, `presets` and `health` rows |
+
+Each write is one transaction. Errors are JSON `{"error": "..."}`: 400 bad body or uuid (also no `Content-Type: application/json`), 404 user not found, 409 email already used (any letter case) or desk already taken, 422 desk from the body not found (not 404, the web app reads every 404 as "API not available"), 503 `Database not configured` or database not reachable.
+
+Tests for it need a throwaway Postgres on localhost and skip without `TEST_DATABASE_URL`, see the top of `test/users.test.js`. They drop and re-create tables, so they refuse any URL whose host is not localhost, 127.0.0.1 or ::1 (as pg reads it, including `?host=`) or whose database name does not end in `_test`. Create that database first, for example `POSTGRES_DB=group3_test` on the throwaway container.
 
 ## Endpoints
 
@@ -38,7 +54,7 @@ Requires Node.js 22.9 or newer, and Python 3 for the simulator.
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/health` | `{"api":"ok","simulator":"ok"}`, or 503 if the simulator can't be used |
+| GET | `/api/health` | `{"api":"ok","simulator":"ok","db":"ok"}`, or 503 if the simulator can't be used (`db` never changes the status) |
 | GET | `/api/desks` | `["cd:fb:1a:53:fb:e6", "ee:62:5b:b8:73:1d"]`: desks that are powered on |
 | GET | `/api/desks/:deskId` | Everything: `{ id, config, state, usage, lastErrors }` |
 | GET | `/api/desks/:deskId/state` | `{ position_mm, speed_mms, status, isPositionLost, isOverloadProtectionUp, isOverloadProtectionDown, isAntiCollision }` |
@@ -62,18 +78,7 @@ Errors are always JSON: `{"error": "..."}`.
 
 ## Calling it from the Pico W
 
-- Use `http://<IP of the machine running the API>:3000`. On Windows, run `ipconfig` and use the IPv4 address. The Pico must be on the same network.
-- The first time the API starts, Windows asks whether to let Node.js through the firewall. Allow it on private networks.
-- Plain HTTP only, so the Pico needs no TLS.
-- Example request:
-  ```http
-  PUT /api/desks/cd:fb:1a:53:fb:e6/position HTTP/1.1
-  Host: 192.168.1.50:3000
-  Content-Type: application/json
-  Content-Length: 19
-
-  {"position_mm":900}
-  ```
+The Pico calls the deployed backend through port 80: `http://4.233.89.145/api/...`. Exact requests, errors and firmware notes are in [docs/pico-api.md](../docs/pico-api.md). Never call the simulator directly, its key would end up in the firmware.
 
 ## Code layout
 
@@ -81,6 +86,8 @@ Errors are always JSON: `{"error": "..."}`.
 |---|---|
 | `src/services/deskSimulatorClient.js` | One function per simulator call: `listDeskIds`, `getDesk`, `getDeskState`, `getDeskConfig`, `getDeskUsage`, `getDeskErrors`, `setDeskPosition`. Import these from any backend code that needs desks. |
 | `src/routes/desks.js` | The `/api/desks` endpoints |
+| `src/routes/users.js` | The user admin endpoints (only when `ENABLE_USER_ADMIN_API=1`) |
+| `src/repositories/*.js` | One file per database table (`users`, `desks`, `presets`, `routines`, `health`, `errors`) with plain functions to read and write it, e.g. `getPresetsByUser(userId)`, `createRoutine({...})`, `setActiveRoutine(routineId)`. Each takes the database as an optional last argument (default: the pool from `db.js`). They throw the pg error when a database rule is broken (e.g. `23505` duplicate). Not used by any route yet. Tested in `test/repositories.test.js` against `test/schema.sql`, a copy of the real Supabase tables: keep it in sync when a table changes. |
 | `src/server.js` | Entry point: Express app, `/api/health`, turns errors into HTTP status codes |
 
 Simulator quirks the client already handles:
