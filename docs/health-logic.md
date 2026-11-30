@@ -93,7 +93,7 @@ Opt-in: nothing is sent until the person switches it on, and they can switch it 
 - Consent is scoped to the browser until the server flag exists: another browser or a script is not bound by it.
 - "Active" can be wrong: mouse movement over an unfocused window, or just revisiting the tab, counts as input.
 - nginx access logs contain user uuids, from the 5 s dashboard poll.
-- The DB route tests need `TEST_DATABASE_URL` (a local `*_test` database) and are skipped in CI, which has no Postgres. The pure logic and no-database route tests always run.
+- The DB route tests need `TEST_DATABASE_URL` (a local `*_test` database) and are skipped without it. CI now starts a throwaway Postgres service and sets it, but that workflow change has not run on GitHub yet.
 - The dashboard reads the user id from the saved login; the demo login id is not a uuid, so the card shows a quiet "no health data" line until real login exists.
 
 ## When PR #13 merges
