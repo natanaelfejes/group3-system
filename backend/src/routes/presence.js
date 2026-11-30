@@ -5,12 +5,13 @@ import { presenceStatus } from '../services/healthLogic.js';
 
 // ===== Presence signal (docs/health-logic.md) =====
 // POST /api/presence/heartbeat { userId }  the browser says "the user used the app" (only the time is kept)
-// GET  /api/presence                        one row per user who sent a heartbeat: active, idle or unknown
-// No auth yet, like /api/desks: GET must go behind the admin role and POST behind the login once auth is merged.
+// GET  /api/presence                        one row per user who sent a heartbeat: { name, status, source, minutesAgo }
+// No auth yet, so GET (a list of named people) is only mounted when ENABLE_USER_ADMIN_API=1, like the users admin
+// routes, and has no user ids. It must go behind the admin role, and POST behind the login, once auth is merged.
 // Mounted before the app-wide express.json(), so the small body limit below applies.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function presenceRouter({ presence, monitor, config, now = Date.now }) {
+export function presenceRouter({ presence, monitor, config, now = Date.now, adminApi = false }) {
   const router = Router();
 
   router.post('/heartbeat', express.json({ limit: '1kb' }), (req, res) => {
@@ -20,7 +21,7 @@ export function presenceRouter({ presence, monitor, config, now = Date.now }) {
     res.status(204).end();
   });
 
-  router.get('/', async (_req, res) => {
+  if (adminApi) router.get('/', async (_req, res) => {
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
       const names = new Map((await getAllUsers()).map((u) => [u.user_id, u.name]));
@@ -29,7 +30,6 @@ export function presenceRouter({ presence, monitor, config, now = Date.now }) {
         .all()
         .filter(([userId]) => names.has(userId)) // heartbeats for ids we do not know are not shown
         .map(([userId, appAt]) => ({
-          userId,
           name: names.get(userId),
           ...presenceStatus({ appAt, movedAt: monitor.snapshot(userId)?.lastMovedAt ?? null }, at, config),
         }))

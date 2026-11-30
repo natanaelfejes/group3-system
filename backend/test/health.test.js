@@ -39,7 +39,7 @@ const freePort = () =>
 async function startApi(env) {
   const port = await freePort();
   const child = spawn(process.execPath, ['src/server.js'], {
-    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), SIMULATOR_API_KEY: KEY, DATABASE_URL: '', ...env },
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), SIMULATOR_API_KEY: KEY, DATABASE_URL: '', ENABLE_USER_ADMIN_API: '', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   children.push(child);
@@ -99,11 +99,22 @@ after(async () => {
 test('no database: 400 for a bad uuid, 503 for a good one, the old health route still works', async () => {
   const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
   assert.equal((await fetch(`${url}/api/health/nope`)).status, 400);
-  assert.equal((await fetch(`${url}/api/health/activity`)).status, 503);
   const res = await fetch(`${url}/api/health/${USER_A}`);
   assert.equal(res.status, 503);
   assert.deepEqual(await res.json(), { error: 'Database not configured' });
   assert.equal((await fetch(`${url}/api/health`)).status, 503); // simulator is down: the existing check, unchanged
+});
+
+test('admin lists are off by default: /api/health/activity and GET /api/presence answer 404, with or without a database', async () => {
+  const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
+  assert.equal((await fetch(`${url}/api/health/activity`)).status, 404);
+  assert.equal((await fetch(`${url}/api/presence`)).status, 404);
+  assert.equal((await post(url, { userId: USER_A })).status, 204); // the heartbeat itself is not an admin route
+  const other = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1', ENABLE_USER_ADMIN_API: 'true' }); // exactly "1"
+  assert.equal((await fetch(`${other}/api/presence`)).status, 404);
+  const on = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1', ENABLE_USER_ADMIN_API: '1' });
+  assert.equal((await fetch(`${on}/api/health/activity`)).status, 503); // switched on, no database
+  assert.equal((await fetch(`${on}/api/presence`)).status, 503);
 });
 
 dbTest('the loop writes the first period and the endpoint reports it, reminder due for a long sit', async () => {
@@ -113,6 +124,7 @@ dbTest('the loop writes the first period and the endpoint reports it, reminder d
     SIMULATOR_URL: `http://127.0.0.1:${fake.address().port}`,
     HEALTH_POLL_MS: '100',
     HEALTH_SETTLE_S: '0.5',
+    ENABLE_USER_ADMIN_API: '1',
   });
   // Amy had no rows: the loop saw 720 mm for half a second and wrote one 'sitting' row
   const row = await until(async () => (await db.query('select * from health where user_id = $1', [USER_A])).rows[0]);
@@ -182,7 +194,7 @@ const post = (url, body, headers = { 'Content-Type': 'application/json' }) =>
   fetch(`${url}/api/presence/heartbeat`, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
 test('presence heartbeat: 204 for a uuid, 400 for a bad or missing one or broken JSON, 413 for a big body; GET needs the database', async () => {
-  const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
+  const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1', ENABLE_USER_ADMIN_API: '1' });
   const ok = await post(url, { userId: USER_A });
   assert.equal(ok.status, 204);
   assert.equal(await ok.text(), '');
@@ -197,10 +209,10 @@ test('presence heartbeat: 204 for a uuid, 400 for a bad or missing one or broken
 
 dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, status, source and minutesAgo', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
-  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0' });
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1' });
   assert.deepEqual(await (await fetch(`${url}/api/presence`)).json(), []); // nobody opted in, nobody is listed
   assert.equal((await post(url, { userId: USER_A })).status, 204);
   assert.equal((await post(url, { userId: '99999999-9999-4999-8999-999999999999' })).status, 204); // not a user: not listed
   const rows = await (await fetch(`${url}/api/presence`)).json();
-  assert.deepEqual(rows, [{ userId: USER_A, name: 'Amy', status: 'active', source: 'app', minutesAgo: 0 }]);
+  assert.deepEqual(rows, [{ name: 'Amy', status: 'active', source: 'app', minutesAgo: 0 }]);
 });

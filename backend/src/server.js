@@ -32,7 +32,8 @@ const monitor = createMonitor(
   },
   healthConfig,
 );
-app.use('/api/presence', presenceRouter({ presence: createPresence(), monitor, config: healthConfig }));
+const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // same switch as the users admin routes below
+app.use('/api/presence', presenceRouter({ presence: createPresence(), monitor, config: healthConfig, adminApi }));
 
 app.use(express.json()); // lets us read JSON sent in requests
 
@@ -61,10 +62,10 @@ app.use('/api/desks', desksRouter);
 
 // User admin (/api/users, /api/db/desks): no authentication yet, so it is off unless ENABLE_USER_ADMIN_API=1.
 // Enable it only when requests are authenticated (nginx exposes /api/ publicly).
-if (process.env.ENABLE_USER_ADMIN_API === '1') app.use('/api', usersRouter);
+if (adminApi) app.use('/api', usersRouter);
 
 // Sit/stand status for the dashboard (see docs/health-logic.md). The monitor loop is started below.
-app.use('/api/health', healthRouter(monitor, healthConfig));
+app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi }));
 
 // Any other URL gets a 404
 app.use((_req, res) => {

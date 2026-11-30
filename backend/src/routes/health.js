@@ -6,18 +6,20 @@ import { getAllDesks, getDeskByUser } from '../repositories/desks.js';
 import { getPresetById } from '../repositories/presets.js';
 import { dueReminder, minutesBetween, standTargetMm } from '../services/healthLogic.js';
 
-// ===== GET /api/health/:userId =====
+// ===== GET /api/health/:userId and GET /api/health/activity =====
 // Current reminder, today's sitting and standing minutes, and when the desk last moved.
 // Reads the database and the monitor's memory only, never the simulator, so it works while the simulator is down.
 // See docs/health-logic.md.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function healthRouter(monitor, config) {
+export function healthRouter(monitor, config, { adminApi = false } = {}) {
   const router = Router();
 
-  // One row per desk: when it last moved. Nothing else (no height, no person, no reminders).
-  // No auth yet, like /api/desks: it must go behind the admin role once auth is merged.
+  // One row per desk: when it last moved. Not meant as anonymous: a desk belongs to one person (desks.user_id is
+  // unique), so this is personal data. Because there is no auth yet it is only served when ENABLE_USER_ADMIN_API=1
+  // (the same switch as the users admin routes), otherwise 404. It must go behind the admin role once auth is merged.
   router.get('/activity', async (_req, res) => {
+    if (!adminApi) return res.status(404).json({ error: 'Not found' });
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
       const now = Date.now();

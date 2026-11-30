@@ -7,7 +7,8 @@ const RECENT_MIN = 10
 const POLL_MS = 10000
 const EMPTY = '—'
 
-// One row of GET /api/health/activity. Only the desk and when it last moved, nothing about people.
+// One row of GET /api/health/activity: a desk and when it last moved. A desk belongs to one person, so this is
+// personal data: the backend only serves it when ENABLE_USER_ADMIN_API=1 (404 otherwise).
 type DeskActivity = { deskId: string; manufacturer: string; lastMovedMinutesAgo: number | null }
 
 function activityText(minutesAgo: number | null) {
@@ -15,10 +16,9 @@ function activityText(minutesAgo: number | null) {
   return minutesAgo <= RECENT_MIN ? `moved ${minutesAgo} min ago` : `idle ${minutesAgo} min`
 }
 
-// One row of GET /api/presence: only people who turned on activity sharing in Settings.
-// No history, no ranking: the list is sorted by name.
+// One row of GET /api/presence: only people who turned on activity sharing in Settings, and have used the app
+// in the last 30 minutes. No history, no ranking: the list is sorted by name. There is no user id in it.
 type UserActivity = {
-  userId: string
   name: string
   status: 'active' | 'idle' | 'unknown'
   source: 'app' | 'desk' | null
@@ -33,25 +33,28 @@ function userStatusText(row: UserActivity) {
 
 const SOURCE_TEXT = { app: 'app input', desk: 'desk moved' }
 
+// The backend answers 404 (switch off) or 503 (no database) when the admin data is not served
+const OFF_TEXT = 'Admin data is switched off.'
+const offOrFailed = (status: number) => status === 404 || status === 503
+
 // This is the Desks page the admin sees. Maintenance gets a different one: pages/maintenance/MaintenanceDesksPage.tsx
 export function AdminDesksPage() {
-  // null = not loaded (yet, or the backend said no)
-  const [desks, setDesks] = useState<DeskActivity[] | null>(null)
-
-  const [users, setUsers] = useState<UserActivity[] | null>(null)
+  // null = not loaded (yet, or failed), 'off' = the backend does not serve admin data
+  const [desks, setDesks] = useState<DeskActivity[] | 'off' | null>(null)
+  const [users, setUsers] = useState<UserActivity[] | 'off' | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
     async function load() {
       try {
         const res = await fetch('/api/health/activity', { signal: controller.signal })
-        setDesks(res.ok ? await res.json() : null)
+        setDesks(res.ok ? await res.json() : offOrFailed(res.status) ? 'off' : null)
       } catch {
         if (!controller.signal.aborted) setDesks(null)
       }
       try {
         const res = await fetch('/api/presence', { signal: controller.signal })
-        setUsers(res.ok ? await res.json() : null)
+        setUsers(res.ok ? await res.json() : offOrFailed(res.status) ? 'off' : null)
       } catch {
         if (!controller.signal.aborted) setUsers(null)
       }
@@ -69,7 +72,9 @@ export function AdminDesksPage() {
       <PageHeader title="Desks" description="Manage all desks and who they are assigned to." />
 
       <Section title="Desk activity">
-        {desks === null ? (
+        {desks === 'off' ? (
+          <p className="text-sm text-neutral-500">{OFF_TEXT}</p>
+        ) : desks === null ? (
           <p className="text-sm text-neutral-500">Activity is not available right now.</p>
         ) : desks.length === 0 ? (
           <p className="text-sm text-neutral-500">No desks yet.</p>
@@ -96,10 +101,12 @@ export function AdminDesksPage() {
 
       <Section title="User activity" className="mt-4">
         <p className="mb-3 text-sm text-neutral-600">
-          Only people who turned on activity sharing in Settings. "Active" means they used the app or their desk moved in
-          the last few minutes (5 by default). It does not show where anyone is.
+          Only people who turned on activity sharing in Settings and used the app in the last 30 minutes. "Active" means
+          they used the app or their desk moved in the last few minutes (5 by default). It does not show where anyone is.
         </p>
-        {users === null ? (
+        {users === 'off' ? (
+          <p className="text-sm text-neutral-500">{OFF_TEXT}</p>
+        ) : users === null ? (
           <p className="text-sm text-neutral-500">User activity is not available right now.</p>
         ) : users.length === 0 ? (
           <p className="text-sm text-neutral-500">Nobody has turned on activity sharing.</p>
@@ -113,8 +120,8 @@ export function AdminDesksPage() {
               </tr>
             </thead>
             <tbody>
-              {users.map((row) => (
-                <tr key={row.userId}>
+              {users.map((row, i) => (
+                <tr key={`${row.name}-${i}`}>
                   <td className="px-3 py-2">{row.name}</td>
                   <td className="px-3 py-2">{userStatusText(row)}</td>
                   <td className="px-3 py-2">{row.source ? SOURCE_TEXT[row.source] : EMPTY}</td>
