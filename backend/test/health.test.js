@@ -176,3 +176,31 @@ dbTest('a health row stamped in the future never gives negative minutes', async 
     await db.query(`update health set recorded_at = now() - interval '50 minutes' where user_id = $1`, [USER_B]);
   }
 });
+
+// ===== presence heartbeat =====
+const post = (url, body, headers = { 'Content-Type': 'application/json' }) =>
+  fetch(`${url}/api/presence/heartbeat`, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+test('presence heartbeat: 204 for a uuid, 400 for a bad or missing one or broken JSON, 413 for a big body; GET needs the database', async () => {
+  const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
+  const ok = await post(url, { userId: USER_A });
+  assert.equal(ok.status, 204);
+  assert.equal(await ok.text(), '');
+  assert.equal((await post(url, { userId: 'nope' })).status, 400);
+  assert.equal((await post(url, {})).status, 400);
+  assert.equal((await post(url, { userId: 42 })).status, 400);
+  assert.equal((await post(url, '{ not json')).status, 400);
+  assert.equal((await post(url, 'userId=1', { 'Content-Type': 'text/plain' })).status, 400);
+  assert.equal((await post(url, { userId: USER_A, junk: 'x'.repeat(5000) })).status, 413);
+  assert.equal((await fetch(`${url}/api/presence`)).status, 503); // no database: names cannot be looked up
+});
+
+dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, status, source and minutesAgo', async () => {
+  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0' });
+  assert.deepEqual(await (await fetch(`${url}/api/presence`)).json(), []); // nobody opted in, nobody is listed
+  assert.equal((await post(url, { userId: USER_A })).status, 204);
+  assert.equal((await post(url, { userId: '99999999-9999-4999-8999-999999999999' })).status, 204); // not a user: not listed
+  const rows = await (await fetch(`${url}/api/presence`)).json();
+  assert.deepEqual(rows, [{ userId: USER_A, name: 'Amy', status: 'active', source: 'app', minutesAgo: 0 }]);
+});

@@ -4,6 +4,8 @@ import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
 import { usersRouter } from './routes/users.js';
 import { checkDb, pool } from './db.js';
 import { healthRouter } from './routes/health.js';
+import { presenceRouter } from './routes/presence.js';
+import { createPresence } from './services/presence.js';
 import { createMonitor, startLoop } from './services/healthMonitor.js';
 import { configFromEnv } from './services/healthLogic.js';
 import { getAllDesks } from './repositories/desks.js';
@@ -18,6 +20,20 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 
 const app = express();
 app.set('trust proxy', 1); // behind nginx in compose, so req.ip is the real client (nginx sets X-Forwarded-For)
+// Health monitor and presence memory (docs/health-logic.md). Created here because the presence route has its own
+// small body limit and so must be mounted before the app-wide JSON parser below. The loop is started at the end.
+const healthConfig = configFromEnv();
+const monitor = createMonitor(
+  {
+    listAssignedDesks: async () => (await getAllDesks()).filter((d) => d.user_id && d.mac_address),
+    getHeight: async (mac) => (await getDeskState(mac)).position_mm,
+    getLast: getLastHealth,
+    record: recordPositionAt,
+  },
+  healthConfig,
+);
+app.use('/api/presence', presenceRouter({ presence: createPresence(), monitor, config: healthConfig }));
+
 app.use(express.json()); // lets us read JSON sent in requests
 
 // ===== Routes =====
@@ -48,16 +64,6 @@ app.use('/api/desks', desksRouter);
 if (process.env.ENABLE_USER_ADMIN_API === '1') app.use('/api', usersRouter);
 
 // Sit/stand status for the dashboard (see docs/health-logic.md). The monitor loop is started below.
-const healthConfig = configFromEnv();
-const monitor = createMonitor(
-  {
-    listAssignedDesks: async () => (await getAllDesks()).filter((d) => d.user_id && d.mac_address),
-    getHeight: async (mac) => (await getDeskState(mac)).position_mm,
-    getLast: getLastHealth,
-    record: recordPositionAt,
-  },
-  healthConfig,
-);
 app.use('/api/health', healthRouter(monitor, healthConfig));
 
 // Any other URL gets a 404

@@ -8,6 +8,8 @@ export const DEFAULTS = {
   settleMs: 120_000,
   moveEpsMm: 5,
   defaultSitMin: 45,
+  activeWindowMin: 5, // presence: input in the app or a desk move this recently counts as "active"
+  presenceStaleMin: 30, // presence: an app heartbeat older than this, with no desk data, says nothing any more
 };
 
 // Reads the settings from env variables (strings), falling back to DEFAULTS.
@@ -21,6 +23,8 @@ export function configFromEnv(env = process.env) {
     bufferMm: num('HEALTH_BUFFER_MM', DEFAULTS.bufferMm),
     settleMs: num('HEALTH_SETTLE_S', DEFAULTS.settleMs, 1000),
     defaultSitMin: num('HEALTH_DEFAULT_SIT_MIN', DEFAULTS.defaultSitMin),
+    activeWindowMin: num('HEALTH_ACTIVE_WINDOW_MIN', DEFAULTS.activeWindowMin),
+    presenceStaleMin: num('HEALTH_PRESENCE_STALE_MIN', DEFAULTS.presenceStaleMin),
     moveEpsMm: DEFAULTS.moveEpsMm,
   };
 }
@@ -113,4 +117,20 @@ export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null
 export function standTargetMm(standingPreset) {
   const mm = Math.round(Number(standingPreset?.value) * 10);
   return Number.isFinite(mm) ? Math.min(1320, Math.max(680, mm)) : 1100;
+}
+
+// ===== Presence status =====
+// "Active in the app or the desk moved recently". It says nothing about where the person is.
+// appAt = last time the browser sent an input heartbeat, movedAt = last time the desk moved (ms, or null).
+// Returns { status: 'active' | 'idle' | 'unknown', source: 'app' | 'desk' | null, minutesAgo: number | null }.
+// minutesAgo counts from the newer of the two; source names that newer one (app wins a tie).
+export function presenceStatus({ appAt = null, movedAt = null }, nowMs, config = {}) {
+  const windowMs = (config.activeWindowMin ?? DEFAULTS.activeWindowMin) * 60_000;
+  const staleMs = (config.presenceStaleMin ?? DEFAULTS.presenceStaleMin) * 60_000;
+  const unknown = { status: 'unknown', source: null, minutesAgo: null };
+  if (appAt === null && movedAt === null) return unknown;
+  if (movedAt === null && nowMs - appAt > staleMs) return unknown;
+  const source = movedAt !== null && (appAt === null || movedAt > appAt) ? 'desk' : 'app';
+  const age = Math.max(0, nowMs - (source === 'desk' ? movedAt : appAt));
+  return { status: age < windowMs ? 'active' : 'idle', source, minutesAgo: Math.floor(age / 60_000) };
 }
