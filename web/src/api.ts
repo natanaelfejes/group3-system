@@ -6,12 +6,9 @@ export type DeskData = {
     position_mm: number
     speed_mms: number
     status: string
-    isPositionLost: boolean
-    isOverloadProtectionUp: boolean
-    isOverloadProtectionDown: boolean
-    isAntiCollision: boolean
   }
   usage: { activationsCounter: number; sitStandCounter: number }
+  // newest first
   lastErrors?: { time_s: number; errorCode: number }[]
 }
 
@@ -21,19 +18,18 @@ async function get<T>(path: string): Promise<T> {
   return response.json()
 }
 
+// A desk can power off between the id list and its own request, so desks that fail to load are left out.
 export async function getDesks(): Promise<DeskData[]> {
   const ids = await get<string[]>('/api/desks')
-  return Promise.all(ids.map(getDesk))
+  const results = await Promise.allSettled(ids.map(getDesk))
+  return results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
 }
 
 export function getDesk(id: string): Promise<DeskData> {
   return get(`/api/desks/${encodeURIComponent(id)}`)
 }
 
-// The labels DeskStateTag knows
+// The simulator reports status "Normal" or "Collision"; DeskStateTag styles Ok and Error.
 export function deskStatus({ state }: DeskData): string {
-  if (state.status !== 'Normal') return 'Error'
-  const needsAttention =
-    state.isPositionLost || state.isOverloadProtectionUp || state.isOverloadProtectionDown || state.isAntiCollision
-  return needsAttention ? 'Needs attention' : 'Ok'
+  return state.status === 'Normal' ? 'Ok' : 'Error'
 }

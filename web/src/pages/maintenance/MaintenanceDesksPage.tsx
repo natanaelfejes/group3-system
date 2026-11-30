@@ -12,17 +12,21 @@ export function MaintenanceDesksPage() {
 
     const navigate = useNavigate();
 
-    const [allDesks, setAllDesks] = useState<Desk[]>([]);
+    const [allDesks, setAllDesks] = useState<Desk[] | null>(null);
     const [loadFailed, setLoadFailed] = useState<boolean>(false);
 
     useEffect(() => {
         getDesks()
             .then((desks) => setAllDesks(desks.map((desk) => {
-                const lastError = desk.lastErrors?.[0]?.errorCode;
-                return new Desk(desk.id, desk.config.name, deskStatus(desk), lastError === undefined ? "" : String(lastError), desk.usage.activationsCounter);
+                const newestError = desk.lastErrors?.[0];
+                return new Desk(desk.id, desk.config.name, deskStatus(desk), newestError ? String(newestError.errorCode) : "", desk.usage.activationsCounter);
             })))
             .catch(() => setLoadFailed(true));
     }, []);
+
+    if (!allDesks) {
+        return <p className="text-sm text-neutral-500">{loadFailed ? "Could not load the desks." : "Loading..."}</p>;
+    }
 
     const allDesksCategories = new Map<string, number>([["All", allDesks.length]]);
     allDesks.forEach((desk: Desk) => {
@@ -56,7 +60,6 @@ export function MaintenanceDesksPage() {
             </div>
 
             <Section title="DeskList" className=" md:col-span-2 md:block md:mt-5.5" action={<input id="sit_minutes" name="sit_minutes" type="text" className="input" placeholder="Search desk" />}>
-                {loadFailed && <p className="text-sm text-neutral-500">Could not load the desks.</p>}
                 <ListTable<Desk> listItems={allDesks} tableHeaders={allDesks.length != 0 ? Object.keys(allDesks[0]): []}
                                  actionElement={toggleDeskAction}
                 />
