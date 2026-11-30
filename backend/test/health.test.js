@@ -124,6 +124,7 @@ dbTest('the loop writes the first period and the endpoint reports it, reminder d
   assert.equal(a.reminder, null);
   assert.equal(a.lastMovedAt, null); // the desk never moved since the backend started
   assert.equal(typeof a.today.sittingMinutes, 'number');
+  assert.equal(a.today.standGoalPct, 0);
 
   const b = await (await fetch(`${url}/api/health/${USER_B}`)).json();
   assert.equal(b.reminder.action, 'stand');

@@ -9,6 +9,7 @@ export const DEFAULTS = {
   moveEpsMm: 5,
   defaultSitMin: 45,
   escalateMin: 15,
+  standGoalMin: 120,
 };
 
 // Reads the settings from env variables (strings), falling back to DEFAULTS.
@@ -23,6 +24,7 @@ export function configFromEnv(env = process.env) {
     settleMs: num('HEALTH_SETTLE_S', DEFAULTS.settleMs, 1000),
     defaultSitMin: num('HEALTH_DEFAULT_SIT_MIN', DEFAULTS.defaultSitMin),
     escalateMin: num('HEALTH_ESCALATE_MIN', DEFAULTS.escalateMin),
+    standGoalMin: num('HEALTH_STAND_GOAL_MIN', DEFAULTS.standGoalMin),
     moveEpsMm: DEFAULTS.moveEpsMm,
   };
 }
@@ -104,4 +106,10 @@ export function minutesBetween(healthRows, startMs, nowMs) {
     if (to > from) ms[row.position] += to - from;
   });
   return { sittingMinutes: Math.floor(ms.sitting / 60_000), standingMinutes: Math.floor(ms.standing / 60_000) };
+}
+
+// Share of the daily standing goal reached, in whole percent, capped at 100.
+export function standGoalPercent(standingMinutes, config = {}) {
+  const { standGoalMin } = { ...DEFAULTS, ...config };
+  return Math.min(100, Math.floor((100 * standingMinutes) / standGoalMin));
 }
