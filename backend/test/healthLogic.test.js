@@ -164,12 +164,12 @@ test('config: env overrides the defaults, bad values fall back', () => {
 // ===== monitor (the loop's I/O, with fake helpers) =====
 
 function fakeMonitor(heightOf, { last = null, failRecord = false } = {}) {
-  const flags = { failRecord };
+  const flags = { failRecord, desks: [{ user_id: 'u1', mac_address: 'cd:fb:1a:53:fb:e6' }] };
   let t = T0;
   const calls = { record: [], getHeight: 0 };
   const monitor = createMonitor(
     {
-      listAssignedDesks: async () => [{ user_id: 'u1', mac_address: 'cd:fb:1a:53:fb:e6' }],
+      listAssignedDesks: async () => flags.desks,
       getHeight: async () => {
         calls.getHeight++;
         return heightOf(t);
@@ -234,20 +234,38 @@ test('monitor: an unreachable simulator does not throw and logs once', async () 
   }
 });
 
-test('monitor: a failed write is retried and lands once the database is back', async () => {
+test('monitor: a failed write is retried with the same change and keeps the real period start', async () => {
   const original = console.error;
   console.error = () => {};
   try {
-    const m = fakeMonitor(() => 720, { failRecord: true });
-    await m.ticks(20); // every write fails
+    const m = fakeMonitor((t) => (t < T0 + 30_000 ? 720 : 1100), { failRecord: true });
+    await m.ticks(40); // the desk moves at T0+30s, every write fails
     assert.equal(m.calls.record.length, 0);
+    const movedAt = m.monitor.snapshot('u1').lastMovedAt;
+    assert.equal(movedAt, T0 + 30_000); // not lost by dropping the tracker
     m.flags.failRecord = false;
-    await m.ticks(20);
-    assert.equal(m.calls.record.length, 1);
-    assert.equal(m.calls.record[0][1], 'sitting');
+    await m.ticks(2);
+    // the change found while the database was down arrives with its real start time
+    assert.deepEqual(m.calls.record.map((r) => [r[1], r[2].getTime()]), [['standing', T0 + 30_000]]);
+    assert.equal(m.monitor.snapshot('u1').firstSeenAt, T0);
   } finally {
     console.error = original;
   }
+});
+
+test('monitor: a desk reassigned to another user, or unassigned, drops the old tracker', async () => {
+  const MAC = 'cd:fb:1a:53:fb:e6';
+  const m = fakeMonitor((t) => (t < T0 + 30_000 ? 720 : 1100));
+  await m.ticks(6);
+  assert.equal(m.monitor.lastMovedByMac().get(MAC), T0 + 30_000);
+  m.flags.desks = [{ user_id: 'u2', mac_address: MAC }]; // desk now belongs to u2
+  await m.ticks(1);
+  assert.equal(m.monitor.snapshot('u1'), null);
+  assert.equal(m.monitor.lastMovedByMac().get(MAC), null); // u2 has no movement of its own yet: A's is not shown
+  m.flags.desks = [];
+  await m.ticks(1);
+  assert.equal(m.monitor.snapshot('u2'), null);
+  assert.equal(m.monitor.lastMovedByMac().size, 0);
 });
 
 test('startLoop: runs ticks one after another and stops', async () => {

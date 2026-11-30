@@ -24,19 +24,19 @@ export function createMonitor(deps, config = {}) {
       if (entry?.mac !== mac) {
         const last = await deps.getLast(userId);
         const seed = last && { position: last.position, since: new Date(last.recorded_at).getTime() };
-        entry = { mac, tracker: createTracker(config, seed) };
+        entry = { mac, tracker: createTracker(config, seed), pending: [] };
         trackers.set(userId, entry);
       }
       const height = await deps.getHeight(mac);
       if (!Number.isFinite(height)) throw new Error('desk gave no height');
       const change = entry.tracker.observe(height);
-      if (change) {
-        try {
-          await deps.record(userId, change.position, new Date(change.since));
-        } catch (err) {
-          trackers.delete(userId); // start over from the database so the change is found again
-          throw err;
-        }
+      if (change) entry.pending.push(change);
+      // A failed write stays in `pending` and is retried on the next poll with the same change,
+      // so the real period start (and the tracker's lastMovedAt) are kept.
+      while (entry.pending.length) {
+        const next = entry.pending[0];
+        await deps.record(userId, next.position, new Date(next.since));
+        entry.pending.shift();
       }
       report(mac, null);
     } catch (err) {
@@ -49,6 +49,9 @@ export function createMonitor(deps, config = {}) {
     try {
       const desks = await deps.listAssignedDesks();
       await Promise.all(desks.map(trackDesk));
+      // Forget trackers whose user no longer has that desk (reassigned or unassigned).
+      const current = new Set(desks.map((d) => `${d.user_id}|${d.mac_address}`));
+      for (const [userId, entry] of trackers) if (!current.has(`${userId}|${entry.mac}`)) trackers.delete(userId);
       report('desk list', null);
     } catch (err) {
       report('desk list', err);
