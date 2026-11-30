@@ -27,8 +27,6 @@ A reminder is due when the current period is longer than its limit:
 - User has an active routine: sitting limit = `sit_minutes`, standing limit = `stand_minutes`. Sitting too long says "stand up", standing too long says "sit down".
 - No active routine: sitting limit 45 min (`HEALTH_DEFAULT_SIT_MIN`), no standing limit.
 
-Escalation: `level` is 1 when the limit is reached and goes up one for every 15 minutes over it (`HEALTH_ESCALATE_MIN`), up to 3, so the dashboard can start gentle and get firmer. It is computed from the period start like the rest.
-
 The reminder is stateless: it is computed from the period start, so it survives a restart and needs no extra table.
 
 ## Presence
@@ -45,7 +43,7 @@ The backend only sees desk movement, not whether someone is at the desk. The end
   "position": "sitting",
   "since": "2026-11-30T08:00:00.000Z",
   "minutesInPosition": 52,
-  "reminder": { "action": "stand", "level": 1, "limitMinutes": 45, "minutesInPosition": 52, "source": "default" },
+  "reminder": { "action": "stand", "limitMinutes": 45, "minutesInPosition": 52, "source": "default" },
   "today": { "sittingMinutes": 130, "standingMinutes": 20 },
   "lastMovedAt": "2026-11-30T08:00:00.000Z",
   "lastMovedMinutesAgo": 52

@@ -102,21 +102,12 @@ test('reminder: default is 45 min sitting, nothing for standing', () => {
   assert.equal(dueReminder(sitting, null, T0 + 44 * MIN), null);
   assert.deepEqual(dueReminder(sitting, null, T0 + 45 * MIN), {
     action: 'stand',
-    level: 1,
     limitMinutes: 45,
     minutesInPosition: 45,
     source: 'default',
   });
   assert.equal(dueReminder({ position: 'standing', since: T0 }, null, T0 + 600 * MIN), null);
   assert.equal(dueReminder({ position: null, since: null }, null, T0), null);
-});
-
-test('reminder escalation: one level per escalate interval over the limit, capped at 3', () => {
-  const sitting = { position: 'sitting', since: T0 };
-  const level = (min, cfg) => dueReminder(sitting, null, T0 + min * MIN, cfg).level;
-  assert.deepEqual([45, 59, 60, 74, 75, 500].map((m) => level(m)), [1, 1, 2, 2, 3, 3]);
-  assert.equal(level(60, { escalateMin: 30 }), 1);
-  assert.equal(configFromEnv({ HEALTH_ESCALATE_MIN: '5' }).escalateMin, 5);
 });
 
 test('reminder: the active routine sets both limits', () => {

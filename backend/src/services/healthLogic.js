@@ -8,7 +8,6 @@ export const DEFAULTS = {
   settleMs: 120_000,
   moveEpsMm: 5,
   defaultSitMin: 45,
-  escalateMin: 15,
 };
 
 // Reads the settings from env variables (strings), falling back to DEFAULTS.
@@ -22,7 +21,6 @@ export function configFromEnv(env = process.env) {
     bufferMm: num('HEALTH_BUFFER_MM', DEFAULTS.bufferMm),
     settleMs: num('HEALTH_SETTLE_S', DEFAULTS.settleMs, 1000),
     defaultSitMin: num('HEALTH_DEFAULT_SIT_MIN', DEFAULTS.defaultSitMin),
-    escalateMin: num('HEALTH_ESCALATE_MIN', DEFAULTS.escalateMin),
     moveEpsMm: DEFAULTS.moveEpsMm,
   };
 }
@@ -71,12 +69,10 @@ export function createTracker(config = {}, seed = null) {
 }
 
 // What to tell the user now, or null. period = { position, since }, routine = active routine or null.
-// Returns { action: 'stand' | 'sit', level, limitMinutes, minutesInPosition, source: 'routine' | 'default' }.
-// level is 1 when the limit is reached and goes up by one for every escalateMin minutes over it (max 3),
-// so the dashboard can start gentle and get firmer without storing anything.
+// Returns { action: 'stand' | 'sit', limitMinutes, minutesInPosition, source: 'routine' | 'default' }.
 export function dueReminder(period, routine, nowMs, config = {}) {
   if (!period?.position || period.since == null) return null;
-  const { defaultSitMin, escalateMin } = { ...DEFAULTS, ...config };
+  const { defaultSitMin } = { ...DEFAULTS, ...config };
   const sitting = period.position === 'sitting';
   const limitMinutes = routine ? (sitting ? routine.sit_minutes : routine.stand_minutes) : sitting ? defaultSitMin : null;
   if (!limitMinutes) return null;
@@ -84,7 +80,6 @@ export function dueReminder(period, routine, nowMs, config = {}) {
   if (minutesInPosition < limitMinutes) return null;
   return {
     action: sitting ? 'stand' : 'sit',
-    level: Math.min(3, 1 + Math.floor((minutesInPosition - limitMinutes) / escalateMin)),
     limitMinutes,
     minutesInPosition,
     source: routine ? 'routine' : 'default',
