@@ -1,61 +1,76 @@
-# Health logic (sit/stand tracking and reminders)
+# Health logic: architecture note
 
-The backend works out from desk height whether a user is sitting or standing, saves the periods in the `health` table, and says when it is time to change position. The pure decision code is `backend/src/services/healthLogic.js`; the loop that polls desks is `backend/src/services/healthMonitor.js`.
+The backend turns desk height into sit/stand periods, stores them in the `health` table and tells the dashboard when a reminder is due. It only knows the desk, never the person: "sitting" always means "the desk is at sitting height".
 
-## Sitting or standing
+## Components
 
-The desk gives a height in mm (680 to 1320 on the simulator). A height is classified with a threshold and a buffer around it (hysteresis):
+| Component | File | Job |
+|---|---|---|
+| Pure logic | `backend/src/services/healthLogic.js` | Threshold + buffer + settle time, reminder rule, minutes per day, stand height. No I/O, injectable clock, fully unit-tested. |
+| Monitor loop | `backend/src/services/healthMonitor.js` | Every poll: list assigned desks, read each height, feed a per-user tracker, write confirmed changes. Dependencies are injected, so it is tested with fakes. |
+| Repository | `backend/src/repositories/health.js` | `recordPositionAt`, `getLastHealth`, `getHealthWithPrevious` on the `health` table. |
+| Routes | `backend/src/routes/health.js` | `GET /api/health/:userId` and `GET /api/health/activity`. |
+| Dashboard card | `web/src/pages/DashboardPage.tsx` | Polls the status every 5 s, shows desk height time, last movement, the reminder and the "Stand now" button. |
+| Admin list | `web/src/pages/admin/AdminDesksPage.tsx` | One row per desk: "moved N min ago", "idle N min" or "no data". |
 
-- at or above threshold + buffer: standing
-- at or below threshold - buffer: sitting
-- in between (the dead band): no change of opinion, the previous class stays
+## Data flow
 
-A change of position only counts when the desk has stopped (height moved by no more than 5 mm since the last poll) and has stayed in the new class for the settle time. Any movement, or any return to the old class, restarts the wait. So a short bump, a flicker around the threshold, or a slow drift inside the dead band never writes a row. When a change counts, the new period starts at the moment the desk arrived, not when the settle time ended.
+```
+simulator --state--> monitor loop --observe(height)--> tracker (pure)
+ (desks)              (every 10 s)                          | confirmed change
+                                                            v
+ dashboard <--GET /api/health/:userId-- route <-- health table (periods)
+ admin page <--GET /api/health/activity-- route <-- monitor memory (last moved)
+ "Stand now" --PUT /api/desks/:deskId/position--> simulator
+```
+
+The status route never calls the simulator, so it answers while the simulator is down. The loop logs a simulator or database failure once, then keeps trying.
+
+## Sitting height or standing height
+
+A height is at or above threshold + buffer: standing; at or below threshold - buffer: sitting; in between (the dead band) the previous class stays. A change only counts when the desk has stopped (moved at most 5 mm since the last poll) and stayed in the new class for the settle time. A bump, a flicker around the threshold or a slow drift inside the dead band never writes a row. The new period starts when the desk arrived, and the row is saved with that time.
 
 | Setting | Default | Env variable | Why |
 |---|---|---|---|
-| Threshold | 900 mm | `HEALTH_THRESHOLD_MM` | Between a typical sitting height (about 720 mm) and a typical standing height (about 1100 mm), and inside the real range 680-1320 mm. |
-| Buffer | 30 mm | `HEALTH_BUFFER_MM` | Dead band 870-930 mm: wider than sensor noise and small adjustments, narrow enough that real sit and stand heights are far outside it. |
-| Settle time | 120 s | `HEALTH_SETTLE_S` | "A couple of minutes": long enough to ignore a short bump or someone testing the desk, short enough that a real change is logged quickly. |
-| Poll interval | 10 s | `HEALTH_POLL_MS` (ms) | The desk moves 32 mm/s, so a full travel (640 mm) takes 20 s: a 10 s poll sees every movement, and the settle time is 12 polls. |
-| Movement tolerance | 5 mm | not configurable | Smaller than any deliberate adjustment, larger than rounding noise. |
+| Threshold | 900 mm | `HEALTH_THRESHOLD_MM` | Between typical sitting (about 720 mm) and standing (about 1100 mm) inside the real range 680-1320 mm. |
+| Buffer | 30 mm | `HEALTH_BUFFER_MM` | Dead band 870-930 mm: wider than sensor noise, far from real sit and stand heights. |
+| Settle time | 120 s | `HEALTH_SETTLE_S` | "A couple of minutes": ignores short bumps, logs real changes quickly. |
+| Poll interval | 10 s | `HEALTH_POLL_MS` | The desk moves 32 mm/s, so a full travel (640 mm) takes 20 s: every movement is seen, and settling is 12 polls. |
+| Movement tolerance | 5 mm | fixed | Above rounding noise, below any deliberate adjustment. |
+| Default sit limit | 45 min | `HEALTH_DEFAULT_SIT_MIN` | Common advice for breaking up sitting. |
 
-## Reminders
+For manual tests shorten the loop, for example `HEALTH_SETTLE_S=5` and `HEALTH_POLL_MS=2000`, in `.env` (see `.env.example`; docker-compose passes both through). `HEALTH_LOOP=0` turns the loop off. The loop needs `DATABASE_URL`. Empty, zero or non-numeric values fall back to the defaults.
 
-A reminder is due when the current period is longer than its limit:
+## Reminder
 
-- User has an active routine: sitting limit = `sit_minutes`, standing limit = `stand_minutes`. Sitting too long says "stand up", standing too long says "sit down".
-- No active routine: sitting limit 45 min (`HEALTH_DEFAULT_SIT_MIN`), no standing limit.
+Due when the current period reaches its limit: the active routine's `sit_minutes` or `stand_minutes`, or 45 min of sitting height when there is no active routine (no default stand limit). It is computed from the period start, so it survives restarts and needs no extra table.
 
-The reminder is stateless: it is computed from the period start, so it survives a restart and needs no extra table.
+## Endpoints
 
-## Presence
-
-The backend only sees desk movement, not whether someone is at the desk. The endpoint therefore reports only `lastMovedAt` and `lastMovedMinutesAgo` ("last moved X min ago"). It is `null` until the loop has seen the desk move since the backend started.
-
-## Endpoint
-
-`GET /api/health/:userId` (no auth yet, like the other `/api/desks` routes; PR #13 owns auth). It reads the database and the loop's memory only, it never calls the simulator, so it answers while the simulator is down.
+`GET /api/health/:userId` (400 bad uuid, 503 without a database):
 
 ```json
-{
-  "userId": "uuid",
-  "position": "sitting",
-  "since": "2026-11-30T08:00:00.000Z",
-  "minutesInPosition": 52,
+{ "userId": "uuid", "position": "sitting", "since": "2026-11-30T08:00:00.000Z", "minutesInPosition": 52,
   "reminder": { "action": "stand", "limitMinutes": 45, "minutesInPosition": 52, "source": "default" },
-  "today": { "sittingMinutes": 130, "standingMinutes": 20 },
-  "lastMovedAt": "2026-11-30T08:00:00.000Z",
-  "lastMovedMinutesAgo": 52
-}
+  "today": { "sittingMinutes": 40, "standingMinutes": 20 },
+  "deskId": "cd:fb:1a:53:fb:e6", "standHeightMm": 1100,
+  "lastMovedAt": "2026-11-30T08:00:00.000Z", "lastMovedMinutesAgo": 52 }
 ```
 
-`reminder` is `null` when nothing is due. `position` is `null` when the user has no health rows yet. 400 for a bad uuid, 503 without `DATABASE_URL`. "Today" starts at midnight in the backend's time zone (set `TZ` in the container if it should not be UTC).
+- `today` counts minutes at sitting and standing height from the first row recorded today. With no row today it counts from when the backend first saw the desk, if that was today, otherwise 0. A desk left low overnight therefore does not show hours at 09:00. "Today" starts at midnight in the backend's time zone (set `TZ` to change).
+- `reminder` is `null` when nothing is due. `lastMovedAt` is `null` until the desk has moved since the backend started.
+- `deskId` and `standHeightMm` are for "Stand now": `PUT /api/desks/:deskId/position` with `{"position_mm": standHeightMm}`. The height is the active routine's standing preset (cm times 10, clamped to 680-1320 mm), else 1100 mm.
+
+`GET /api/health/activity` returns one row per desk with a MAC address: `{deskId, manufacturer, lastMovedMinutesAgo}`, and nothing else (no height, no person, no reminder). The admin page shows "moved N min ago" up to 10 min, "idle N min" after that, "no data" when null.
 
 ## Limits
 
-- The loop only tracks desks that have both a `mac_address` and a `user_id` in the `desks` table.
-- After a restart the loop continues from the user's last `health` row. If the backend was down for hours, that period is counted as continuous.
-- Periods are saved with the time the desk arrived (`recorded_at`), so sitting minutes add up without a gap.
+- Desk movement is the only signal. Nobody can tell whether a person is at the desk, so the UI shows desk height time and "last moved" only.
+- Last-moved is in memory: it resets when the backend restarts and is `null` until the next movement.
+- After a restart the loop continues from the last `health` row; downtime counts as one continuous period.
+- Only desks with both a `mac_address` and a `user_id` are tracked. One poll per desk per interval, not load-tested.
+- No authentication yet: both endpoints are open like `/api/desks`. `/api/health/activity` must go behind the admin role, and `/api/health/:userId` behind the logged-in user, once PR #13 lands. The dashboard reads the user id from the saved login; the demo login id is not a uuid, so the card shows a quiet "no health data" line until real login exists.
 
 ## Not built
+
+Reminder escalation levels, a daily stand goal percentage, a daily streak, snooze/repeat (needs stored state and a POST), presence detection, a demo-timings badge.
