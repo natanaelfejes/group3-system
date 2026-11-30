@@ -46,13 +46,13 @@ The backend only sees desk movement, not whether someone is at the desk. The end
   "since": "2026-11-30T08:00:00.000Z",
   "minutesInPosition": 52,
   "reminder": { "action": "stand", "level": 1, "limitMinutes": 45, "minutesInPosition": 52, "source": "default" },
-  "today": { "sittingMinutes": 130, "standingMinutes": 20, "standGoalPct": 16 },
+  "today": { "sittingMinutes": 130, "standingMinutes": 20 },
   "lastMovedAt": "2026-11-30T08:00:00.000Z",
   "lastMovedMinutesAgo": 52
 }
 ```
 
-`today.standGoalPct` is the share of a daily standing goal (120 min, `HEALTH_STAND_GOAL_MIN`) reached, capped at 100. `reminder` is `null` when nothing is due. `position` is `null` when the user has no health rows yet. 400 for a bad uuid, 503 without `DATABASE_URL`. "Today" starts at midnight in the backend's time zone (set `TZ` in the container if it should not be UTC).
+`reminder` is `null` when nothing is due. `position` is `null` when the user has no health rows yet. 400 for a bad uuid, 503 without `DATABASE_URL`. "Today" starts at midnight in the backend's time zone (set `TZ` in the container if it should not be UTC).
 
 ## Limits
 
@@ -61,13 +61,3 @@ The backend only sees desk movement, not whether someone is at the desk. The end
 - Periods are saved with the time the desk arrived (`recorded_at`), so sitting minutes add up without a gap.
 
 ## Not built
-
-- Daily streak: needs a rule for what counts as a good day and a multi-day query; the stand goal percentage shows the same idea for today.
-- Snooze and repeat: needs a stored "snoozed until" (a new table or column) and a POST endpoint. Escalation levels give the same gentle-to-firm effect with no state.
-- Presence ("is someone at the desk"): not knowable from desk movement, see Presence.
-- Writing `desks.last_height` and the `errors` table: not part of this ticket.
-- Frontend display of the reminder: not part of this ticket.
-
-## Environment variables
-
-`HEALTH_LOOP=0` turns the loop off (it only runs with `DATABASE_URL`). The others are in the tables above: `HEALTH_POLL_MS`, `HEALTH_THRESHOLD_MM`, `HEALTH_BUFFER_MM`, `HEALTH_SETTLE_S`, `HEALTH_DEFAULT_SIT_MIN`, `HEALTH_ESCALATE_MIN` (default 15), `HEALTH_STAND_GOAL_MIN` (default 120). Missing, empty, zero or non-numeric values fall back to the default.

@@ -2,7 +2,7 @@
 // Run with: npm test (in backend/)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTracker, dueReminder, standGoalPercent, minutesBetween, configFromEnv, DEFAULTS } from '../src/services/healthLogic.js';
+import { createTracker, dueReminder, minutesBetween, configFromEnv, DEFAULTS } from '../src/services/healthLogic.js';
 import { createMonitor, startLoop } from '../src/services/healthMonitor.js';
 
 const POLL_S = 10; // the default poll interval
@@ -135,12 +135,6 @@ test('minutesBetween: counts from midnight using the row before it', () => {
   ];
   assert.deepEqual(minutesBetween(rows, T0, T0 + 90 * MIN), { sittingMinutes: 70, standingMinutes: 20 });
   assert.deepEqual(minutesBetween([], T0, T0 + MIN), { sittingMinutes: 0, standingMinutes: 0 });
-});
-
-test('stand goal: percent of the daily goal, capped at 100', () => {
-  assert.deepEqual([0, 30, 60, 119, 120, 500].map((m) => standGoalPercent(m)), [0, 25, 50, 99, 100, 100]);
-  assert.equal(standGoalPercent(30, { standGoalMin: 60 }), 50);
-  assert.equal(configFromEnv({ HEALTH_STAND_GOAL_MIN: '90' }).standGoalMin, 90);
 });
 
 test('config: env overrides the defaults, bad values fall back', () => {

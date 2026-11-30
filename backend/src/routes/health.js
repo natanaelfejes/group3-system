@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { getLastHealth, getHealthWithPrevious } from '../repositories/health.js';
 import { getActiveRoutine } from '../repositories/routines.js';
-import { dueReminder, minutesBetween, standGoalPercent } from '../services/healthLogic.js';
+import { dueReminder, minutesBetween } from '../services/healthLogic.js';
 
 // ===== GET /api/health/:userId =====
 // Current reminder, today's sitting and standing minutes, and when the desk last moved.
@@ -28,7 +28,6 @@ export function healthRouter(monitor, config) {
       }
       const routine = await getActiveRoutine(userId);
       const today = minutesBetween(await getHealthWithPrevious(userId, new Date(startOfDay)), startOfDay, now);
-      today.standGoalPct = standGoalPercent(today.standingMinutes, config);
       const lastMovedAt = live?.lastMovedAt ?? null;
       res.json({
         userId,
