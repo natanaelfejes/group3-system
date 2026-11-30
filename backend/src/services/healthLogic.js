@@ -9,7 +9,7 @@ export const DEFAULTS = {
   moveEpsMm: 5,
   defaultSitMin: 45,
   activeWindowMin: 5, // presence: input in the app or a desk move this recently counts as "active"
-  presenceStaleMin: 30, // presence: an app heartbeat older than this, with no desk data, says nothing any more
+  presenceStaleMin: 30, // presence: an app heartbeat older than this is forgotten (not listed, status unknown)
 };
 
 // Reads the settings from env variables (strings), falling back to DEFAULTS.
@@ -122,14 +122,15 @@ export function standTargetMm(standingPreset) {
 // ===== Presence status =====
 // "Active in the app or the desk moved recently". It says nothing about where the person is.
 // appAt = last time the browser sent an input heartbeat, movedAt = last time the desk moved (ms, or null).
+// A person is only known while they have a fresh app heartbeat (they opted in): without one, or with one older than
+// presenceStaleMin, the status is unknown even if the desk moved, so desk movement alone never puts anyone on a list.
 // Returns { status: 'active' | 'idle' | 'unknown', source: 'app' | 'desk' | null, minutesAgo: number | null }.
 // minutesAgo counts from the newer of the two; source names that newer one (app wins a tie).
 export function presenceStatus({ appAt = null, movedAt = null }, nowMs, config = {}) {
   const windowMs = (config.activeWindowMin ?? DEFAULTS.activeWindowMin) * 60_000;
   const staleMs = (config.presenceStaleMin ?? DEFAULTS.presenceStaleMin) * 60_000;
   const unknown = { status: 'unknown', source: null, minutesAgo: null };
-  if (appAt === null && movedAt === null) return unknown;
-  if (movedAt === null && nowMs - appAt > staleMs) return unknown;
+  if (appAt === null || nowMs - appAt > staleMs) return unknown;
   const source = movedAt !== null && (appAt === null || movedAt > appAt) ? 'desk' : 'app';
   const age = Math.max(0, nowMs - (source === 'desk' ? movedAt : appAt));
   return { status: age < windowMs ? 'active' : 'idle', source, minutesAgo: Math.floor(age / 60_000) };

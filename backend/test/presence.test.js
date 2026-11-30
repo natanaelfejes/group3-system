@@ -19,8 +19,7 @@ test('presence: active by app input within 5 minutes', () => {
   assert.deepEqual(status(2, 40), { status: 'active', source: 'app', minutesAgo: 2 }); // old desk movement does not matter
 });
 
-test('presence: active by desk movement within 5 minutes', () => {
-  assert.deepEqual(status(null, 1), { status: 'active', source: 'desk', minutesAgo: 1 });
+test('presence: active by desk movement within 5 minutes, but only for someone with a fresh app heartbeat', () => {
   assert.deepEqual(status(20, 3), { status: 'active', source: 'desk', minutesAgo: 3 });
 });
 
@@ -30,12 +29,13 @@ test('presence: idle once both are 5 minutes or older, minutesAgo is the newer o
   assert.equal(status(4.9, null).status, 'active');
 });
 
-test('presence: unknown with no data at all, or an old heartbeat and no desk data', () => {
+test('presence: unknown with no app heartbeat or an old one, even when the desk moved', () => {
   const unknown = { status: 'unknown', source: null, minutesAgo: null };
   assert.deepEqual(status(null, null), unknown);
   assert.deepEqual(status(31, null), unknown);
+  assert.deepEqual(status(null, 1), unknown); // desk movement alone does not show a person
+  assert.deepEqual(status(31, 1), unknown); // an old heartbeat is not rescued by the desk
   assert.equal(status(30, null).status, 'idle'); // exactly 30 minutes is still known
-  assert.equal(status(31, 45).status, 'idle'); // desk data keeps it from being unknown
 });
 
 test('presence: the active window comes from the config and HEALTH_ACTIVE_WINDOW_MIN', () => {
@@ -53,6 +53,9 @@ test('presence memory: keeps the newest time per user and caps how many users it
   t = 2000;
   p.beat('a');
   assert.deepEqual(p.all(), [['a', 2000]]);
+  p.remove('a');
+  p.remove('never-seen'); // harmless
+  assert.deepEqual(p.all(), []);
   for (let i = 0; i < 5100; i++) p.beat(`u${i}`);
   assert.equal(p.all().length, 5000);
   assert.ok(!p.all().some(([id]) => id === 'a')); // the oldest were dropped

@@ -5,6 +5,7 @@ import { presenceStatus } from '../services/healthLogic.js';
 
 // ===== Presence signal (docs/health-logic.md) =====
 // POST /api/presence/heartbeat { userId }  the browser says "the user used the app" (only the time is kept)
+// DELETE /api/presence/heartbeat { userId }  the user switched sharing off: the entry is removed
 // GET  /api/presence                        one row per user who sent a heartbeat: { name, status, source, minutesAgo }
 // No auth yet, so GET (a list of named people) is only mounted when ENABLE_USER_ADMIN_API=1, like the users admin
 // routes, and has no user ids. It must go behind the admin role, and POST behind the login, once auth is merged.
@@ -21,6 +22,14 @@ export function presenceRouter({ presence, monitor, config, now = Date.now, admi
     res.status(204).end();
   });
 
+  // Sharing switched off in the browser: forget the person at once (same body and limit as the heartbeat)
+  router.delete('/heartbeat', express.json({ limit: '1kb' }), (req, res) => {
+    const userId = req.body?.userId;
+    if (typeof userId !== 'string' || !UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
+    presence.remove(userId.toLowerCase());
+    res.status(204).end();
+  });
+
   if (adminApi) router.get('/', async (_req, res) => {
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
@@ -33,6 +42,7 @@ export function presenceRouter({ presence, monitor, config, now = Date.now, admi
           name: names.get(userId),
           ...presenceStatus({ appAt, movedAt: monitor.snapshot(userId)?.lastMovedAt ?? null }, at, config),
         }))
+        .filter((row) => row.status !== 'unknown') // no fresh app heartbeat (30 min by default): not listed
         .sort((a, b) => a.name.localeCompare(b.name)); // by name, not by activity
       res.json(rows);
     } catch (err) {

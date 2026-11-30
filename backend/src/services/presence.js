@@ -12,6 +12,7 @@ export function createPresence(now = Date.now) {
       lastAppAt.set(userId, now());
       if (lastAppAt.size > MAX_USERS) lastAppAt.delete(lastAppAt.keys().next().value);
     },
+    remove: (userId) => lastAppAt.delete(userId), // the user switched sharing off
     // [[userId, ms], ...]
     all: () => [...lastAppAt],
   };

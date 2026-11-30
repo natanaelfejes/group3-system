@@ -207,6 +207,36 @@ test('presence heartbeat: 204 for a uuid, 400 for a bad or missing one or broken
   assert.equal((await fetch(`${url}/api/presence`)).status, 503); // no database: names cannot be looked up
 });
 
+const del = (url, body, headers = { 'Content-Type': 'application/json' }) =>
+  fetch(`${url}/api/presence/heartbeat`, { method: 'DELETE', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+test('presence delete: 204 for a uuid (known or not), 400 for a bad or missing one or broken JSON, 413 for a big body', async () => {
+  const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
+  const ok = await del(url, { userId: USER_A });
+  assert.equal(ok.status, 204);
+  assert.equal(await ok.text(), '');
+  assert.equal((await del(url, { userId: 'nope' })).status, 400);
+  assert.equal((await del(url, {})).status, 400);
+  assert.equal((await del(url, '{ not json')).status, 400);
+  assert.equal((await del(url, { userId: USER_A, junk: 'x'.repeat(5000) })).status, 413);
+});
+
+dbTest('opting out removes the person: DELETE drops the entry at once, and an old heartbeat is not listed', async () => {
+  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1' });
+  assert.equal((await post(url, { userId: USER_A })).status, 204);
+  assert.equal((await (await fetch(`${url}/api/presence`)).json()).length, 1);
+  assert.equal((await del(url, { userId: USER_A.toUpperCase() })).status, 204); // case does not matter
+  assert.deepEqual(await (await fetch(`${url}/api/presence`)).json(), []);
+
+  // retention: a heartbeat older than HEALTH_PRESENCE_STALE_MIN (here 0.02 min = 1.2 s) is not listed
+  const short = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1', HEALTH_PRESENCE_STALE_MIN: '0.02' });
+  assert.equal((await post(short, { userId: USER_A })).status, 204);
+  assert.equal((await (await fetch(`${short}/api/presence`)).json()).length, 1);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.deepEqual(await (await fetch(`${short}/api/presence`)).json(), []);
+});
+
 dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, status, source and minutesAgo', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
   const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1' });
