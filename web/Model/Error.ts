@@ -1,13 +1,9 @@
 export default class Error {
-    public Date: string;
-    public Code: string;
-    public Description: string;
-    public Status: string;
+    public Time: string;
+    public Code: number;
 
-    constructor(date: string, code: string, description: string, status: string) {
-        this.Date = date;
+    constructor(time: string, code: number) {
+        this.Time = time;
         this.Code = code;
-        this.Description = description;
-        this.Status = status;
     }
 }

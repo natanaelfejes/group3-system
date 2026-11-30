@@ -1,16 +1,16 @@
 type ConfirmationPopupProps = {
-    deskId: number;
+    deskName: string;
     onCancel: () => void;
     onConfirm: () => void;
 };
 
-export function ConfirmPopup({ deskId, onCancel, onConfirm }: ConfirmationPopupProps) {
+export function ConfirmPopup({ deskName, onCancel, onConfirm }: ConfirmationPopupProps) {
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
             <div className="w-full max-w-sm rounded-[10px] bg-white p-5 shadow-lg sm:p-6">
 
                 <h2 className="text-[16px] font-semibold text-neutral-900">
-                    Power off Desk {deskId}?
+                    Power off {deskName}?
                 </h2>
 
                 <p className="mt-3 text-[12px] leading-relaxed text-neutral-500">
