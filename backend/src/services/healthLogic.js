@@ -107,3 +107,10 @@ export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null
     });
   return { sittingMinutes: Math.floor(ms.sitting / 60_000), standingMinutes: Math.floor(ms.standing / 60_000) };
 }
+
+// Desk height in mm for "stand now". A preset's value is in cm (50 to 160), the desk works in mm
+// (680 to 1320), so convert and clamp. No preset: 1100 mm.
+export function standTargetMm(standingPreset) {
+  const mm = Math.round(Number(standingPreset?.value) * 10);
+  return Number.isFinite(mm) ? Math.min(1320, Math.max(680, mm)) : 1100;
+}

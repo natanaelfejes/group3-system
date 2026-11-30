@@ -122,6 +122,8 @@ dbTest('the loop writes the first period and the endpoint reports it, reminder d
   const a = await (await fetch(`${url}/api/health/${USER_A}`)).json();
   assert.equal(a.position, 'sitting');
   assert.equal(a.reminder, null);
+  assert.equal(a.deskId, MAC_A);
+  assert.equal(a.standHeightMm, 1100);
   assert.equal(a.lastMovedAt, null); // the desk never moved since the backend started
   assert.equal(typeof a.today.sittingMinutes, 'number');
 
@@ -132,9 +134,15 @@ dbTest('the loop writes the first period and the endpoint reports it, reminder d
   assert.ok(b.today.sittingMinutes >= 0);
 
   // an active routine with a longer limit silences the reminder
-  await db.query(`insert into routines (user_id, routine_name, sit_minutes, stand_minutes, is_active) values ($1, 'long', 90, 10, true)`, [USER_B]);
-  assert.equal((await (await fetch(`${url}/api/health/${USER_B}`)).json()).reminder, null);
-  await db.query('delete from routines');
+  const { rows } = await db.query(`insert into presets (user_id, position_name, value) values ($1, 'Stand', 105) returning preset_id`, [USER_B]);
+  await db.query(
+    `insert into routines (user_id, routine_name, sit_minutes, stand_minutes, standing_preset_id, is_active) values ($1, 'long', 90, 10, $2, true)`,
+    [USER_B, rows[0].preset_id],
+  );
+  const withRoutine = await (await fetch(`${url}/api/health/${USER_B}`)).json();
+  assert.equal(withRoutine.reminder, null);
+  assert.equal(withRoutine.standHeightMm, 1050); // the routine's standing preset, 105 cm
+  await db.query('delete from routines; delete from presets');
 
   assert.deepEqual((await (await fetch(`${url}/api/health/99999999-9999-4999-8999-999999999999`)).json()).position, null);
 });

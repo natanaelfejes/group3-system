@@ -2,7 +2,9 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { getLastHealth, getHealthWithPrevious } from '../repositories/health.js';
 import { getActiveRoutine } from '../repositories/routines.js';
-import { dueReminder, minutesBetween } from '../services/healthLogic.js';
+import { getDeskByUser } from '../repositories/desks.js';
+import { getPresetById } from '../repositories/presets.js';
+import { dueReminder, minutesBetween, standTargetMm } from '../services/healthLogic.js';
 
 // ===== GET /api/health/:userId =====
 // Current reminder, today's sitting and standing minutes, and when the desk last moved.
@@ -28,6 +30,8 @@ export function healthRouter(monitor, config) {
       }
       const routine = await getActiveRoutine(userId);
       const today = minutesBetween(await getHealthWithPrevious(userId, new Date(startOfDay)), startOfDay, now, live?.firstSeenAt);
+      const desk = await getDeskByUser(userId);
+      const standing = routine?.standing_preset_id ? await getPresetById(routine.standing_preset_id) : null;
       const lastMovedAt = live?.lastMovedAt ?? null;
       res.json({
         userId,
@@ -36,6 +40,9 @@ export function healthRouter(monitor, config) {
         minutesInPosition: period ? Math.floor((now - period.since) / 60_000) : null,
         reminder: dueReminder(period, routine, now, config),
         today,
+        // for the "stand now" button: PUT /api/desks/:deskId/position with { position_mm: standHeightMm }
+        deskId: desk?.mac_address ?? null,
+        standHeightMm: standTargetMm(standing),
         lastMovedAt: lastMovedAt && new Date(lastMovedAt).toISOString(),
         lastMovedMinutesAgo: lastMovedAt && Math.floor((now - lastMovedAt) / 60_000),
       });

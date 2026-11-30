@@ -2,7 +2,7 @@
 // Run with: npm test (in backend/)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTracker, dueReminder, minutesBetween, configFromEnv, DEFAULTS } from '../src/services/healthLogic.js';
+import { createTracker, dueReminder, standTargetMm, minutesBetween, configFromEnv, DEFAULTS } from '../src/services/healthLogic.js';
 import { createMonitor, startLoop } from '../src/services/healthMonitor.js';
 
 const POLL_S = 10; // the default poll interval
@@ -142,6 +142,15 @@ test('minutesBetween: a desk left low overnight does not show hours of sitting a
 test('tracker: snapshot has the time of the first sample', () => {
   const { tracker } = run(hold(720, 30));
   assert.equal(tracker.snapshot().firstSeenAt, T0);
+});
+
+test('stand target: preset cm to desk mm, clamped, 1100 without a preset', () => {
+  assert.equal(standTargetMm(null), 1100);
+  assert.equal(standTargetMm({ value: 110 }), 1100);
+  assert.equal(standTargetMm({ value: 105 }), 1050);
+  assert.equal(standTargetMm({ value: 50 }), 680); // below the desk's range
+  assert.equal(standTargetMm({ value: 160 }), 1320);
+  assert.equal(standTargetMm({ value: 'x' }), 1100);
 });
 
 test('config: env overrides the defaults, bad values fall back', () => {
