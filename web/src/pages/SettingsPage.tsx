@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
+import { saveShareActivity, useShareActivity } from '../presence.ts'
 import { loadTheme, setTheme, THEMES, type Theme } from '../theme.ts'
 
 // Everyone sees this page
@@ -10,8 +11,36 @@ export function SettingsPage() {
       <PageHeader title="Settings" description="Your account and preferences." />
       <div className="grid max-w-xl gap-4">
         <AppearanceSettings />
+        <ActivitySettings />
       </div>
     </>
+  )
+}
+
+function ActivitySettings() {
+  const on = useShareActivity()
+  return (
+    <Section title="Activity sharing">
+      <label className="flex items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4"
+          checked={on}
+          onChange={(e) => saveShareActivity(e.target.checked)}
+        />
+        <span>Let my admin see whether I am active in HeightHub</span>
+      </label>
+      <ul className="mt-3 list-disc pl-5 text-sm text-neutral-600">
+        <li>Off by default. While it is off, nothing is sent.</li>
+        <li>
+          When on, HeightHub sends a short signal about every 30 seconds if you used the mouse, keyboard or scrolled
+          in this tab. Only that it happened and when. Never which keys, any text, or where the pointer was.
+        </li>
+        <li>It only sees this browser tab. It says nothing about where you are, only that the app was used.</li>
+        <li>Your admin sees "Active", "Idle" or "Unknown" with a time. No history is kept, and nothing is saved to a database.</li>
+        <li>This choice is stored in this browser. A saved consent on the server comes with the login work.</li>
+      </ul>
+    </Section>
   )
 }
 

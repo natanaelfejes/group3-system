@@ -5,6 +5,7 @@ import { Section } from '../../components/Section.tsx'
 // A desk that moved within this many minutes counts as "moved N min ago", an older one as "idle N min"
 const RECENT_MIN = 10
 const POLL_MS = 10000
+const EMPTY = '—'
 
 // One row of GET /api/health/activity. Only the desk and when it last moved, nothing about people.
 type DeskActivity = { deskId: string; manufacturer: string; lastMovedMinutesAgo: number | null }
@@ -14,10 +15,30 @@ function activityText(minutesAgo: number | null) {
   return minutesAgo <= RECENT_MIN ? `moved ${minutesAgo} min ago` : `idle ${minutesAgo} min`
 }
 
+// One row of GET /api/presence: only people who turned on activity sharing in Settings.
+// No history, no ranking: the list is sorted by name.
+type UserActivity = {
+  userId: string
+  name: string
+  status: 'active' | 'idle' | 'unknown'
+  source: 'app' | 'desk' | null
+  minutesAgo: number | null
+}
+
+function userStatusText(row: UserActivity) {
+  if (row.status === 'active') return 'Active'
+  if (row.status === 'idle') return `Idle ${row.minutesAgo} min`
+  return 'Unknown'
+}
+
+const SOURCE_TEXT = { app: 'app input', desk: 'desk moved' }
+
 // This is the Desks page the admin sees. Maintenance gets a different one: pages/maintenance/MaintenanceDesksPage.tsx
 export function AdminDesksPage() {
   // null = not loaded (yet, or the backend said no)
   const [desks, setDesks] = useState<DeskActivity[] | null>(null)
+
+  const [users, setUsers] = useState<UserActivity[] | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -27,6 +48,12 @@ export function AdminDesksPage() {
         setDesks(res.ok ? await res.json() : null)
       } catch {
         if (!controller.signal.aborted) setDesks(null)
+      }
+      try {
+        const res = await fetch('/api/presence', { signal: controller.signal })
+        setUsers(res.ok ? await res.json() : null)
+      } catch {
+        if (!controller.signal.aborted) setUsers(null)
       }
     }
     load()
@@ -60,6 +87,37 @@ export function AdminDesksPage() {
                 <tr key={desk.deskId}>
                   <td className="px-3 py-2">{desk.manufacturer} · {desk.deskId}</td>
                   <td className="px-3 py-2">{activityText(desk.lastMovedMinutesAgo)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+
+      <Section title="User activity" className="mt-4">
+        <p className="mb-3 text-sm text-neutral-600">
+          Only people who turned on activity sharing in Settings. "Active" means they used the app or their desk moved in
+          the last few minutes (5 by default). It does not show where anyone is.
+        </p>
+        {users === null ? (
+          <p className="text-sm text-neutral-500">User activity is not available right now.</p>
+        ) : users.length === 0 ? (
+          <p className="text-sm text-neutral-500">Nobody has turned on activity sharing.</p>
+        ) : (
+          <table className="w-full text-left text-sm">
+            <thead className="section-title bg-neutral-100">
+              <tr>
+                {['Name', 'Status', 'Based on'].map((heading) => (
+                  <th key={heading} className="px-3 py-2 font-medium">{heading}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((row) => (
+                <tr key={row.userId}>
+                  <td className="px-3 py-2">{row.name}</td>
+                  <td className="px-3 py-2">{userStatusText(row)}</td>
+                  <td className="px-3 py-2">{row.source ? SOURCE_TEXT[row.source] : EMPTY}</td>
                 </tr>
               ))}
             </tbody>

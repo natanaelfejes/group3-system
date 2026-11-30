@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
+import { useShareActivity } from '../presence.ts'
 import type { HealthStatus, Preset } from '../types.ts'
 
 // Everyone sees this page
@@ -158,6 +159,7 @@ export function DashboardPage() {
 function HealthCard({ state }: { state: HealthState }) {
   const [busy, setBusy] = useState(false)
   const [moveError, setMoveError] = useState<string | null>(null)
+  const sharing = useShareActivity()
 
   if (state.kind === 'loading') return <p className="text-sm text-neutral-500">Loading…</p>
   if (state.kind === 'error') return <p className="text-sm text-neutral-500">{state.message}</p>
@@ -197,6 +199,7 @@ function HealthCard({ state }: { state: HealthState }) {
           <p className="text-sm text-neutral-600">The limit is {reminder.limitMinutes} min.</p>
         </div>
       )}
+      {sharing && <p className="text-xs text-neutral-600">Your admin can see whether you are active.</p>}
       {/* Always there: standing up on demand does not need a reminder */}
       <div className="flex flex-wrap items-center gap-3">
         <button

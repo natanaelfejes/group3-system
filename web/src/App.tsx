@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { clearUser, loadUser, login, saveUser, type Role, type User } from './auth.ts'
 import { Layout } from './components/Layout.tsx'
 import { pagesFor } from './navigation.ts'
+import { useActivityHeartbeat } from './presence.ts'
 import { LoginPage } from './pages/LoginPage.tsx'
 import {Route, Routes} from "react-router";
 
 function App() {
   const [user, setUser] = useState<User | null>(loadUser)
   const [path, setPath] = useState(window.location.pathname)
+  useActivityHeartbeat(user?.user_id) // does nothing unless the user turned it on in Settings
 
   // Makes the browser's back and forward buttons work
   useEffect(() => {
