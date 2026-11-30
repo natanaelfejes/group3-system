@@ -91,6 +91,7 @@ The Pico calls the deployed backend through port 80: `http://4.233.89.145/api/..
 | `src/services/healthLogic.js` | Pure sit/stand and reminder rules (no I/O, injectable clock). Rules and numbers: [docs/health-logic.md](../docs/health-logic.md) |
 | `src/services/healthMonitor.js` | The loop: polls each assigned desk, writes sit/stand periods to `health`. Needs `DATABASE_URL`; `HEALTH_LOOP=0` turns it off |
 | `src/routes/health.js` | `GET /api/health/:userId` (current reminder, today's minutes, last movement, desk id for "Stand now") and `GET /api/health/activity` (when each desk last moved). Settings (`HEALTH_POLL_MS`, `HEALTH_THRESHOLD_MM`, ...) are in the doc |
+| `src/routes/presence.js` | `POST /api/presence/heartbeat` and `GET /api/presence` (active, idle or unknown per user who opted in; in memory, see the doc) |
 | `src/server.js` | Entry point: Express app, `/api/health`, turns errors into HTTP status codes |
 
 Simulator quirks the client already handles:

@@ -10,6 +10,7 @@ The backend turns desk height into sit/stand periods, stores them in the `health
 | Monitor loop | `backend/src/services/healthMonitor.js` | Every poll: list assigned desks, read each height, feed a per-user tracker, write confirmed changes. Dependencies are injected, so it is tested with fakes. |
 | Repository | `backend/src/repositories/health.js` | `recordPositionAt`, `getLastHealth`, `getHealthWithPrevious` on the `health` table. |
 | Routes | `backend/src/routes/health.js` | `GET /api/health/:userId` and `GET /api/health/activity`. |
+| Presence | `routes/presence.js`, `services/presence.js`, `web/src/presence.ts` | Heartbeat route, in-memory store, browser hook. See "Presence signal". |
 | Dashboard card | `web/src/pages/DashboardPage.tsx` | Polls the status every 5 s, shows desk height time, last movement, the reminder and the "Stand now" button. |
 | Admin list | `web/src/pages/admin/AdminDesksPage.tsx` | One row per desk: "moved N min ago", "idle N min" or "no data". |
 
@@ -63,9 +64,21 @@ Due when the current period reaches its limit: the active routine's `sit_minutes
 
 `GET /api/health/activity` returns one row per desk with a MAC address: `{deskId, manufacturer, lastMovedMinutesAgo}`, and nothing else (no height, no person, no reminder). The admin page shows "moved N min ago" up to 10 min, "idle N min" after that, "no data" when null.
 
+## Presence signal
+
+Answers one question for an admin: did this person use HeightHub, or did their desk move, in the last few minutes?
+
+- **Measured:** the time of the last input (mouse move, key press, scroll, click, tab becoming visible) in the user's own HeightHub browser tab, and the time the desk last moved (from the monitor).
+- **Not measured:** which keys, any text, pointer coordinates, screenshots, other tabs or apps, where the person is. No history, no per-day totals, no ranking (the admin list is sorted by name).
+- **Status rule** (`presenceStatus` in `healthLogic.js`): `active` if app input or a desk move is under 5 min old. `idle` if both are 5 min or older. `unknown` if there is no heartbeat and no desk data, or the heartbeat is over 30 min old and there is no desk data. `minutesAgo` counts from the newer of the two and `source` (`app` or `desk`) names it. Env: `HEALTH_ACTIVE_WINDOW_MIN` (5), `HEALTH_PRESENCE_STALE_MIN` (30).
+- **Flow:** the browser notes input with a 1 s throttle, and every 30 s, only if there was input since the last send, posts `{userId}` to `POST /api/presence/heartbeat` (204, 400 for a bad uuid or body, 413 over 1 kB). The backend keeps one timestamp per user in memory (at most 5000 users). `GET /api/presence` returns `[{userId, name, status, source, minutesAgo}]` for users who sent a heartbeat and exist in `users`.
+- **Consent:** off by default. Settings has an "Activity sharing" switch stored in the browser (`localStorage`, `heighthub.shareActivity`). While off, no listener is attached and nothing is sent. While on, the health card says "Your admin can see whether you are active."
+- **Limits:** a web page sees only its own tab, so "active" means "used the app", never "at the desk". The consent lives in the browser; a server-side consent flag has to come with the login work, and until then a script can post heartbeats for any user id. Memory only: a backend restart clears it. No auth yet (PR #13): `GET /api/presence` must go behind the admin role and the heartbeat behind the logged-in user.
+- **GDPR:** opt-in, data minimisation (one timestamp per user, in memory, no content captured), and the user can switch it off at any time.
+
 ## Limits
 
-- Desk movement is the only signal. Nobody can tell whether a person is at the desk, so the UI shows desk height time and "last moved" only.
+- Desk height and movement are the only desk signals, plus the opt-in app input above. Nobody can tell whether a person is at the desk, so the UI shows desk height time and "last moved" only.
 - Last-moved is in memory: it resets when the backend restarts and is `null` until the next movement.
 - After a restart the loop continues from the last `health` row; downtime counts as one continuous period.
 - Only desks with both a `mac_address` and a `user_id` are tracked. One poll per desk per interval, not load-tested.
@@ -73,4 +86,4 @@ Due when the current period reaches its limit: the active routine's `sit_minutes
 
 ## Not built
 
-Reminder escalation levels, a daily stand goal percentage, a daily streak, snooze/repeat (needs stored state and a POST), presence detection, a demo-timings badge.
+Reminder escalation levels, a daily stand goal percentage, a daily streak, snooze/repeat (needs stored state and a POST), detecting whether a person is at the desk (the presence signal above is app input and desk movement only), a demo-timings badge.
