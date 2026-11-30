@@ -38,6 +38,10 @@ services:
       # Optional, empty means the default. Shorter values are handy for manual tests (see .env.example).
       HEALTH_SETTLE_S: ${HEALTH_SETTLE_S:-}
       HEALTH_POLL_MS: ${HEALTH_POLL_MS:-}
+      HEALTH_THRESHOLD_MM: ${HEALTH_THRESHOLD_MM:-}
+      HEALTH_BUFFER_MM: ${HEALTH_BUFFER_MM:-}
+      HEALTH_DEFAULT_SIT_MIN: ${HEALTH_DEFAULT_SIT_MIN:-}
+      HEALTH_LOOP: ${HEALTH_LOOP:-}
       SIMULATOR_API_KEY: ${SIMULATOR_API_KEY:?copy .env.example to .env and set a key}
     # Localhost only, also on the VM (prod does not change this). The Pico gets in through web on port 80.
     # There is no auth yet, so never publish this on all interfaces.
