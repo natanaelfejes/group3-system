@@ -159,7 +159,7 @@ export function DashboardPage() {
 function HealthCard({ state }: { state: HealthState }) {
   const [busy, setBusy] = useState(false)
   const [moveError, setMoveError] = useState<string | null>(null)
-  const sharing = useShareActivity()
+  const sharing = useShareActivity(loadUser()?.user_id)
 
   if (state.kind === 'loading') return <p className="text-sm text-neutral-500">Loading…</p>
   if (state.kind === 'error') return <p className="text-sm text-neutral-500">{state.message}</p>

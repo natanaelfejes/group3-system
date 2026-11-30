@@ -1,10 +1,11 @@
 // "Active in the app" signal (see docs/health-logic.md, Presence signal).
 // A web page only sees input inside its own tab, so this says "the user used HeightHub", nothing more.
-// It is off until the user turns it on in Settings. The choice is kept in this browser only (localStorage):
-// there is no server-side consent flag until login is connected.
+// It is off until the user turns it on in Settings. The choice is kept per person in this browser only
+// (localStorage, heighthub.shareActivity.<userId>): there is no server-side consent flag until login is connected.
+// Turning it off also asks the backend to forget the person at once.
 import { useEffect, useState } from 'react'
 
-const STORAGE_KEY = 'heighthub.shareActivity'
+const STORAGE_PREFIX = 'heighthub.shareActivity.'
 const CHANGED = 'heighthub:share-activity'
 
 // How often we send a heartbeat, in ms. Only when there was input since the last one.
@@ -15,28 +16,39 @@ const NOTE_EVERY_MS = 1000
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // Wrapped in try/catch: storage can be blocked (private window, site data off). Then it is simply off.
-export function loadShareActivity(): boolean {
+// Only the given person's own flag is read: nobody inherits another person's choice on a shared browser.
+export function loadShareActivity(userId: string | undefined): boolean {
+  if (!userId) return false
   try {
-    return localStorage.getItem(STORAGE_KEY) === '1'
+    return localStorage.getItem(STORAGE_PREFIX + userId) === '1'
   } catch {
     return false
   }
 }
 
-export function saveShareActivity(on: boolean) {
+export function saveShareActivity(userId: string | undefined, on: boolean) {
+  if (!userId) return
   try {
-    localStorage.setItem(STORAGE_KEY, on ? '1' : '0')
+    localStorage.setItem(STORAGE_PREFIX + userId, on ? '1' : '0')
   } catch {
     // not saved: it stays on or off until the page is closed
+  }
+  if (!on && UUID.test(userId)) {
+    fetch('/api/presence/heartbeat', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId }),
+      keepalive: true,
+    }).catch(() => {}) // if it fails, the entry is dropped by the backend after 30 minutes anyway
   }
   window.dispatchEvent(new Event(CHANGED))
 }
 
-// The switch's current value. Follows changes made in Settings and in other tabs.
-export function useShareActivity(): boolean {
-  const [on, setOn] = useState(loadShareActivity)
+// The switch's current value for this person. Follows changes made in Settings and in other tabs.
+export function useShareActivity(userId: string | undefined): boolean {
+  const [, bump] = useState(0)
   useEffect(() => {
-    const update = () => setOn(loadShareActivity())
+    const update = () => bump((n) => n + 1)
     window.addEventListener(CHANGED, update)
     window.addEventListener('storage', update)
     return () => {
@@ -44,13 +56,13 @@ export function useShareActivity(): boolean {
       window.removeEventListener('storage', update)
     }
   }, [])
-  return on
+  return loadShareActivity(userId)
 }
 
 // While the switch is on and a user is logged in, tells the backend every 30 s that the user used the app.
 // It only remembers THAT something happened and when: never which key, any text or any coordinates.
 export function useActivityHeartbeat(userId: string | undefined) {
-  const on = useShareActivity()
+  const on = useShareActivity(userId)
   useEffect(() => {
     if (!on || !userId || !UUID.test(userId)) return // the demo login ids are not uuids
     let sawInput = false
@@ -71,6 +83,7 @@ export function useActivityHeartbeat(userId: string | undefined) {
     const timer = setInterval(() => {
       if (!sawInput) return
       sawInput = false
+      if (!loadShareActivity(userId)) return // never send for a person whose own switch is not on
       fetch('/api/presence/heartbeat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

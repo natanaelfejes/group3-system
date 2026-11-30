@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
+import { loadUser } from '../auth.ts'
 import { saveShareActivity, useShareActivity } from '../presence.ts'
 import { loadTheme, setTheme, THEMES, type Theme } from '../theme.ts'
 
@@ -18,7 +19,8 @@ export function SettingsPage() {
 }
 
 function ActivitySettings() {
-  const on = useShareActivity()
+  const userId = loadUser()?.user_id
+  const on = useShareActivity(userId)
   return (
     <Section title="Activity sharing">
       <label className="flex items-start gap-3 text-sm">
@@ -26,7 +28,8 @@ function ActivitySettings() {
           type="checkbox"
           className="mt-0.5 size-4"
           checked={on}
-          onChange={(e) => saveShareActivity(e.target.checked)}
+          disabled={!userId}
+          onChange={(e) => saveShareActivity(userId, e.target.checked)}
         />
         <span>Let my admin see whether I am active in HeightHub</span>
       </label>
@@ -38,7 +41,7 @@ function ActivitySettings() {
         </li>
         <li>It only sees this browser tab. It says nothing about where you are, only that the app was used.</li>
         <li>Your admin sees "Active", "Idle" or "Unknown" with a time. No history is kept, and nothing is saved to a database.</li>
-        <li>This choice is stored in this browser. A saved consent on the server comes with the login work.</li>
+        <li>Turning it off removes you from your admin's list right away. The choice is stored in this browser, for your account only.</li>
       </ul>
     </Section>
   )
