@@ -99,6 +99,7 @@ after(async () => {
 test('no database: 400 for a bad uuid, 503 for a good one, the old health route still works', async () => {
   const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
   assert.equal((await fetch(`${url}/api/health/nope`)).status, 400);
+  assert.equal((await fetch(`${url}/api/health/activity`)).status, 503);
   const res = await fetch(`${url}/api/health/${USER_A}`);
   assert.equal(res.status, 503);
   assert.deepEqual(await res.json(), { error: 'Database not configured' });
@@ -126,6 +127,12 @@ dbTest('the loop writes the first period and the endpoint reports it, reminder d
   assert.equal(a.standHeightMm, 1100);
   assert.equal(a.lastMovedAt, null); // the desk never moved since the backend started
   assert.equal(typeof a.today.sittingMinutes, 'number');
+
+  // activity list: one row per desk, only the desk and when it last moved
+  const activity = await (await fetch(`${url}/api/health/activity`)).json();
+  assert.deepEqual(activity.map((r) => Object.keys(r).sort()), [['deskId', 'lastMovedMinutesAgo', 'manufacturer'], ['deskId', 'lastMovedMinutesAgo', 'manufacturer']]);
+  assert.deepEqual(activity.map((r) => r.deskId).sort(), [MAC_A, MAC_B]);
+  assert.ok(activity.every((r) => r.lastMovedMinutesAgo === null)); // fake desks never move
 
   const b = await (await fetch(`${url}/api/health/${USER_B}`)).json();
   assert.equal(b.reminder.action, 'stand');

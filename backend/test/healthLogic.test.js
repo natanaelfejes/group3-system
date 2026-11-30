@@ -202,6 +202,15 @@ test('monitor: writes one row per confirmed change, stamped with the arrival tim
   assert.equal(m.monitor.snapshot('u1').position, 'sitting');
 });
 
+test('monitor: lastMovedByMac has the time the desk last moved, null if it never did', async () => {
+  const still = fakeMonitor(() => 720);
+  await still.ticks(5);
+  assert.deepEqual([...still.monitor.lastMovedByMac()], [['cd:fb:1a:53:fb:e6', null]]);
+  const moving = fakeMonitor((t) => (t < T0 + 30_000 ? 720 : 1100));
+  await moving.ticks(6);
+  assert.deepEqual([...moving.monitor.lastMovedByMac()], [['cd:fb:1a:53:fb:e6', T0 + 30_000]]);
+});
+
 test('monitor: continues from the last health row without writing it again', async () => {
   const m = fakeMonitor(() => 720, { last: { position: 'sitting', recorded_at: new Date(T0 - 20 * MIN).toISOString() } });
   await m.ticks(40);

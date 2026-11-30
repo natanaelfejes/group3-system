@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { getLastHealth, getHealthWithPrevious } from '../repositories/health.js';
 import { getActiveRoutine } from '../repositories/routines.js';
-import { getDeskByUser } from '../repositories/desks.js';
+import { getAllDesks, getDeskByUser } from '../repositories/desks.js';
 import { getPresetById } from '../repositories/presets.js';
 import { dueReminder, minutesBetween, standTargetMm } from '../services/healthLogic.js';
 
@@ -14,6 +14,26 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function healthRouter(monitor, config) {
   const router = Router();
+
+  // One row per desk: when it last moved. Nothing else (no height, no person, no reminders).
+  // No auth yet, like /api/desks: it must go behind the admin role once auth is merged.
+  router.get('/activity', async (_req, res) => {
+    if (!pool) return res.status(503).json({ error: 'Database not configured' });
+    try {
+      const now = Date.now();
+      const moved = monitor.lastMovedByMac();
+      const desks = (await getAllDesks()).filter((d) => d.mac_address);
+      res.json(
+        desks.map((d) => {
+          const at = moved.get(d.mac_address) ?? null;
+          return { deskId: d.mac_address, manufacturer: d.manufacturer, lastMovedMinutesAgo: at === null ? null : Math.floor((now - at) / 60_000) };
+        }),
+      );
+    } catch (err) {
+      console.error(`Health activity error: ${err.message || err.code}`);
+      res.status(503).json({ error: 'Health data not available' });
+    }
+  });
 
   router.get('/:userId', async (req, res) => {
     const { userId } = req.params;
