@@ -190,27 +190,26 @@ function HealthCard({ state }: { state: HealthState }) {
         </p>
       </div>
       {reminder && (
-        <div className="flex flex-col gap-3 rounded-lg bg-neutral-100 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-sm font-medium">{reminder.action === 'stand' ? 'Time to stand?' : 'Time to sit?'}</p>
-            <p className="text-sm text-neutral-600">
-              The desk has been at {health.position} height for {reminder.minutesInPosition} min (limit {reminder.limitMinutes} min).
-            </p>
-            {moveError && <p className="text-sm text-neutral-600">{moveError}</p>}
-          </div>
-          {reminder.action === 'stand' && (
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={busy || !health.deskId}
-              title={health.deskId ? undefined : 'No desk is assigned to you'}
-              onClick={standNow}
-            >
-              Stand now
-            </button>
-          )}
+        <div className="rounded-lg bg-neutral-100 p-4">
+          <p className="text-sm font-medium">
+            The desk has been at {health.position} height for {reminder.minutesInPosition} min
+          </p>
+          <p className="text-sm text-neutral-600">The limit is {reminder.limitMinutes} min.</p>
         </div>
       )}
+      {/* Always there: standing up on demand does not need a reminder */}
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          className={reminder?.action === 'stand' ? 'btn-primary' : 'btn'}
+          disabled={busy || !health.deskId}
+          title={health.deskId ? undefined : 'No desk is assigned to you'}
+          onClick={standNow}
+        >
+          Stand now
+        </button>
+        {moveError && <p className="text-sm text-neutral-600">{moveError}</p>}
+      </div>
     </div>
   )
 }
