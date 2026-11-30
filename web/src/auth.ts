@@ -1,5 +1,4 @@
-// Everything about logging in is in this file. When we connect the real database login,
-// this should be the only file we need to change.
+// Everything about logging in is in this file.
 import type { Role, User } from './types.ts'
 
 export type { Role, User }
@@ -17,34 +16,33 @@ export function isRole(value: unknown): value is Role {
   return ROLES.includes(value as Role)
 }
 
-// Right now this just makes up a fake user with the role you clicked.
-// later, log in with Supabase Auth and return the user's row from the users table instead.
-export async function login(role: Role): Promise<User> {
+// The login itself happens on the backend (Supabase + Google) and the session lives in a cookie.
+// The browser just follows the redirects: /api/auth/google -> Google -> /api/auth/callback -> back to the app.
+export function startGoogleLogin() {
+  window.location.href = '/api/auth/google'
+}
+
+// Asks the backend who is logged in (from the session cookie). Returns null if nobody is.
+// It has to return the users table row (user_id, name, email, role, created_at).
+export async function fetchCurrentUser(): Promise<User | null> {
+  const response = await fetch('/api/auth/me')
+  if (response.status === 401 || response.status === 403) return null
+  if (!response.ok) throw new Error(`/api/auth/me answered ${response.status}`)
+  const user = await response.json()
+  return user && typeof user.user_id === 'string' && isRole(user.role) ? user : null
+}
+
+export async function logout() {
+  await fetch('/api/auth/logout', { method: 'POST' })
+}
+
+// Only for local development (npm run dev): sign in as a fake user without Google. Not in the production build.
+export function demoUser(role: Role): User {
   return {
     user_id: `demo-${role}`,
     name: '(username)',
     email: `${role}@example.com`,
     role,
     created_at: new Date().toISOString(),
-  }
-}
-
-// Saves the user in the browser, so you stay logged in when you refresh the page
-const STORAGE_KEY = 'heighthub.user'
-
-export function saveUser(user: User) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(user))
-}
-
-export function clearUser() {
-  localStorage.removeItem(STORAGE_KEY)
-}
-
-export function loadUser(): User | null {
-  try {
-    const user = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
-    return user && typeof user.user_id === 'string' && isRole(user.role) ? user : null
-  } catch {
-    return null
   }
 }
