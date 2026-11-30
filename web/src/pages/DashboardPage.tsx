@@ -18,26 +18,33 @@ type HealthState = { kind: 'loading' } | { kind: 'error'; message: string } | { 
 
 // Asks GET /api/health/:userId every few seconds. The user comes from the saved login (auth.ts).
 // A 400 (the demo user is not a real uuid) or 503 (no database) is not a crash, just a line of text.
+// Answers that arrive late (an older request, or one for a user who is no longer logged in) are ignored,
+// and an answer stored for another user is never shown.
 function useHealth(): HealthState {
   const userId = loadUser()?.user_id
-  const [state, setState] = useState<HealthState>({ kind: 'loading' })
+  const [stored, setStored] = useState<{ userId: string; state: HealthState } | null>(null)
 
   useEffect(() => {
     if (!userId) return
     const controller = new AbortController()
+    let latest = 0
     async function load() {
+      const mine = ++latest
+      const show = (state: HealthState) => {
+        if (mine === latest && !controller.signal.aborted) setStored({ userId: userId!, state })
+      }
       try {
         const res = await fetch(`/api/health/${encodeURIComponent(userId!)}`, { signal: controller.signal })
-        if (res.ok) return setState({ kind: 'ok', health: await res.json() })
+        if (res.ok) return show({ kind: 'ok', health: await res.json() })
         const message =
           res.status === 400
             ? 'No health data for this account yet (it needs a real user).'
             : res.status === 503
               ? 'Health data is not available right now.'
               : 'Health data could not be loaded.'
-        setState({ kind: 'error', message })
+        show({ kind: 'error', message })
       } catch {
-        if (!controller.signal.aborted) setState({ kind: 'error', message: 'Health data could not be loaded.' })
+        show({ kind: 'error', message: 'Health data could not be loaded.' })
       }
     }
     load()
@@ -48,7 +55,8 @@ function useHealth(): HealthState {
     }
   }, [userId])
 
-  return userId ? state : { kind: 'error', message: 'Log in to see health data.' }
+  if (!userId) return { kind: 'error', message: 'Log in to see health data.' }
+  return stored?.userId === userId ? stored.state : { kind: 'loading' }
 }
 
 // "Stand now": moves the desk to the height the backend suggests (the standing preset, else 1100 mm).
