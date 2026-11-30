@@ -55,6 +55,22 @@ export type HealthRecord = {
   recorded_at: string
 }
 
+// The answer of GET /api/health/:userId (see docs/health-logic.md). It only knows the desk height and when the
+// desk last moved, so "sitting" means "the desk is at sitting height", not that a person is there.
+export type HealthStatus = {
+  userId: string
+  position: 'sitting' | 'standing' | null
+  since: string | null
+  minutesInPosition: number | null
+  reminder: { action: 'stand' | 'sit'; limitMinutes: number; minutesInPosition: number; source: 'routine' | 'default' } | null
+  today: { sittingMinutes: number; standingMinutes: number }
+  // The desk's id (MAC address) and the height in mm for "Stand now"
+  deskId: string | null
+  standHeightMm: number
+  lastMovedAt: string | null
+  lastMovedMinutesAgo: number | null
+}
+
 // The errors table.
 export type DeskError = {
   error_id: string

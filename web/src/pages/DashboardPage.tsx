@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react'
+import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
-import type { Preset, Routine } from '../types.ts'
+import type { HealthStatus, Preset } from '../types.ts'
 
 // Everyone sees this page
 // There are no buttons for making presets or routines here, that's done on the Presets & routines page, no need for it here
@@ -8,12 +10,56 @@ import type { Preset, Routine } from '../types.ts'
 // We show this dash wherever there's no data yet
 const EMPTY = '—'
 
-// Finds the preset that "Stand now" should move the desk to.
-// It looks for the routine the user has turned on, and takes the standing preset from that routine.
-// If no routine is turned on, or it has no standing preset, we get nothing back and the button does nothing.
-function standingPreset(presets: Preset[], routines: Routine[]): Preset | undefined {
-  const activeRoutine = routines.find((routine) => routine.is_active && routine.standing_preset_id)
-  return presets.find((preset) => preset.preset_id === activeRoutine?.standing_preset_id)
+// How often the health card asks the backend, in ms
+const HEALTH_POLL_MS = 5000
+
+// What the health card knows: still loading, a quiet error line, or the answer
+type HealthState = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ok'; health: HealthStatus }
+
+// Asks GET /api/health/:userId every few seconds. The user comes from the saved login (auth.ts).
+// A 400 (the demo user is not a real uuid) or 503 (no database) is not a crash, just a line of text.
+function useHealth(): HealthState {
+  const userId = loadUser()?.user_id
+  const [state, setState] = useState<HealthState>({ kind: 'loading' })
+
+  useEffect(() => {
+    if (!userId) return
+    const controller = new AbortController()
+    async function load() {
+      try {
+        const res = await fetch(`/api/health/${encodeURIComponent(userId!)}`, { signal: controller.signal })
+        if (res.ok) return setState({ kind: 'ok', health: await res.json() })
+        const message =
+          res.status === 400
+            ? 'No health data for this account yet (it needs a real user).'
+            : res.status === 503
+              ? 'Health data is not available right now.'
+              : 'Health data could not be loaded.'
+        setState({ kind: 'error', message })
+      } catch {
+        if (!controller.signal.aborted) setState({ kind: 'error', message: 'Health data could not be loaded.' })
+      }
+    }
+    load()
+    const timer = setInterval(load, HEALTH_POLL_MS)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+    }
+  }, [userId])
+
+  return userId ? state : { kind: 'error', message: 'Log in to see health data.' }
+}
+
+// "Stand now": moves the desk to the height the backend suggests (the standing preset, else 1100 mm).
+// PUT /api/desks/:deskId/position with { position_mm } answers with the height the desk accepted.
+async function moveDeskMm(deskId: string, positionMm: number) {
+  const res = await fetch(`/api/desks/${deskId}/position`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ position_mm: positionMm }),
+  })
+  if (!res.ok) throw new Error(`The desk did not move (${res.status}).`)
 }
 
 // Moves the desk to a height (in cm).
@@ -24,12 +70,9 @@ export function DashboardPage() {
   // TODO: load this user's desk, presets, routines and health from the database (the page gets `user` for that).
   // For now these lists are empty, so nothing shows up and the buttons have nothing to do.
   const presets: Preset[] = []
-  const routines: Routine[] = []
-
-  function standNow() {
-    const preset = standingPreset(presets, routines)
-    if (preset) moveDesk(preset.value)
-  }
+  const health = useHealth()
+  const today = health.kind === 'ok' ? health.health.today : null
+  const minutes = (n?: number) => (n === undefined ? EMPTY : `${n} min`)
 
   return (
     <>
@@ -43,8 +86,8 @@ export function DashboardPage() {
       <div className="grid gap-4 md:grid-cols-2">
         <div className="order-3 grid grid-cols-2 gap-4 md:order-none md:col-span-2 md:grid-cols-4">
           <StatTile label="Assigned desk" className="hidden md:block" />
-          <StatTile label="Sitting today" />
-          <StatTile label="Standing today" />
+          <StatTile label="At sitting height today" value={minutes(today?.sittingMinutes)} />
+          <StatTile label="At standing height today" value={minutes(today?.standingMinutes)} />
           <StatTile label="Next routine" className="hidden md:block" />
         </div>
 
@@ -90,16 +133,7 @@ export function DashboardPage() {
               </span>
             </div>
           </div>
-          {/* Later this box should only show up when the user has been sitting for too long */}
-          <div className="flex flex-col gap-3 rounded-lg bg-neutral-100 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium">Time to stand?</p>
-              <p className="text-sm text-neutral-600">You have been sitting for {EMPTY}.</p>
-            </div>
-            <button type="button" className="btn-primary" onClick={standNow}>
-              Stand now
-            </button>
-          </div>
+          <HealthCard state={health} />
         </Section>
 
         <Section title="My routines" className="hidden md:col-span-2 md:block">
@@ -108,6 +142,68 @@ export function DashboardPage() {
         </Section>
       </div>
     </>
+  )
+}
+
+// The desk's activity and, only when one is due, the reminder. We only know the desk height and when it last
+// moved, so the text never says that the person is sitting or at the desk.
+function HealthCard({ state }: { state: HealthState }) {
+  const [busy, setBusy] = useState(false)
+  const [moveError, setMoveError] = useState<string | null>(null)
+
+  if (state.kind === 'loading') return <p className="text-sm text-neutral-500">Loading…</p>
+  if (state.kind === 'error') return <p className="text-sm text-neutral-500">{state.message}</p>
+  const { health } = state
+
+  async function standNow() {
+    if (!health.deskId) return
+    setBusy(true)
+    setMoveError(null)
+    try {
+      await moveDeskMm(health.deskId, health.standHeightMm)
+    } catch (err) {
+      setMoveError(err instanceof Error ? err.message : 'The desk did not move.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const reminder = health.reminder
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="text-sm">
+        <p>
+          {health.position
+            ? `Desk at ${health.position} height for ${health.minutesInPosition} min`
+            : 'No desk height data yet'}
+        </p>
+        <p className="text-neutral-600">
+          {health.lastMovedMinutesAgo === null ? 'Last moved: no data' : `Last moved ${health.lastMovedMinutesAgo} min ago`}
+        </p>
+      </div>
+      {reminder && (
+        <div className="flex flex-col gap-3 rounded-lg bg-neutral-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-medium">{reminder.action === 'stand' ? 'Time to stand?' : 'Time to sit?'}</p>
+            <p className="text-sm text-neutral-600">
+              The desk has been at {health.position} height for {reminder.minutesInPosition} min (limit {reminder.limitMinutes} min).
+            </p>
+            {moveError && <p className="text-sm text-neutral-600">{moveError}</p>}
+          </div>
+          {reminder.action === 'stand' && (
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={busy || !health.deskId}
+              title={health.deskId ? undefined : 'No desk is assigned to you'}
+              onClick={standNow}
+            >
+              Stand now
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 
