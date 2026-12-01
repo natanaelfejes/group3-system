@@ -40,7 +40,7 @@ export async function logout() {
 export function demoUser(role: Role): User {
   return {
     user_id: `demo-${role}`,
-    name: '(username)',
+    name: `Demo ${ROLE_LABELS[role].toLowerCase()}`,
     email: `${role}@example.com`,
     role,
     created_at: new Date().toISOString(),

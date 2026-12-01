@@ -15,9 +15,11 @@ export function DeskListItem<T extends object>({item, rowIndex, action, numericC
                     {propertyName === "Status" ? <DeskStateTag deskState={String(value)} /> : String(value ?? "-")}
                 </td>
             ))}
-            <td className="px-3 py-3 text-right">
-                {action?.(item)}
-            </td>
+            {action && (
+                <td className="px-3 py-3 text-right">
+                    {action(item)}
+                </td>
+            )}
         </tr>
     );
 }

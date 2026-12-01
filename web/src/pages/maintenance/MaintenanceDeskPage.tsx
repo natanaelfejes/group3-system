@@ -6,7 +6,7 @@ import DeskStateTag from "./components/DeskStateTag.tsx";
 import {ListTable} from "../../components/ListTable.tsx";
 import DeskError from "../../../Model/DeskError.ts"
 import {ConfirmPopup} from "./components/ConfirmPopup.tsx";
-import {timeAgo} from "./timeAgo.ts";
+import {formatDuration} from "./formatDuration.ts";
 import {deskStatus, getDesk, type DeskData} from "../../api.ts";
 
 export function MaintenanceDeskPage() {
@@ -31,9 +31,8 @@ export function MaintenanceDeskPage() {
     }
 
     const status = deskStatus(desk);
-    // time_s is seconds since the desk started, not a clock time, so ages are measured from the newest error.
-    const newestTime = Math.max(0, ...(desk.lastErrors ?? []).map((error) => error.time_s));
-    const deskErrors = (desk.lastErrors ?? []).map((error) => new DeskError(timeAgo(newestTime - error.time_s), error.errorCode));
+    // time_s is the desk's uptime when the error happened, not a clock time.
+    const deskErrors = (desk.lastErrors ?? []).map((error) => new DeskError(formatDuration(error.time_s), error.errorCode));
     const deskProps = new Map<string, string>([
         ["Manufacturer", desk.config.manufacturer],
         ["Current height", `${desk.state.position_mm / 10} cm`],
@@ -72,7 +71,7 @@ export function MaintenanceDeskPage() {
                             {Array.from(deskProps).map(([key, value]) => (
                                 <div key={key} className="flex flex-row justify-between align-middle">
                                     <p className="text-sm text-neutral-600">{key}</p>
-                                    <p className="tabular-nums">{value}</p>
+                                    <p className="text-sm text-neutral-900 tabular-nums">{value}</p>
                                 </div>
                             ))}
                         </div>
@@ -83,7 +82,7 @@ export function MaintenanceDeskPage() {
                 </div>
                 <Section title="Error history" className=" md:col-span-2 md:block md:mt-5.5" >
                     {deskErrors.length === 0 && <p className="text-sm text-neutral-500">No errors.</p>}
-                    <ListTable<DeskError> listItems={deskErrors} tableHeaders={deskErrors.length != 0 ? Object.keys(deskErrors[0]): []} numericColumns={["Code"]}
+                    <ListTable<DeskError> listItems={deskErrors} tableHeaders={deskErrors.length != 0 ? Object.keys(deskErrors[0]): []} headerLabels={{Time: "Desk uptime"}} numericColumns={["Code"]}
                     />
                 </Section>
             </div>

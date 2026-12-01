@@ -23,7 +23,7 @@ export function ListTable<T extends object>({listItems, tableHeaders, actionElem
                             {headerLabels?.[tableHeader] ?? tableHeader}
                         </th>
                     ))}
-                    <th className="px-3 py-3"></th>
+                    {actionElement && <th className="px-3 py-3"></th>}
                 </tr>
                 </thead>
                 <tbody>
