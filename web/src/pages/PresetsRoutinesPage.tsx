@@ -67,7 +67,7 @@ function PresetForm() {
             min={PRESET_HEIGHT.min}
             max={PRESET_HEIGHT.max}
             className="input"
-            placeholder={`${PRESET_HEIGHT.min}–${PRESET_HEIGHT.max}`}
+            placeholder={`${PRESET_HEIGHT.min}-${PRESET_HEIGHT.max}`}
           />
         </div>
         <FormButtons saveLabel="Save preset" noteId="preset-save-note" />

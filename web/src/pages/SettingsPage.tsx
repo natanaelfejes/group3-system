@@ -7,19 +7,34 @@ import { loadTheme, setTheme, THEMES, type Theme } from '../theme.ts'
 
 // Everyone sees this page
 export function SettingsPage() {
+  const dataAvailable = useDataAvailable(loadUser()?.user_id)
   return (
     <>
       <PageHeader title="Settings" description="Your account and preferences." />
       <div className="grid max-w-xl gap-4">
         <AppearanceSettings />
-        <ActivitySettings />
-        <YourData />
+        <ActivitySettings dataAvailable={dataAvailable} />
+        {dataAvailable && <YourData />}
       </div>
     </>
   )
 }
 
-function ActivitySettings() {
+// True when HEAD /export answers OK, i.e. the admin API is on and the user is real.
+function useDataAvailable(userId: string | undefined) {
+  const [available, setAvailable] = useState(false)
+  useEffect(() => {
+    if (!userId) return
+    const controller = new AbortController()
+    fetch(`/api/users/${encodeURIComponent(userId)}/export`, { method: 'HEAD', signal: controller.signal })
+      .then((res) => setAvailable(res.ok))
+      .catch(() => {})
+    return () => controller.abort()
+  }, [userId])
+  return available
+}
+
+function ActivitySettings({ dataAvailable }: { dataAvailable: boolean }) {
   const userId = loadUser()?.user_id
   const on = useShareActivity(userId)
   return (
@@ -49,13 +64,13 @@ function ActivitySettings() {
           <li>On by default. Nothing is sent while it is off, and turning it off removes you right away. The choice is kept in this browser.</li>
           <li>
             Only that HeightHub is open, and with lock detection allowed, whether you are idle or the screen is locked.
-            Never which keys, any text, or where the pointer was.
+            Never what you type or where you click.
           </li>
           <li>
             With "Allow lock detection" (a button, never asked by itself), a locked screen or 5 minutes without input counts
             as away. Without it, an open browser counts as at your desk. A closed laptop or browser counts as away after 2 minutes.
           </li>
-          <li>Stored: only the start and end times of the periods you were at your desk. You can download or delete them under "Your data".</li>
+          <li>Stored: only the start and end times of the periods you were at your desk.{dataAvailable && ' You can download or delete them under "Your data".'}</li>
         </ul>
       </details>
     </Section>
@@ -105,26 +120,15 @@ function AppearanceSettings() {
   )
 }
 
-// Only shown when HEAD /export answers OK, i.e. the admin API is on and the user is real.
+// Only rendered when useDataAvailable is true.
 function YourData() {
   const userId = loadUser()?.user_id
-  const [available, setAvailable] = useState(false)
   const [armed, setArmed] = useState(false)
   const [message, setMessage] = useState<{ text: string; isError?: boolean } | null>(null)
   const timer = useRef<number>(undefined)
   const url = userId ? `/api/users/${encodeURIComponent(userId)}` : ''
 
-  useEffect(() => {
-    if (!url) return
-    const controller = new AbortController()
-    fetch(`${url}/export`, { method: 'HEAD', signal: controller.signal })
-      .then((res) => setAvailable(res.ok))
-      .catch(() => {})
-    return () => controller.abort()
-  }, [url])
   useEffect(() => () => window.clearTimeout(timer.current), [])
-
-  if (!available) return null
 
   async function download() {
     try {
@@ -134,7 +138,7 @@ function YourData() {
       link.href = URL.createObjectURL(await res.blob())
       link.download = 'heighthub-data.json'
       link.click()
-      URL.revokeObjectURL(link.href)
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000) // revoking at once can cancel the download in Safari and Firefox
       setMessage(null)
     } catch {
       setMessage({ text: 'Could not download your data.', isError: true })

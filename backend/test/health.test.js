@@ -287,6 +287,23 @@ dbTest('GET /api/health/activity: a desk whose person does not share activity re
   }
 });
 
+dbTest('GET /api/health/:userId: lastMovedAt is hidden when the person does not share activity', async () => {
+  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: `http://127.0.0.1:${fake.address().port}`, HEALTH_POLL_MS: '100', HEALTH_SETTLE_S: '0.5' });
+  const moved = async (id) => (await (await fetch(`${url}/api/health/${id}`)).json()).lastMovedMinutesAgo;
+  await new Promise((r) => setTimeout(r, 800));
+  fakeMm = 1000;
+  try {
+    assert.equal((await post(url, { userId: USER_A, state: 'active' })).status, 204); // Amy shares, Bob does not
+    await until(async () => (await moved(USER_A)) === 0);
+    assert.equal(await moved(USER_B), null);
+    assert.equal((await (await fetch(`${url}/api/health/${USER_B}`)).json()).lastMovedAt, null);
+  } finally {
+    fakeMm = 720;
+    await db.query(`delete from health where position = 'standing'`);
+  }
+});
+
 // ===== stats and heights =====
 const USER_C = '33333333-3333-4333-8333-333333333333';
 const get = (url, path) => fetch(`${url}${path}`);

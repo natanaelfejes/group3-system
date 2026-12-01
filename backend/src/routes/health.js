@@ -87,7 +87,7 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null,
   });
 
   router.get('/:userId', async (req, res) => {
-    const { userId } = req.params;
+    const userId = String(req.params.userId).toLowerCase();
     if (!UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
@@ -109,7 +109,8 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null,
       const today = minutesBetween(await getHealthWithPrevious(userId, new Date(startOfDay)), startOfDay, now, live?.firstSeenAt, await loadDesk(atDesk, userId, startOfDay, now));
       const desk = await getDeskByUser(userId);
       const standing = routine?.standing_preset_id ? await getPresetById(routine.standing_preset_id) : null;
-      const lastMovedAt = live?.lastMovedAt ?? null;
+      // Same rule as /activity: no presence entry (opted out) hides the desk's movement.
+      const lastMovedAt = !presence || presence.has(userId) ? (live?.lastMovedAt ?? null) : null;
       // The clock only counts time at the desk. With a presence signal (heartbeats): the at-desk intervals, a short
       // absence pauses it and a break resets it. Without one (sharing off): a gap in dashboard polling is a break.
       const breakMin = config.breakMin ?? DEFAULTS.breakMin;

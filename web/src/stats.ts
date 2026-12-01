@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Stats } from './types.ts'
 
-type State = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ok'; stats: Stats }
+type State = { kind: 'loading' } | { kind: 'error'; message: string; isError: boolean } | { kind: 'ok'; stats: Stats }
 
 // Loads again when the user or the range changes. A late answer for an older request is dropped.
 export function useStats(userId: string | undefined, days: 7 | 28): State {
@@ -18,6 +18,8 @@ export function useStats(userId: string | undefined, days: 7 | 28): State {
         if (res.ok) return show({ kind: 'ok', stats: await res.json() })
         show({
           kind: 'error',
+          // "not available" and "no stats yet" are neutral, only a failed load is an error
+          isError: res.status !== 404 && res.status !== 400 && res.status !== 503,
           message:
             res.status === 404
               ? "Stats aren't available on this server yet."
@@ -28,9 +30,9 @@ export function useStats(userId: string | undefined, days: 7 | 28): State {
                 : 'Stats could not be loaded.',
         })
       })
-      .catch(() => show({ kind: 'error', message: 'Stats could not be loaded.' }))
+      .catch(() => show({ kind: 'error', message: 'Stats could not be loaded.', isError: true }))
     return () => controller.abort()
   }, [userId, days, key])
-  if (!userId) return { kind: 'error', message: 'Log in to see your stats.' }
+  if (!userId) return { kind: 'error', message: 'Log in to see your stats.', isError: false }
   return stored?.key === key ? stored.state : { kind: 'loading' }
 }

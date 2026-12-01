@@ -3,6 +3,7 @@ import { ago } from '../format.ts'
 import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
+import { StatusTile } from '../components/StatusTile.tsx'
 import { useAway, useShareActivity } from '../presence.ts'
 import {
   askNotifications,
@@ -72,7 +73,7 @@ const OFF_TEXT = 'Desk is switched off by maintenance.'
 // "Stand now": moves the desk to the height the backend suggests (the standing preset, else 1100 mm).
 // PUT /api/desks/:deskId/position with { position_mm } answers with the height the desk accepted.
 async function moveDeskMm(deskId: string, positionMm: number) {
-  const res = await fetch(`/api/desks/${deskId}/position`, {
+  const res = await fetch(`/api/desks/${encodeURIComponent(deskId)}/position`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ position_mm: positionMm }),
@@ -256,8 +257,8 @@ export function DashboardPage() {
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="[--d:120ms] order-3 grid grid-cols-2 gap-4 md:order-none md:col-span-2">
-          <StatTile label="At sitting height today" value={minutes(today?.sittingMinutes)} />
-          <StatTile label="At standing height today" value={minutes(today?.standingMinutes)} />
+          <StatusTile label="At sitting height today" value={minutes(today?.sittingMinutes)} />
+          <StatusTile label="At standing height today" value={minutes(today?.standingMinutes)} />
         </div>
 
         <Section title="Desk control" className="order-1 md:order-none">
@@ -436,15 +437,6 @@ function HealthCard({ state, shared, away }: { state: HealthState; shared: DeskS
           {moveError && <p className="text-sm text-danger">{moveError}</p>}
         </div>
       )}
-    </div>
-  )
-}
-
-function StatTile({ label, value, className = '' }: { label: string; value?: string; className?: string }) {
-  return (
-    <div className={`card p-4 ${className}`}>
-      <p className="text-xs text-neutral-600">{label}</p>
-      <p className="mt-1 text-xl font-semibold tabular-nums">{value ?? EMPTY}</p>
     </div>
   )
 }
