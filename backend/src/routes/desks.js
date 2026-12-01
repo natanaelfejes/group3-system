@@ -7,11 +7,7 @@ import { getFixedKeys, markFixed, isPoweredOff, setPoweredOff, readOr, noMainten
 // ===== Desk endpoints: /api/desks/... =====
 // The Pico W and the website call these.
 // We don't check the desk id or position here. The simulator functions do that.
-// Every route catches its errors and passes them on with next(err).
-// IMPORTANT: next(err) makes Express skip all normal routes and jump straight to the
-// error handler at the bottom of server.js (the function with 4 parameters: err, req, res, next).
-// That handler picks the status code (400, 404, 502, 503 or 500) and sends {"error": "..."},
-// so the routes don't have to. A catch block must always call next(err), otherwise the request hangs.
+// Routes pass errors to next(err); the error handler in server.js picks the status.
 export const desksRouter = Router();
 
 // Desks that did not reach their last target in time, read by GET /api/maintenance/anomalies.
@@ -129,7 +125,7 @@ desksRouter.put('/:deskId/power', maintenanceWrites, async (req, res, next) => {
   }
 });
 
-// IMPORTANT: move a desk. Send JSON like {"position_mm": 1000}
+// Move a desk. Body: {"position_mm": 1000}.
 // Answers with the height the desk will actually go to.
 desksRouter.put('/:deskId/position', async (req, res, next) => {
   try {

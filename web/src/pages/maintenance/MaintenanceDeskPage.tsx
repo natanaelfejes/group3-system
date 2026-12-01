@@ -27,7 +27,7 @@ export function MaintenanceDeskPage() {
     }, [id, reloads]);
 
     // loadedDesk can still be the previous desk right after the route changes
-    const desk = loadedDesk?.id === id ? loadedDesk : null;
+    const desk = loadedDesk?.id.toLowerCase() === id?.toLowerCase() ? loadedDesk : null;
     if (!desk) {
         return <p className="text-sm text-neutral-500">{failedId === id ? "Could not load this desk." : "Loading..."}</p>;
     }
