@@ -15,13 +15,8 @@ const cm = (mm: number) => (mm / 10).toFixed(1)
 const summary = (t: Tile) =>
   `${t.name}, ${t.person ?? 'Free'}, ${cm(t.mm)} cm ${t.standing ? 'standing' : 'sitting'}, ${PRESENCE_TEXT[t.presence]}${t.error ? ', needs attention' : ''}`
 
-// Same monochrome look as the "Needs attention" tag in maintenance/components/DeskStateTag.tsx, on theme tokens for dark mode.
 function ErrorBadge() {
-  return (
-    <span className="shrink-0 rounded-full border border-neutral-900 bg-white px-2 py-0.5 text-xs font-medium text-neutral-900">
-      Needs attention
-    </span>
-  )
+  return <span className="status status-attention">Needs attention</span>
 }
 
 // Hairline gauge over the desk's range; the tick marks the standing threshold.
@@ -64,7 +59,7 @@ export function DeskMap({ tiles }: { tiles: Tile[] }) {
   return (
     <>
       <p className="mb-4 text-sm text-neutral-600" aria-live="polite">
-        {tiles.length} {tiles.length === 1 ? 'desk' : 'desks'} · {atDesk} at desk · {attention} need attention
+        {tiles.length} {tiles.length === 1 ? 'desk' : 'desks'} · {atDesk} at desk · <span className={attention > 0 ? 'font-medium text-attention' : ''}>{attention} need attention</span>
       </p>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-4">
         {tiles.map((t) => (
@@ -73,7 +68,7 @@ export function DeskMap({ tiles }: { tiles: Tile[] }) {
               type="button"
               onClick={() => setOpenKey(t.key)}
               aria-label={summary(t)}
-              className="card flex w-full cursor-pointer flex-col gap-3 p-4 text-left transition-colors hover:border-neutral-400 motion-reduce:transition-none"
+              className={`card flex w-full cursor-pointer flex-col gap-3 p-4 text-left transition-colors hover:border-neutral-400 motion-reduce:transition-none ${t.error ? 'tint-attention' : ''}`}
             >
               <span className="flex w-full items-start justify-between gap-3">
                 <span className="min-w-0">
@@ -111,7 +106,7 @@ export function DeskMap({ tiles }: { tiles: Tile[] }) {
             <dt className="text-neutral-600">Presence</dt>
             <dd>{PRESENCE_TEXT[open.presence]}</dd>
             <dt className="text-neutral-600">Status</dt>
-            <dd>{open.error ? 'Needs attention (unfixed error)' : 'OK'}</dd>
+            <dd>{open.error ? <><ErrorBadge /> Unfixed error</> : 'OK'}</dd>
           </dl>
           <div className="mt-6 flex justify-end gap-2">
             <button type="button" className="btn" onClick={() => setOpenKey(null)}>Close</button>

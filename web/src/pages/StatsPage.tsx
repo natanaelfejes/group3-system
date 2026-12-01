@@ -16,16 +16,13 @@ export function StatsPage() {
   return (
     <>
       <PageHeader title="Stats" description="How much you sat and stood at your desk.">
-        <div className="inline-flex rounded-lg border border-neutral-300 p-1">
+        <div className="segmented">
           {([7, 28] as const).map((d) => (
             <button
               key={d}
               type="button"
               aria-pressed={days === d}
               onClick={() => setDays(d)}
-              className={`rounded-md px-3 py-1 text-sm ${
-                days === d ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-neutral-100'
-              }`}
             >
               <span className="whitespace-nowrap">{d} days</span>
             </button>
@@ -36,7 +33,7 @@ export function StatsPage() {
       {state.kind === 'loading' ? (
         <div className="grid gap-4 md:grid-cols-2" aria-busy="true">{[0, 1].map((i) => <div key={i} className="card h-44 animate-pulse bg-neutral-50" />)}</div>
       ) : state.kind === 'error' ? (
-        <p className="card p-5 text-sm text-neutral-600">{state.message}</p>
+        <p className="card p-5 text-sm text-danger">{state.message}</p>
       ) : state.stats.days.length === 0 ? (
         <p className="card p-5 text-sm text-neutral-600">No data yet. Move your desk and check back.</p>
       ) : (

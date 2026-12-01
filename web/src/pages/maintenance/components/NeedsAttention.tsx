@@ -32,7 +32,11 @@ export function NeedsAttention() {
     byDesk.set(f.deskId, row)
   }
   return (
-    <Section title="Needs attention" className="mb-4">
+    <Section
+      title="Needs attention"
+      className="mb-4"
+      action={<span className="status status-attention">{byDesk.size} {byDesk.size === 1 ? 'desk' : 'desks'}</span>}
+    >
       <ul className="mt-2 divide-y divide-neutral-200 text-sm">
         {[...byDesk].map(([deskId, d]) => (
           <li key={deskId} className="flex justify-between gap-4 py-2">

@@ -134,20 +134,20 @@ export function AdminDesksPage() {
           <p className="mt-2 text-sm text-neutral-600">Nobody is sharing activity right now.</p>
         ) : (
           <table className="w-full text-left text-sm">
-            <thead className="section-title">
+            <thead className="text-xs font-medium text-neutral-600">
               <tr>
                 {['Name', 'Status', 'At desk today', 'Last signal'].map((heading) => (
-                  <th key={heading} className="px-3 py-2 font-medium">{heading}</th>
+                  <th key={heading} className="border-b border-neutral-200 px-3 py-2 font-medium">{heading}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {users.map((row, i) => (
-                <tr key={`${row.name}-${i}`} className={`border-t border-neutral-200 ${row.desk === 'break' ? 'text-neutral-500' : ''}`}>
-                  <td className="px-3 py-2">{row.name}</td>
-                  <td className="px-3 py-2">{PRESENCE_TEXT[presenceFromDesk(row.desk)]}</td>
-                  <td className="px-3 py-2 tabular-nums">{hoursMin(row.atDeskMinutes ?? 0)}</td>
-                  <td className="px-3 py-2 tabular-nums">{row.minutesAgo === null ? EMPTY : ago(row.minutesAgo)}</td>
+                <tr key={`${row.name}-${i}`} className={row.desk === 'break' ? 'text-neutral-500' : ''}>
+                  <td className="border-b border-neutral-200 px-3 py-2">{row.name}</td>
+                  <td className="border-b border-neutral-200 px-3 py-2">{PRESENCE_TEXT[presenceFromDesk(row.desk)]}</td>
+                  <td className="border-b border-neutral-200 px-3 py-2 tabular-nums">{hoursMin(row.atDeskMinutes ?? 0)}</td>
+                  <td className="border-b border-neutral-200 px-3 py-2 tabular-nums">{row.minutesAgo === null ? EMPTY : ago(row.minutesAgo)}</td>
                 </tr>
               ))}
             </tbody>

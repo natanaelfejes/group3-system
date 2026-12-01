@@ -173,7 +173,7 @@ function DeskControl({ deskId }: { deskId: string }) {
     }
   }
 
-  if (found === 'offline') return <p className="text-sm text-neutral-600">Your desk is offline.</p>
+  if (found === 'offline') return <p className="text-sm text-neutral-600"><span className="status status-off mr-1.5">Off</span>Your desk is offline.</p>
   if (!desk) return <div className="h-24 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
   return (
     <div className="flex flex-col gap-4 md:flex-row md:justify-between">
@@ -181,7 +181,7 @@ function DeskControl({ deskId }: { deskId: string }) {
         <p className="text-xs text-neutral-600">{desk.name}</p>
         <p className="my-1 text-5xl font-bold tabular-nums">{cm(desk.mm)}</p>
         {target !== null && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
-        {error && <p className="text-sm text-neutral-600">{error}</p>}
+        {error && <p className="text-sm text-danger">{error}</p>}
       </div>
       {/* On a phone Down is on the left and Up on the right, on a computer Up is above Down */}
       <div className="flex flex-row-reverse gap-2 md:w-32 md:flex-col">
@@ -224,7 +224,7 @@ export function DashboardPage() {
           {deskId ? (
             <DeskControl deskId={deskId} />
           ) : (
-            <p className="text-sm text-neutral-600">
+            <p className={`text-sm ${health.kind === 'error' && health.message.includes('could not') ? 'text-danger' : 'text-neutral-600'}`}>
               {health.kind === 'loading' ? 'Loading...' : health.kind === 'error' ? health.message : 'No desk assigned yet'}
             </p>
           )}
@@ -268,7 +268,7 @@ function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
 
   if (state.kind === 'loading')
     return <div className="h-32 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
-  if (state.kind === 'error') return <p className="mt-2 text-sm text-neutral-600">{state.message}</p>
+  if (state.kind === 'error') return <p className="mt-2 text-sm text-danger">{state.message}</p>
   const { health } = state
 
   async function move(mm: number) {
@@ -387,7 +387,7 @@ function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
       {(!standDue || moveError) && (
         <div className="flex flex-wrap items-center gap-3">
           {!standDue && standNow(false)}
-          {moveError && <p className="text-sm text-neutral-600">{moveError}</p>}
+          {moveError && <p className="text-sm text-danger">{moveError}</p>}
         </div>
       )}
     </div>

@@ -89,16 +89,13 @@ function AppearanceSettings() {
   return (
     <Section title="Appearance">
       <p className="mt-2 mb-3 text-sm text-neutral-600">"System" follows your device.</p>
-      <div className="inline-flex rounded-lg border border-neutral-300 p-1">
+      <div className="segmented">
         {THEMES.map(({ value, label }) => (
           <button
             key={value}
             type="button"
             onClick={() => choose(value)}
             aria-pressed={theme === value}
-            className={`rounded-md px-4 py-1.5 text-sm ${
-              theme === value ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-neutral-100'
-            }`}
           >
             {label}
           </button>
@@ -171,10 +168,10 @@ function YourData() {
         <button type="button" className="btn" onClick={download}>
           Download my data
         </button>
-        <button type="button" className="btn text-red-600" onClick={erase}>
+        <button type="button" className={armed ? 'btn-danger' : 'btn text-danger'} onClick={erase}>
           {armed ? "Delete, can't be undone" : 'Delete my history'}
         </button>
-        {message && <span className="text-sm text-neutral-600" role="status">{message}</span>}
+        {message && <span className={`text-sm ${message.startsWith('Could not') ? 'text-danger' : 'text-neutral-600'}`} role="status">{message}</span>}
       </div>
     </Section>
   )
