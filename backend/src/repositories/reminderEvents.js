@@ -21,7 +21,7 @@ async function orNull(fn) {
 const RESOLVE_AFTER = '15 minutes';
 
 // Fills in stood_within_10 for old enough events, from the health rows, then returns
-// { resolved, arms: { [armMin]: { wins, losses } } } (resolved counts every resolved event, arms only the ARMS).
+// { resolved, arms: { [armMin]: { wins, losses } } } (resolved counts events at any limit, so the 10 are reached even while the 45 min or personal limit is in use; arms only the ARMS).
 // null when the table is missing.
 export const getArmStats = (userId, db = pool) =>
   orNull(async () => {

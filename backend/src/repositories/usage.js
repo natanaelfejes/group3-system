@@ -16,5 +16,5 @@ export const upsertUsage = (deskId, day, { sitStand, activations, errors }, db =
 export const getUsageSince = (day, db = pool) =>
   rows(db, 'select desk_id, day::text as day, sit_stand_total, activations_total, error_count from desk_usage_daily where day >= $1 order by day', [day]);
 
-// True for "table does not exist": the SQL file has not been run yet.
-export const noUsageTable = (err) => err?.code === '42P01';
+// True for "table or column does not exist": the SQL file has not been run yet.
+export const noUsageTable = (err) => err?.code === '42P01' || err?.code === '42703';
