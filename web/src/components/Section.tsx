@@ -16,8 +16,8 @@ export function Section({
   return (
     <section className={`card p-5 ${className}`}>
       <div className="flex min-h-9 items-center justify-between ">
-        <h2 className="section-title shrink-0 pr-3 whitespace-nowrap">{title}</h2>
-        <div className="w-1/3">
+        <h2 className="section-title pr-3 sm:shrink-0 sm:whitespace-nowrap">{title}</h2>
+        <div className="w-1/3 min-w-0">
           {action}
         </div>
       </div>

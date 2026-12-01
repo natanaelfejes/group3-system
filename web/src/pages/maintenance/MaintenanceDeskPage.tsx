@@ -27,7 +27,7 @@ export function MaintenanceDeskPage() {
     // loadedDesk can still be the previous desk right after the route changes
     const desk = loadedDesk?.id === id ? loadedDesk : null;
     if (!desk) {
-        return <p className={`text-sm ${failedId === id ? "text-danger" : "text-neutral-500"}`}>{failedId === id ? "Could not load this desk." : "Loading..."}</p>;
+        return <p className={`text-sm ${failedId === id ? "text-danger" : "text-neutral-600"}`}>{failedId === id ? "Could not load this desk." : "Loading..."}</p>;
     }
 
     const status = deskStatus(desk);
@@ -45,7 +45,7 @@ export function MaintenanceDeskPage() {
             {openPopup && (
                 <ConfirmPopup
                     title={`Power off ${desk.config.name}?`}
-                    body="The desk stops responding to all controls, presets and routines until maintenance turns it back on. Matous will be notified."
+                    body="The desk stops responding until someone powers it on again."
                     confirmLabel="Power off"
                     onCancel={() => setOpenPopup(false)}
                     onConfirm={() => { setOpenPopup(false);}
@@ -53,10 +53,10 @@ export function MaintenanceDeskPage() {
                 />
             )}
             <PageHeader title={desk.config.name} description={desk.id}>
-                <div className="flex items-center gap-2" >
+                <div className="flex flex-wrap items-center gap-2" >
                     {status !== "Ok" && <span className="mr-auto md:mr-2"><DeskStateTag deskState={status} /></span>}
-                    <button type="button" className="btn ml-auto md:ml-0">Mark as fixed</button>
-                    <button onClick={() => setOpenPopup(true)} type="button" className="btn text-danger">Power off</button>
+                    <button type="button" className="btn ml-auto whitespace-nowrap md:ml-0">Mark as fixed</button>
+                    <button onClick={() => setOpenPopup(true)} type="button" className="btn whitespace-nowrap text-danger">Power off</button>
                 </div>
             </PageHeader>
             <div className="w-full flex-col  justify-between" >
@@ -77,11 +77,11 @@ export function MaintenanceDeskPage() {
                         </div>
                     </Section>
                     <Section title={"Usage, last 14 days"} className="order-2 md:order-none" >
-                        <p className="text-sm text-neutral-500">Daily usage is not available yet.</p>
+                        <p className="text-sm text-neutral-600">Daily usage is not available yet.</p>
                     </Section>
                 </div>
-                <Section title="Error history" className=" md:col-span-2 md:block md:mt-5.5" >
-                    {deskErrors.length === 0 && <p className="text-sm text-neutral-500">No errors.</p>}
+                <Section title="Error history" className="mt-4 md:col-span-2 md:block md:mt-5.5" >
+                    {deskErrors.length === 0 && <p className="text-sm text-neutral-600">No errors.</p>}
                     <ListTable<DeskError> listItems={deskErrors} tableHeaders={deskErrors.length != 0 ? Object.keys(deskErrors[0]): []} headerLabels={{Time: "Desk uptime"}} numericColumns={["Code"]}
                     />
                 </Section>

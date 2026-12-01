@@ -24,12 +24,12 @@ export function ListTable<T extends object>({listItems, tableHeaders, actionElem
                             {headerLabels?.[tableHeader] ?? tableHeader}
                         </th>
                     ))}
-                    {actionElement && <th className="px-3 py-3"></th>}
+                    {actionElement && <th className="px-3 py-3"><span className="sr-only">Actions</span></th>}
                 </tr>
                 </thead>
                 <tbody>
                 {listItems.map((item: T, rowindex: number) => (
-                    <DeskListItem<T> key={rowKey ? rowKey(item) : rowindex} item={item} rowIndex={rowindex} action={actionElement} numericColumns={numericColumns} hideOnMobile={hideOnMobile} />
+                    <DeskListItem<T> key={rowKey ? rowKey(item) : rowindex} item={item} action={actionElement} numericColumns={numericColumns} hideOnMobile={hideOnMobile} />
                 ))}
                 </tbody>
             </table>

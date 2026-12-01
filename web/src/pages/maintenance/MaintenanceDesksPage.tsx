@@ -23,7 +23,7 @@ export function MaintenanceDesksPage() {
     }, []);
 
     if (!allDesks) {
-        return <p className={`text-sm ${loadFailed ? "text-danger" : "text-neutral-500"}`}>{loadFailed ? "Could not load the desks." : "Loading..."}</p>;
+        return <p className={`text-sm ${loadFailed ? "text-danger" : "text-neutral-600"}`}>{loadFailed ? "Could not load the desks." : "Loading..."}</p>;
     }
 
     const allDesksCategories = new Map<string, number>([["All", allDesks.length]]);
