@@ -4,6 +4,7 @@ import { ROLES, ROLE_LABELS, type Role } from '../../auth.ts'
 import { Modal } from '../../components/Modal.tsx'
 import { PageHeader } from '../../components/PageHeader.tsx'
 import { Section } from '../../components/Section.tsx'
+import type { PageProps } from '../../navigation.ts'
 
 const ROLE_OPTIONS = ROLES.map((role) => (
   <option key={role} value={role}>{ROLE_LABELS[role]}</option>
@@ -18,9 +19,11 @@ const deskOptions = (desks: DbDesk[], current: string | null) =>
     .filter((desk) => desk.user_id === null || desk.desk_id === current)
     .map((desk) => <option key={desk.desk_id} value={desk.desk_id}>{deskLabel(desk)}</option>)
 
+const OWN_ROW = "You can't remove your own admin access."
+
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 
-export function UsersPage() {
+export function UsersPage({ user: me }: PageProps) {
   // Whether the "New user" popup is open
   const [newUserOpen, setNewUserOpen] = useState(false)
   const [users, setUsers] = useState<UserWithDesk[] | null>(null) // null until the first load works
@@ -125,7 +128,8 @@ export function UsersPage() {
                       className="input w-auto"
                       aria-label={`Role of ${user.name}`}
                       value={user.role}
-                      disabled={busy.includes(user.user_id)}
+                      disabled={busy.includes(user.user_id) || user.user_id === me.user_id}
+                      title={user.user_id === me.user_id ? OWN_ROW : undefined}
                       onChange={(e) => change(user.user_id, () => updateUser(user.user_id, { role: e.target.value as Role }))}
                     >
                       {ROLE_OPTIONS}
@@ -144,6 +148,9 @@ export function UsersPage() {
                     </select>
                   </td>
                   <td className="px-3 py-3">
+                    {user.user_id === me.user_id ? (
+                      <span className="text-xs text-neutral-500">{OWN_ROW}</span>
+                    ) : (
                     <button
                       type="button"
                       className="btn"
@@ -155,6 +162,7 @@ export function UsersPage() {
                     >
                       Delete
                     </button>
+                    )}
                   </td>
                 </tr>
               ))}

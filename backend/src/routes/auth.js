@@ -84,7 +84,11 @@ authRouter.get('/auth/me', requireAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
-        const { rows } = await pool.query('select user_id, name, email, role from public.users where user_id = $1', [req.user.sub]);
+        // An admin-created row has its own id, so fall back to the Google email. The row keeps its id (the other tables point at it).
+        const { rows } = await pool.query(
+            'select user_id, name, email, role from public.users where user_id = $1 or lower(email) = lower($2) order by (user_id = $1) desc limit 1',
+            [req.user.sub, req.user.email ?? ''],
+        );
         if (!rows.length) return res.status(403).json({ error: 'No HeightHub account for this login' });
         return res.json(rows[0]);
     } catch (err) {

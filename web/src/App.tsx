@@ -51,10 +51,10 @@ function App() {
       <Routes>
         {pages.length != 0 ? pages.map((page) => {
           if(page.isIndex) {
-            return (<Route index path={page.path} Component={page.Component}/>);
+            return (<Route index path={page.path} element={<page.Component user={user} />}/>);
           }
 
-          return (<Route path={page.path} Component={page.Component}/>)
+          return (<Route path={page.path} element={<page.Component user={user} />}/>)
         }) : <></>
         }
       </Routes>
