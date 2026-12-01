@@ -270,7 +270,7 @@ dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, sta
   await until(async () => (await (await fetch(`${url}/api/presence`)).json())[0].state === 'uncertain', 4000);
 });
 
-dbTest('GET /api/health/activity: a desk whose person does not share activity reports no movement', async () => {
+dbTest('GET /api/health/activity: movement is shown also for a desk whose person does not share activity', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
   const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: `http://127.0.0.1:${fake.address().port}`, HEALTH_POLL_MS: '100', HEALTH_SETTLE_S: '0.5', ENABLE_USER_ADMIN_API: '1' });
   const list = async () => new Map((await (await fetch(`${url}/api/health/activity`)).json()).map((r) => [r.deskId, r.lastMovedMinutesAgo]));
@@ -278,16 +278,16 @@ dbTest('GET /api/health/activity: a desk whose person does not share activity re
   fakeMm = 1000; // both desks move
   try {
     assert.equal((await post(url, { userId: USER_A, state: 'active' })).status, 204); // Amy shares, Bob does not
-    const seen = await until(async () => (await list()).get(MAC_A) !== null && (await list()));
+    const seen = await until(async () => (await list()).get(MAC_B) !== null && (await list()));
     assert.equal(seen.get(MAC_A), 0);
-    assert.equal(seen.get(MAC_B), null);
+    assert.equal(seen.get(MAC_B), 0);
   } finally {
     fakeMm = 720;
     await db.query(`delete from health where position = 'standing'`); // the loop wrote a standing row for the moved desks
   }
 });
 
-dbTest('GET /api/health/:userId: lastMovedAt is hidden when the person does not share activity', async () => {
+dbTest('GET /api/health/:userId: lastMovedAt is shown also when the person does not share activity', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
   const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: `http://127.0.0.1:${fake.address().port}`, HEALTH_POLL_MS: '100', HEALTH_SETTLE_S: '0.5' });
   const moved = async (id) => (await (await fetch(`${url}/api/health/${id}`)).json()).lastMovedMinutesAgo;
@@ -295,9 +295,8 @@ dbTest('GET /api/health/:userId: lastMovedAt is hidden when the person does not 
   fakeMm = 1000;
   try {
     assert.equal((await post(url, { userId: USER_A, state: 'active' })).status, 204); // Amy shares, Bob does not
-    await until(async () => (await moved(USER_A)) === 0);
-    assert.equal(await moved(USER_B), null);
-    assert.equal((await (await fetch(`${url}/api/health/${USER_B}`)).json()).lastMovedAt, null);
+    await until(async () => (await moved(USER_B)) === 0);
+    assert.equal(await moved(USER_A), 0);
   } finally {
     fakeMm = 720;
     await db.query(`delete from health where position = 'standing'`);

@@ -54,8 +54,7 @@ export function buildTiles(live: Map<string, DeskData>, simulatorIds: string[], 
       error: desk?.lastErrors?.some((e) => !e.fixed) ?? false,
       off: !desk,
       presence: !person ? 'free' : !presence ? 'unavailable' : row ? presenceFromDesk(row.desk) : 'not sharing',
-      // only people who share: opting out hides the desk's movement too
-      movedMinAgo: row && mac ? (activity.find((a) => low(a.deskId) === low(mac))?.lastMovedMinutesAgo ?? null) : null,
+      movedMinAgo: mac ? (activity.find((a) => low(a.deskId) === low(mac))?.lastMovedMinutesAgo ?? null) : null,
     }
   })
 }
