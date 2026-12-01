@@ -5,16 +5,32 @@ import { getActiveRoutine } from '../repositories/routines.js';
 import { getAllDesks, getDeskByUser } from '../repositories/desks.js';
 import { getPresetById } from '../repositories/presets.js';
 import { dueReminder, minutesBetween, standTargetMm } from '../services/healthLogic.js';
-import { buildStats, dayStarts } from '../services/insights.js';
+import { buildStats, dayStarts, HISTORY_DAYS } from '../services/insights.js';
 
 // ===== GET /api/health/:userId and GET /api/health/activity =====
 // Current reminder, today's sitting and standing minutes, and when the desk last moved.
 // Reads the database and the monitor's memory only, never the simulator, so it works while the simulator is down.
 // See docs/health-logic.md.
+// The personal sit limit needs HISTORY_DAYS of rows and the dashboard polls every 5 s, so it is cached per user for
+// 10 min (memory only, at most 5000 users like presence).
+const LIMIT_TTL_MS = 10 * 60_000;
+const MAX_CACHED = 5000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function healthRouter(monitor, config, { adminApi = false } = {}) {
   const router = Router();
+  const sitLimits = new Map(); // userId -> { at, sitBoutMin (null = no data yet) }
+
+  async function personalSitMin(userId, now) {
+    const hit = sitLimits.get(userId);
+    if (hit && now - hit.at < LIMIT_TTL_MS) return hit.sitBoutMin;
+    const rec = buildStats(await getHealthWithPrevious(userId, new Date(dayStarts(now, HISTORY_DAYS)[0])), now, 7).recommendation;
+    const sitBoutMin = rec.baselineMin == null ? null : rec.sitBoutMin;
+    sitLimits.delete(userId);
+    sitLimits.set(userId, { at: now, sitBoutMin });
+    if (sitLimits.size > MAX_CACHED) sitLimits.delete(sitLimits.keys().next().value);
+    return sitBoutMin;
+  }
 
   // One row per desk: when it last moved. Not meant as anonymous: a desk belongs to one person (desks.user_id is
   // unique), so this is personal data. Because there is no auth yet it is only served when ENABLE_USER_ADMIN_API=1
@@ -53,8 +69,8 @@ export function healthRouter(monitor, config, { adminApi = false } = {}) {
       }
       const routine = await getActiveRoutine(userId);
       // No routine: the sit limit comes from the person's own sitting bouts, once there is data (docs/health-logic.md)
-      const rec = routine ? null : buildStats(await getHealthWithPrevious(userId, new Date(dayStarts(now, 28)[0])), now, 7).recommendation;
-      const limits = rec?.baselineMin == null ? config : { ...config, defaultSitMin: rec.sitBoutMin };
+      const sitMin = routine ? null : await personalSitMin(userId, now);
+      const limits = sitMin === null ? config : { ...config, defaultSitMin: sitMin };
       const today = minutesBetween(await getHealthWithPrevious(userId, new Date(startOfDay)), startOfDay, now, live?.firstSeenAt);
       const desk = await getDeskByUser(userId);
       const standing = routine?.standing_preset_id ? await getPresetById(routine.standing_preset_id) : null;

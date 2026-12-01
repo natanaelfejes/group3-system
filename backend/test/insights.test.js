@@ -42,7 +42,7 @@ test('dayStarts: local midnights, oldest first, today last', () => {
   assert.deepEqual(s, [at(24, 0), at(25, 0), at(26, 0)]);
 });
 
-const day = (standingMin, sittingMin = 300) => ({ standingMin, sittingMin });
+const day = (standingMin, sittingMin = 300, bouts = []) => ({ standingMin, sittingMin, bouts });
 test('streak: counts days ending yesterday, plus today when already met', () => {
   assert.equal(streak([day(130), day(130), day(130), day(10)], 120), 3);
   assert.equal(streak([day(130), day(130), day(130), day(130)], 120), 4);
@@ -73,8 +73,8 @@ test('recommendation: no data is the starting goal', () => {
 });
 
 test('recommendation: a gradual step above the baseline, skipping days under 60 tracked minutes and today', () => {
-  const days = [day(95), day(95), day(0, 20), day(95), day(500, 10)]; // last = today, ignored
-  const r = recommendation(days, [60, 50, 40]);
+  const days = [day(95, 300, [60]), day(95, 300, [50]), day(0, 20, [5]), day(95, 300, [40]), day(500, 10, [1])]; // last = today, ignored
+  const r = recommendation(days);
   assert.equal(r.baselineMin, 95);
   assert.equal(r.goalMin, 120); // 95 * 1.15 + 10 = 119.25, rounded to 5
   assert.equal(r.sitBoutMin, 40); // median 50 * 0.8
@@ -83,16 +83,23 @@ test('recommendation: a gradual step above the baseline, skipping days under 60 
 
 test('recommendation: one more step with 5 of 7 days met, never above 240 or below 60, bout limits clamp to 20-45', () => {
   const met = Array.from({ length: 7 }, () => day(130)); // goal = round5(130 * 1.15 + 10) = 160, none met
-  assert.equal(recommendation([...met, day(0)], []).goalMin, 160);
+  assert.equal(recommendation([...met, day(0)]).goalMin, 160);
   const mixed = [day(200), day(200), day(200), day(200), day(200), day(0), day(0), day(0)]; // baseline 143 -> goal 175, 5 days met
-  const r = recommendation(mixed, []);
+  const r = recommendation(mixed);
   assert.equal(r.baselineMin, 143);
   assert.equal(r.goalMin, 190); // 175 plus one step of 15
-  assert.equal(recommendation([day(200), day(200), day(200), day(200), day(0), day(0), day(0), day(0)], []).goalMin, 140); // baseline 114, 4 days met: no step
-  assert.equal(recommendation([day(400), day(0)], []).goalMin, 240);
-  assert.equal(recommendation([day(5), day(0)], []).goalMin, 60);
-  assert.equal(recommendation([day(95), day(0)], [10, 12]).sitBoutMin, 20);
-  assert.equal(recommendation([day(95), day(0)], [150]).sitBoutMin, 45);
+  assert.equal(recommendation([day(200), day(200), day(200), day(200), day(0), day(0), day(0), day(0)]).goalMin, 140); // baseline 114, 4 days met: no step
+  assert.equal(recommendation([day(400), day(0)]).goalMin, 240);
+  assert.equal(recommendation([day(5), day(0)]).goalMin, 60);
+  assert.equal(recommendation([day(95, 300, [10, 12]), day(0)]).sitBoutMin, 20);
+  assert.equal(recommendation([day(95, 300, [150]), day(0)]).sitBoutMin, 45);
+});
+
+test('recommendation: the bout limit uses the same days as the baseline, not older, untracked or today bouts', () => {
+  const old = Array.from({ length: 3 }, () => day(95, 300, [200])); // older than the last 7 tracked days
+  const week = Array.from({ length: 7 }, () => day(95, 300, [30]));
+  const r = recommendation([...old, day(0, 20, [200]), ...week, day(0, 300, [200])]); // an untracked day and today in between
+  assert.equal(r.sitBoutMin, 25); // median 30 * 0.8 = 24, rounded to 5
 });
 
 test('buildStats: shape, goal from the recommendation applied to every day, 7 or 28 days', () => {
@@ -107,6 +114,14 @@ test('buildStats: shape, goal from the recommendation applied to every day, 7 or
   assert.equal(s.streak, 0);
 });
 
+test('buildStats: the sit limit comes from the bouts of the baseline days, not from today', () => {
+  const rows = [];
+  for (let d = 1; d <= 7; d++) for (const [h, m, p] of [[9, 0, 'sitting'], [9, 30, 'standing'], [10, 0, 'sitting'], [10, 30, 'standing']]) rows.push(row(p, at(26 - d, h, m)));
+  // today: 20 short sits of 10 min. They are not in the baseline days, so they must not move the limit.
+  for (let i = 0; i < 40; i++) rows.push(row(i % 2 ? 'standing' : 'sitting', at(26, 6, i * 10) ));
+  assert.equal(buildStats(rows, NOW, 7).recommendation.sitBoutMin, 25); // median 30 min * 0.8 = 24
+});
+
 const sample = (position, ...mm) => mm.map((height_mm) => ({ position, height_mm }));
 test('favouriteHeights: mode of the density, null under 3 samples, outliers do not win', () => {
   const f = favouriteHeights([...sample('sitting', 740, 742, 745, 744, 741, 900), ...sample('standing', 1100, 1105)]);
@@ -115,6 +130,11 @@ test('favouriteHeights: mode of the density, null under 3 samples, outliers do n
   assert.equal(f.stand, null);
   assert.deepEqual(favouriteHeights([]), { sit: null, stand: null });
   assert.equal(favouriteHeights([{ position: 'sitting', height_mm: null }, ...sample('sitting', 700, 700)]).sit, null); // nulls are not samples
+});
+
+test('favouriteHeights: the whole column range 600-1400 mm can win', () => {
+  const f = favouriteHeights([...sample('sitting', 600, 605, 610), ...sample('standing', 1390, 1395, 1400)]);
+  assert.ok(f.sit.mm <= 610 && f.stand.mm >= 1390, `${f.sit.mm} ${f.stand.mm}`);
 });
 
 test('previousHeight: newest height more than 20 mm from the current one, else null', () => {

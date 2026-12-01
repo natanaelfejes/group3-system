@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { getHealthWithPrevious, getHeightsSince, getRecentHeights } from '../repositories/health.js';
-import { buildStats, dayStarts, favouriteHeights, previousHeight } from '../services/insights.js';
+import { buildStats, dayStarts, favouriteHeights, HISTORY_DAYS, previousHeight } from '../services/insights.js';
 
 // ===== GET /api/stats/:userId?days=7|28 and GET /api/heights/:userId =====
 // Read the health table and the monitor's memory only. Stats are 28 days of personal history, so they are only served
@@ -17,11 +17,11 @@ export function insightsRouter(monitor, { adminApi = false } = {}) {
     const { userId } = req.params;
     if (!UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
     const days = req.query.days === undefined ? 7 : Number(req.query.days);
-    if (days !== 7 && days !== 28) return res.status(400).json({ error: 'days must be 7 or 28' });
+    if (days !== 7 && days !== HISTORY_DAYS) return res.status(400).json({ error: 'days must be 7 or 28' });
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
       const now = Date.now();
-      const rows = await getHealthWithPrevious(userId, new Date(dayStarts(now, 28)[0]));
+      const rows = await getHealthWithPrevious(userId, new Date(dayStarts(now, HISTORY_DAYS)[0]));
       res.json(buildStats(rows, now, days));
     } catch (err) {
       console.error(`Stats error: ${err.message || err.code}`);

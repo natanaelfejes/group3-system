@@ -4,6 +4,7 @@ import { kernelDensityEstimation, median } from 'simple-statistics';
 
 const MIN = 60_000;
 export const MAX_PERIOD_MIN = 180; // a period longer than this is not counted beyond it (desk left alone overnight)
+export const HISTORY_DAYS = 28; // how much history the stats and the recommendation read
 export const MIN_TRACKED_MIN = 60; // a day with less is skipped by the streak and the recommendation
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const round5 = (x) => Math.round(x / 5) * 5;
@@ -85,25 +86,29 @@ export function rhythmProfile(healthRows, fromMs, nowMs, strengthMin = 60) {
 }
 
 // Standing goal and sit-bout limit from the last 7 tracked days (before today). Rules: docs/health-logic.md.
-// days = [{ sittingMin, standingMin }] oldest first, today last; bouts = lengths in minutes of sitting periods in that window.
-export function recommendation(days, bouts) {
+// days = [{ sittingMin, standingMin, bouts }] oldest first, today last; bouts = lengths in minutes of that day's sitting
+// periods. Baseline and sit limit read the same days.
+export function recommendation(days) {
   const past = days.slice(0, -1).filter((d) => d.sittingMin + d.standingMin >= MIN_TRACKED_MIN).slice(-7);
   if (!past.length)
     return { goalMin: 120, sitBoutMin: 30, baselineMin: null, reason: 'This is the starting goal. Aim for 120 min of standing today.' };
   const baselineMin = Math.round(past.reduce((s, d) => s + d.standingMin, 0) / past.length);
   let goalMin = clamp(round5(baselineMin * 1.15 + 10), 60, 240);
   if (past.filter((d) => d.standingMin >= goalMin).length >= 5) goalMin = Math.min(240, goalMin + 15);
+  const bouts = past.flatMap((d) => d.bouts ?? []);
   const sitBoutMin = bouts.length ? clamp(round5(median(bouts) * 0.8), 20, 45) : 30;
   return { goalMin, sitBoutMin, baselineMin, reason: `You stood ${baselineMin} min a day on average last week. Aim for ${goalMin} today.` };
 }
 
-// The whole GET /api/stats answer from 28 days of rows (oldest first or not). nDays = 7 or 28.
+// The whole GET /api/stats answer from HISTORY_DAYS days of rows (oldest first or not). nDays = 7 or 28.
 // The goal of today is used for every day, so a changed goal moves the whole history with it.
 export function buildStats(healthRows, nowMs, nDays) {
-  const starts = dayStarts(nowMs, 28);
-  const all = starts.map((s) => ({ s, ...dailySummary(healthRows, s, nowMs) }));
-  const bouts = periods(healthRows, starts[21], nowMs, nowMs).filter((p) => p.position === 'sitting').map((p) => (p.b - p.a) / MIN);
-  const recommendationNow = recommendation(all, bouts);
+  const starts = dayStarts(nowMs, HISTORY_DAYS);
+  const all = starts.map((s) => ({ s, ...dailySummary(healthRows, s, nowMs), bouts: [] }));
+  // a sitting bout belongs to the day it starts on
+  for (const p of periods(healthRows, starts[0], nowMs, nowMs))
+    if (p.position === 'sitting') all.findLast((d) => d.s <= p.a).bouts.push((p.b - p.a) / MIN);
+  const recommendationNow = recommendation(all);
   const { goalMin } = recommendationNow;
   return {
     goalMin,
@@ -120,15 +125,15 @@ export function buildStats(healthRows, nowMs, nDays) {
   };
 }
 
-// Grid mode of a Gaussian KDE (bandwidth 15 mm, 5 mm steps, 680-1320 mm) per position, null under 3 samples.
+// Grid mode of a Gaussian KDE (bandwidth 15 mm, 5 mm steps, 600-1400 mm, the range of the column) per position, null under 3 samples.
 // samples = [{ position, height_mm }]
 export function favouriteHeights(samples) {
   const one = (position) => {
     const x = samples.filter((s) => s.position === position && s.height_mm != null).map((s) => s.height_mm);
     if (x.length < 3) return null;
     const f = kernelDensityEstimation(x, 'gaussian', 15);
-    let best = 680;
-    for (let mm = 680; mm <= 1320; mm += 5) if (f(mm) > f(best)) best = mm;
+    let best = 600;
+    for (let mm = 600; mm <= 1400; mm += 5) if (f(mm) > f(best)) best = mm;
     return { mm: best, n: x.length };
   };
   return { sit: one('sitting'), stand: one('standing') };
