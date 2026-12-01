@@ -17,7 +17,7 @@ export function insightsRouter(monitor, { adminApi = false, atDesk = null } = {}
   const router = Router();
 
   if (adminApi) router.get('/stats/:userId', async (req, res) => {
-    const { userId } = req.params;
+    const userId = String(req.params.userId).toLowerCase();
     if (!UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
     const days = req.query.days === undefined ? 7 : Number(req.query.days);
     if (days !== 7 && days !== HISTORY_DAYS) return res.status(400).json({ error: 'days must be 7 or 28' });
@@ -38,7 +38,7 @@ export function insightsRouter(monitor, { adminApi = false, atDesk = null } = {}
   });
 
   router.get('/heights/:userId', async (req, res) => {
-    const { userId } = req.params;
+    const userId = String(req.params.userId).toLowerCase();
     if (!UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {

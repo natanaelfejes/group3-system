@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { periods, dayStarts, dailySummary, streak, rhythmProfile, recommendation, buildStats, favouriteHeights, previousHeight, hmmStep, presenceDecision, UNIFORM } from '../src/services/insights.js';
+import { makeDesk } from '../src/services/atDesk.js';
 import { createPresence } from '../src/services/presence.js';
 
 const MIN = 60_000;
@@ -64,6 +65,13 @@ test('rhythmProfile: 11 hours from 08 to 18, no data is 0, a stand-heavy hour is
   const p = (h) => r.find((x) => x.hour === h).p;
   assert.ok(p(10) > p(8), `10:00 ${p(10)} should beat 08:00 ${p(8)}`);
   assert.equal(p(10), Math.round(((60 + (60 / 360) * 60) / (60 + 60)) * 1000) / 1000); // prior mean = 60 stand of 360 tracked
+});
+
+test('rhythmProfile: with desk data a long period is not cut at 180 min', () => {
+  const rows = [row('standing', at(25, 8)), row('sitting', at(25, 12))];
+  const desk = makeDesk([{ a: at(25, 8), b: at(25, 15) }]); // at the desk 08:00-15:00 only
+  const p14 = rhythmProfile(rows, DAY, NOW, 60, desk).find((x) => x.hour === 14).p;
+  assert.equal(p14, 0.286); // 4 h standing of 7 h tracked is the prior; without desk data the standing period would stop at 11:00 and give 0.25
 });
 
 test('recommendation: no data is the starting goal', () => {

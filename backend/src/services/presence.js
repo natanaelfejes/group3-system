@@ -29,6 +29,7 @@ export function createPresence(now = Date.now) {
       model.delete(userId);
       return lastAppAt.delete(userId);
     },
+    has: (userId) => lastAppAt.has(userId),
     // [[userId, ms], ...]
     all: () => [...lastAppAt],
     // One filter step per user. movedSince(userId) -> true if the desk moved since the last tick.
