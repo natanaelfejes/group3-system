@@ -33,7 +33,7 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
   const data = await res.json().catch(() => null) // null when the answer is not JSON
   if (!res.ok) {
     const message = typeof data?.error === 'string' ? data.error : `Request failed (${res.status}).`
-    throw new ApiError(message, [404, 502, 503, 504].includes(res.status) || data === null)
+    throw new ApiError(message, [404, 502, 503, 504].includes(res.status) || (data === null && res.status >= 500))
   }
   return data as T
 }

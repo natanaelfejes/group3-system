@@ -27,6 +27,7 @@ export function UsersPage() {
   const [desks, setDesks] = useState<DbDesk[]>([])
   const [unavailable, setUnavailable] = useState(false) // the admin API is off (404/503) or the backend is down
   const [error, setError] = useState('') // the last load or change failed
+  const [busy, setBusy] = useState<string[]>([]) // ids of users with a change on its way
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('')
   // Counts the loads. If an older load finishes after a newer one, its answer is thrown away.
@@ -54,14 +55,16 @@ export function UsersPage() {
   }, [])
 
   // Runs one change (new role, new desk, delete), then reloads so the page shows what the backend has.
-  async function change(action: () => Promise<unknown>) {
+  async function change(userId: string, action: () => Promise<unknown>) {
     setError('')
+    setBusy((ids) => [...ids, userId])
     try {
       await action()
     } catch (e) {
       setError(messageOf(e))
     }
     await load()
+    setBusy((ids) => ids.filter((id) => id !== userId))
   }
 
   const query = search.trim().toLowerCase()
@@ -122,7 +125,8 @@ export function UsersPage() {
                       className="input w-auto"
                       aria-label={`Role of ${user.name}`}
                       value={user.role}
-                      onChange={(e) => change(() => updateUser(user.user_id, { role: e.target.value as Role }))}
+                      disabled={busy.includes(user.user_id)}
+                      onChange={(e) => change(user.user_id, () => updateUser(user.user_id, { role: e.target.value as Role }))}
                     >
                       {ROLE_OPTIONS}
                     </select>
@@ -132,7 +136,8 @@ export function UsersPage() {
                       className="input w-auto"
                       aria-label={`Desk of ${user.name}`}
                       value={user.desk_id ?? ''}
-                      onChange={(e) => change(() => updateUser(user.user_id, { desk_id: e.target.value || null }))}
+                      disabled={busy.includes(user.user_id)}
+                      onChange={(e) => change(user.user_id, () => updateUser(user.user_id, { desk_id: e.target.value || null }))}
                     >
                       <option value="">Not assigned</option>
                       {deskOptions(desks, user.desk_id)}
@@ -143,8 +148,9 @@ export function UsersPage() {
                       type="button"
                       className="btn"
                       aria-label={`Delete ${user.name}`}
+                      disabled={busy.includes(user.user_id)}
                       onClick={() => {
-                        if (confirm(`Delete ${user.name}? Their presets, routines and health history are deleted too.`)) change(() => deleteUser(user.user_id))
+                        if (confirm(`Delete ${user.name}? Their presets, routines and health history are deleted too.`)) change(user.user_id, () => deleteUser(user.user_id))
                       }}
                     >
                       Delete
@@ -194,7 +200,7 @@ function NewUserModal({ desks, onClose, onCreated }: { desks: DbDesk[]; onClose:
       })
       onCreated()
     } catch (e) {
-      setError(messageOf(e))
+      setError(`Could not create the user: ${messageOf(e)}`)
       setSaving(false)
     }
   }
