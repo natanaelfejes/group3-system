@@ -2,6 +2,8 @@
 // Rules and chosen numbers: docs/health-logic.md.
 // Times are milliseconds since the epoch. The clock is passed in, so tests can fake it.
 
+import { countedMs } from './atDesk.js';
+
 export const DEFAULTS = {
   thresholdMm: 900,
   bufferMm: 30,
@@ -113,7 +115,8 @@ export const atDeskSince = (sinceMs, breakEndedAt) => Math.max(sinceMs, breakEnd
 // Counting starts at the first row recorded today. With no row today, it starts when the backend first saw
 // the desk (trackedSinceMs), if that was today; otherwise there is nothing to count. Without this, a desk left
 // low overnight would show hours of "sitting" at 09:00. The row before startMs only supplies the position.
-export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null) {
+// desk = the person's at-desk intervals (atDesk.js makeDesk) or null: then only time at the desk counts.
+export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null, desk = null) {
   const sorted = healthRows
     .map((r) => ({ position: r.position, t: new Date(r.recorded_at).getTime() }))
     .sort((a, b) => a.t - b.t);
@@ -124,7 +127,7 @@ export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null
     sorted.forEach((row, i) => {
       const from = Math.max(row.t, countFrom);
       const to = Math.min(sorted[i + 1]?.t ?? nowMs, nowMs);
-      if (to > from) ms[row.position] += to - from;
+      if (to > from) ms[row.position] += countedMs(from, to, desk);
     });
   return { sittingMinutes: Math.floor(ms.sitting / 60_000), standingMinutes: Math.floor(ms.standing / 60_000) };
 }

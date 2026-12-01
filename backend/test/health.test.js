@@ -10,6 +10,8 @@ import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
 import { testDbProblem } from './testDb.js';
+import { getArmStats } from '../src/repositories/reminderEvents.js';
+import { makeDesk } from '../src/services/atDesk.js';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 const SKIP = DB_URL ? false : 'TEST_DATABASE_URL is not set (needs a throwaway Postgres on localhost)';
@@ -254,12 +256,12 @@ dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, sta
   assert.equal((await post(url, { userId: USER_A, state: 'active' })).status, 204);
   assert.equal((await post(url, { userId: '99999999-9999-4999-8999-999999999999' })).status, 204); // not a user: not listed
   const first = await (await fetch(`${url}/api/presence`)).json();
-  assert.deepEqual(first, [{ name: 'Amy', state: 'uncertain', confidence: 0, minutesAgo: 0 }]); // before the first tick
+  assert.deepEqual(first, [{ name: 'Amy', state: 'uncertain', confidence: 0, minutesAgo: 0, desk: 'at_desk', atDeskMinutes: 0 }]); // before the first tick
   const rows = await until(async () => {
     const r = await (await fetch(`${url}/api/presence`)).json();
     return r[0]?.state === 'active' && r;
   });
-  assert.deepEqual(Object.keys(rows[0]), ['name', 'state', 'confidence', 'minutesAgo']);
+  assert.deepEqual(Object.keys(rows[0]), ['name', 'state', 'confidence', 'minutesAgo', 'desk', 'atDeskMinutes']);
   assert.ok(rows[0].confidence >= 0.9);
   // no more heartbeats: uncertain after 4 silent ticks
   await until(async () => (await (await fetch(`${url}/api/presence`)).json())[0].state === 'uncertain', 4000);
@@ -361,4 +363,65 @@ dbTest('health reminder: a gap in polling is a break, the at-desk clock restarts
   assert.ok(after.minutesInPosition >= 60); // desk height history is unchanged
   assert.equal(after.limitMinutes, 45);
   await db.query('delete from users where user_id = $1', [E]);
+});
+
+dbTest('at desk end to end: heartbeats are written in a batch, a stored break resets the clock, a short absence only pauses it', async () => {
+  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1', PRESENCE_FLUSH_MS: '300' });
+  const F = '66666666-6666-4666-8666-666666666666';
+  await db.query(`insert into ${AUTH}.users (id) values ($1)`, [F]);
+  await db.query(`insert into users (user_id, name, email, role) values ($1, 'Fay', 'f@x.io', 'worker')`, [F]);
+  // 1. a heartbeat, then sharing off: the closed interval lands in the table in one batch
+  assert.equal((await post(url, { userId: F, state: 'active' })).status, 204);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await fetch(`${url}/api/presence/heartbeat`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: F }) })).status, 204);
+  await until(async () => (await db.query('select 1 from presence_intervals where user_id = $1', [F])).rowCount === 1);
+  await db.query('delete from presence_intervals where user_id = $1', [F]);
+  // 2. sitting for 70 min; at the desk 25 min, then 30 min away (a break), then 15 min (the last 2 s are the heartbeat below)
+  await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '70 minutes')`, [F]);
+  await db.query(
+    `insert into presence_intervals (user_id, started_at, ended_at) values
+       ($1, now() - interval '70 minutes', now() - interval '45 minutes'), ($1, now() - interval '15 minutes', now() - interval '1 minute')`,
+    [F],
+  );
+  assert.equal((await post(url, { userId: F, state: 'active' })).status, 204); // the person is at the desk now
+  const poll = async () => (await get(url, `/api/health/${F}`)).json();
+  const a = await poll();
+  assert.equal(a.reminder, null); // 45 min since the position changed, but only about 15 min since the break
+  assert.ok(a.atDeskMinutes >= 14 && a.atDeskMinutes <= 16, `atDeskMinutes ${a.atDeskMinutes}`);
+  assert.ok(a.minutesInPosition >= 70);
+  // 3. a 5 min absence pauses the clock: 25 at the desk, 5 away, 40 at the desk = 65, over the limit
+  await db.query('delete from presence_intervals where user_id = $1', [F]);
+  await db.query(
+    `insert into presence_intervals (user_id, started_at, ended_at) values
+       ($1, now() - interval '70 minutes', now() - interval '45 minutes'), ($1, now() - interval '40 minutes', now() - interval '1 minute')`,
+    [F],
+  );
+  const b = await poll();
+  assert.equal(b.reminder?.action, 'stand');
+  assert.ok(b.atDeskMinutes >= 63 && b.atDeskMinutes <= 65, `atDeskMinutes ${b.atDeskMinutes}`);
+  // 4. the admin list says at desk and the minutes at desk today
+  const list = await (await get(url, '/api/presence')).json();
+  assert.deepEqual(list.map((r) => [r.name, r.desk]), [['Fay', 'at_desk']]);
+  assert.ok(list[0].atDeskMinutes >= 60);
+  await db.query('delete from users where user_id = $1', [F]);
+});
+
+dbTest('adaptive reward ignores away time: a reminder whose 10 min were spent away is not learned from, one at the desk is a loss', async () => {
+  const G = '77777777-7777-4777-8777-777777777777';
+  await db.query(`insert into ${AUTH}.users (id) values ($1)`, [G]);
+  await db.query(`insert into users (user_id, name, email, role) values ($1, 'Gus', 'g@x.io', 'worker')`, [G]);
+  const fired = (h) => new Date(Date.now() - h * 3_600_000);
+  await db.query('insert into reminder_events (user_id, fired_at, arm_min) values ($1, $2, 30), ($1, $3, 30)', [G, fired(5), fired(3)]); // none stood up
+  const hour = 3_600_000;
+  // at the desk from 6 h ago to 4 h ago and from 3.1 h ago to 2 h ago: the first reminder (5 h ago) at the desk, the second (3 h ago) too
+  const desk = makeDesk([{ a: Date.now() - 6 * hour, b: Date.now() - 4 * hour }, { a: Date.now() - 3.1 * hour, b: Date.now() - 2 * hour }]);
+  assert.deepEqual(await getArmStats(G, { desk }, db), { resolved: 2, arms: { 30: { wins: 0, losses: 2 } } });
+  await db.query('update reminder_events set stood_within_10 = null where user_id = $1', [G]);
+  // away at the second reminder: nobody was there to stand up, so it does not count
+  const gap = makeDesk([{ a: Date.now() - 6 * hour, b: Date.now() - 4 * hour }, { a: Date.now() - 2.9 * hour, b: Date.now() - 2 * hour }]);
+  assert.deepEqual(await getArmStats(G, { desk: gap }, db), { resolved: 1, arms: { 30: { wins: 0, losses: 1 } } });
+  assert.equal((await db.query('select count(*)::int as n from reminder_events where user_id = $1 and stood_within_10 is null', [G])).rows[0].n, 1);
+  assert.deepEqual(await getArmStats(G, {}, db), { resolved: 2, arms: { 30: { wins: 0, losses: 2 } } }); // without at-desk data: the old rule
+  await db.query('delete from users where user_id = $1', [G]);
 });

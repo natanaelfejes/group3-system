@@ -3,7 +3,8 @@
 // here return null instead of throwing and warn once, so reminders keep working with the old rules.
 import { pool } from '../db.js';
 import { rows } from './helpers.js';
-import { ARMS } from '../services/adaptive.js';
+import { ARMS, rewardOutcome } from '../services/adaptive.js';
+import { countedMs } from '../services/atDesk.js';
 
 let warned = false;
 async function orNull(fn) {
@@ -23,15 +24,28 @@ const RESOLVE_AFTER = '15 minutes';
 // Fills in stood_within_10 for old enough events, from the health rows, then returns
 // { resolved, arms: { [armMin]: { wins, losses } } } (resolved counts events at any limit, so the 10 are reached even while the 45 min or personal limit is in use; arms only the ARMS).
 // null when the table is missing.
-export const getArmStats = (userId, db = pool) =>
+// desk = the person's at-desk intervals (atDesk.js makeDesk) or null: a reminder whose 10 min were mostly spent away
+// is left out of the learning (rewardOutcome).
+export const getArmStats = (userId, { desk = null } = {}, db = pool) =>
   orNull(async () => {
-    await db.query(
-      `update reminder_events e set stood_within_10 = exists (
-         select 1 from health h where h.user_id = e.user_id and h.position = 'standing'
-           and h.recorded_at > e.fired_at and h.recorded_at <= e.fired_at + interval '10 minutes')
-       where e.user_id = $1 and e.stood_within_10 is null and e.fired_at < now() - interval '${RESOLVE_AFTER}'`,
+    const pending = await rows(
+      db,
+      `select e.id, e.fired_at,
+              exists (select 1 from health h where h.user_id = e.user_id and h.position = 'standing'
+                        and h.recorded_at > e.fired_at and h.recorded_at <= e.fired_at + interval '10 minutes') as stood
+         from reminder_events e
+        where e.user_id = $1 and e.stood_within_10 is null and e.fired_at < now() - interval '${RESOLVE_AFTER}'`,
       [userId],
     );
+    for (const e of pending) {
+      const from = new Date(e.fired_at).getTime();
+      const result = rewardOutcome({
+        stood: e.stood,
+        deskMs: countedMs(from, from + 10 * 60_000, desk),
+        tracked: !!desk && from >= desk.from,
+      });
+      if (result !== null) await db.query('update reminder_events set stood_within_10 = $2 where id = $1', [e.id, result]);
+    }
     const found = await rows(
       db,
       `select arm_min, count(*) filter (where stood_within_10)::int as wins, count(*) filter (where not stood_within_10)::int as losses

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { devLogin, fetchCurrentUser, logout, setCurrentUser, type Role, type User } from './auth.ts'
 import { Layout } from './components/Layout.tsx'
 import { pagesFor } from './navigation.ts'
-import { useActivityHeartbeat } from './presence.ts'
+import { useActivityHeartbeat, useAskLockOnFirstClick } from './presence.ts'
 import { LoginPage } from './pages/LoginPage.tsx'
 import {Navigate, Route, Routes} from "react-router";
 
@@ -16,7 +16,8 @@ function App() {
   const [checked, setChecked] = useState(false)
   const [loginFailed, setLoginFailed] = useState(new URLSearchParams(window.location.search).has('error'))
   const [path, setPath] = useState(window.location.pathname)
-  useActivityHeartbeat(user?.user_id) // does nothing unless the user turned it on in Settings
+  useActivityHeartbeat(user?.user_id) // on by default, does nothing once the user turned it off in Settings
+  useAskLockOnFirstClick(user?.user_id) // the screen-lock permission, asked once at the first click
 
   // Makes the browser's back and forward buttons work
   useEffect(() => {

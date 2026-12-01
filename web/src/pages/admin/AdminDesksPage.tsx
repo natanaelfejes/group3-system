@@ -23,10 +23,13 @@ type UserActivity = {
   state: 'active' | 'idle' | 'away' | 'uncertain'
   confidence: number
   minutesAgo: number | null
+  desk: 'at_desk' | 'away' | 'break' // the same at-desk signal the reminders use
+  atDeskMinutes: number // today
 }
 
-// "Idle" means at the desk without using it. It is never described as not working.
-const STATE_TEXT = { active: 'Using the app', idle: 'App open, no input', away: 'Away (screen locked or no input)', uncertain: 'Uncertain' }
+// Being away is never described as not working. A break is away for 10 min or more.
+const DESK_TEXT = { at_desk: 'At desk', away: 'Away', break: 'On a break' }
+const hoursMin = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`)
 
 // The backend answers 404 (switch off) or 503 (no database) when the admin data is not served
 const OFF_TEXT = 'Admin data is switched off.'
@@ -99,9 +102,9 @@ export function AdminDesksPage() {
         <details className="mt-1 mb-4 text-sm text-neutral-600">
           <summary className="w-fit cursor-pointer rounded text-neutral-900 select-none">How to read this</summary>
           <p className="mt-2">
-            The status is an estimate with a confidence. "Using the app" is recent input in HeightHub, "App open, no input"
-            is the app open without recent input, and "Away" means the screen is locked (only for people who allowed
-            screen-lock detection) or there was no input for a while. It says nothing about work.
+            "At desk" means the person is using the computer: active or idle for under 5 min, and the screen is not locked.
+            "Away" means locked, idle for 5 min or more, or no signal for 2 min. "On a break" is away for 10 min or more.
+            "At desk today" is the total time at the desk. It says nothing about work.
           </p>
         </details>
         {users === 'off' ? (
@@ -114,24 +117,17 @@ export function AdminDesksPage() {
           <table className="w-full text-left text-sm">
             <thead className="section-title">
               <tr>
-                {['Name', 'Status', 'Confidence', 'Last signal'].map((heading) => (
+                {['Name', 'Status', 'At desk today', 'Last signal'].map((heading) => (
                   <th key={heading} className="px-3 py-2 font-medium">{heading}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {users.map((row, i) => (
-                <tr key={`${row.name}-${i}`} className={`border-t border-neutral-200 ${row.state === 'uncertain' ? 'text-neutral-400' : ''}`}>
+                <tr key={`${row.name}-${i}`} className={`border-t border-neutral-200 ${row.desk === 'break' ? 'text-neutral-500' : ''}`}>
                   <td className="px-3 py-2">{row.name}</td>
-                  <td className="px-3 py-2">{STATE_TEXT[row.state] ?? EMPTY}</td>
-                  <td className="px-3 py-2">
-                    <span className="flex items-center gap-2 tabular-nums">
-                      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-neutral-200" aria-hidden>
-                        <span className="block h-full rounded-full bg-neutral-400" style={{ width: `${Math.round(row.confidence * 100)}%` }} />
-                      </span>
-                      <span className="text-neutral-600">{Math.round(row.confidence * 100)}%</span>
-                    </span>
-                  </td>
+                  <td className="px-3 py-2">{DESK_TEXT[row.desk] ?? EMPTY}</td>
+                  <td className="px-3 py-2 tabular-nums">{hoursMin(row.atDeskMinutes ?? 0)}</td>
                   <td className="px-3 py-2 tabular-nums">{row.minutesAgo === null ? EMPTY : `${row.minutesAgo} min ago`}</td>
                 </tr>
               ))}

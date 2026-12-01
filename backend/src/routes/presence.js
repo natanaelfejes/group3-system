@@ -1,7 +1,9 @@
 import express, { Router } from 'express';
 import { pool } from '../db.js';
 import { getAllUsers } from '../repositories/users.js';
-import { presenceStatus } from '../services/healthLogic.js';
+import { DEFAULTS, presenceStatus } from '../services/healthLogic.js';
+import { countedMs, makeDesk } from '../services/atDesk.js';
+import { loadIntervals } from '../services/deskData.js';
 
 // ===== Presence signal (docs/health-logic.md) =====
 // POST /api/presence/heartbeat { userId, state? }  the browser says what the app saw: active, idle or locked (default active)
@@ -13,7 +15,7 @@ import { presenceStatus } from '../services/healthLogic.js';
 const STATES = ['active', 'idle', 'locked'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function presenceRouter({ presence, monitor, config, now = Date.now, adminApi = false }) {
+export function presenceRouter({ presence, monitor, config, atDesk = null, now = Date.now, adminApi = false }) {
   const router = Router();
 
   router.post('/heartbeat', express.json({ limit: '1kb' }), (req, res) => {
@@ -22,6 +24,7 @@ export function presenceRouter({ presence, monitor, config, now = Date.now, admi
     const state = req.body.state ?? 'active'; // old clients send no state
     if (!STATES.includes(state)) return res.status(400).json({ error: 'state must be active, idle or locked' });
     presence.beat(userId.toLowerCase(), state);
+    atDesk?.beat(userId.toLowerCase(), state);
     res.status(204).end();
   });
 
@@ -30,6 +33,7 @@ export function presenceRouter({ presence, monitor, config, now = Date.now, admi
     const userId = req.body?.userId;
     if (typeof userId !== 'string' || !UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
     presence.remove(userId.toLowerCase());
+    atDesk?.remove(userId.toLowerCase());
     res.status(204).end();
   });
 
@@ -43,7 +47,12 @@ export function presenceRouter({ presence, monitor, config, now = Date.now, admi
         if (!names.has(userId)) continue; // heartbeats for ids we do not know are not shown
         const { status, minutesAgo } = presenceStatus({ appAt, movedAt: monitor.snapshot(userId)?.lastMovedAt ?? null }, at, config);
         if (status === 'unknown') continue; // no fresh app heartbeat (30 min by default): not listed
-        rows.push({ name: names.get(userId), ...presence.view(userId), minutesAgo });
+        // desk: 'at_desk' | 'away' | 'break' from the same signal that drives the reminders; atDeskMinutes is today's total
+        const startOfDay = new Date(at).setHours(0, 0, 0, 0);
+        const list = (await loadIntervals(atDesk, userId, startOfDay, at)) ?? [];
+        const desk = atDesk?.label(userId, config.breakMin ?? DEFAULTS.breakMin) ?? 'away';
+        const today = makeDesk(list.map((i) => ({ a: Math.max(i.a, startOfDay), b: Math.min(i.b, at) })).filter((i) => i.b > i.a));
+        rows.push({ name: names.get(userId), ...presence.view(userId), minutesAgo, desk, atDeskMinutes: today ? Math.floor(countedMs(today.from, at, today) / 60_000) : 0 });
       }
       rows.sort((a, b) => a.name.localeCompare(b.name)); // by name, not by activity
       res.json(rows);

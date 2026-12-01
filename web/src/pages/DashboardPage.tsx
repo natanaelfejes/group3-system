@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
-import { useAway, useShareActivity } from '../presence.ts'
+import { DESK_NOTICE, saveShareActivity, useAway, useShareActivity } from '../presence.ts'
 import {
   askNotifications,
   beep,
@@ -200,6 +200,44 @@ function DeskControl({ deskId }: { deskId: string }) {
   )
 }
 
+// Shown once, on first run: time is counted only at the desk, with the off switch right next to it.
+const NOTICE_KEY = 'heighthub.deskNoticeSeen'
+function DeskNotice() {
+  const userId = loadUser()?.user_id
+  const [seen, setSeen] = useState(() => {
+    try {
+      return localStorage.getItem(NOTICE_KEY) === '1'
+    } catch {
+      return true
+    }
+  })
+  if (seen || !userId) return null
+  const close = () => {
+    try {
+      localStorage.setItem(NOTICE_KEY, '1')
+    } catch {
+      // shown again next visit
+    }
+    setSeen(true)
+  }
+  return (
+    <div role="note" className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-200 p-3 text-sm">
+      <span className="flex-1">{DESK_NOTICE}</span>
+      <button type="button" className="btn" onClick={close}>OK</button>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => {
+          saveShareActivity(userId, false)
+          close()
+        }}
+      >
+        Turn off
+      </button>
+    </div>
+  )
+}
+
 export function DashboardPage() {
   const away = useAway()
   const health = useHealth(away)
@@ -387,6 +425,7 @@ function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
         </button>
       </div>
       {sharing && <p className="text-xs text-neutral-600">Your admin can see whether you are active.</p>}
+      <DeskNotice />
       {/* Always there: standing up on demand does not need a reminder */}
       {(!standDue || moveError) && (
         <div className="flex flex-wrap items-center gap-3">

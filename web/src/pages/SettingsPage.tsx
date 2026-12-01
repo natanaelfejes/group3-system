@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
 import { loadUser } from '../auth.ts'
-import { canDetectLock, requestLockDetection, saveShareActivity, useShareActivity } from '../presence.ts'
+import { canDetectLock, DESK_NOTICE, requestLockDetection, saveShareActivity, useShareActivity } from '../presence.ts'
 import { loadTheme, setTheme, THEMES, type Theme } from '../theme.ts'
 
 // Everyone sees this page
@@ -25,7 +25,7 @@ function ActivitySettings() {
   return (
     <Section title="Activity sharing">
       <label className="mt-2 flex items-center justify-between gap-4">
-        <span className="text-sm">Let your admin see if you're using HeightHub</span>
+        <span className="text-sm">{DESK_NOTICE}</span>
         <button
           type="button"
           role="switch"
@@ -43,13 +43,16 @@ function ActivitySettings() {
       <details className="mt-4 text-sm text-neutral-600">
         <summary className="w-fit cursor-pointer rounded text-neutral-900 select-none">What is shared</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>Off by default. Nothing is sent while it is off, and turning it off removes you right away.</li>
+          <li>On by default. Nothing is sent while it is off, and turning it off removes you right away.</li>
           <li>
             Only that you used the mouse, keyboard or scrolled in this tab, and when. A desk move counts too. Never which
             keys, any text, or where the pointer was.
           </li>
-          <li>With screen lock detection on, your admin sees "Away" after a few minutes.</li>
-          <li>No history is stored.</li>
+          <li>
+            With screen lock detection allowed (asked once, at your first click), a locked screen counts as away. Without
+            it, a hidden tab or about 5 minutes without input counts as away.
+          </li>
+          <li>Stored: only the start and end times of the periods you were at your desk. You can download or delete them under "Your data".</li>
         </ul>
       </details>
     </Section>
