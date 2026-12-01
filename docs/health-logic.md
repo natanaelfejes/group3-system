@@ -10,6 +10,7 @@ The backend turns desk height into sit/stand periods, stores them in the `health
 | Monitor loop | `backend/src/services/healthMonitor.js` | Every poll: list assigned desks, read each height, feed a per-user tracker, write confirmed changes. Dependencies are injected, so it is tested with fakes. |
 | Repository | `backend/src/repositories/health.js` | `recordPositionAt`, `getLastHealth`, `getHealthWithPrevious` on the `health` table. |
 | Routes | `backend/src/routes/health.js` | `GET /api/health/:userId` and `GET /api/health/activity` (admin switch, see Endpoints). |
+| Insights | `services/insights.js`, `routes/insights.js` | Pure stats, goal recommendation, favourite heights, presence filter. See "Insights". |
 | Presence | `routes/presence.js`, `services/presence.js`, `web/src/presence.ts` | Heartbeat route, in-memory store, browser hook. See "Presence signal". |
 | Dashboard card | `web/src/pages/DashboardPage.tsx` | Polls the status every 5 s, shows desk height time, last movement, the reminder and the "Stand now" button. |
 | Admin lists | `web/src/pages/admin/AdminDesksPage.tsx` | Desk activity ("moved N min ago", "idle N min", "no data") and user activity. Shows "Admin data is switched off." on 404 or 503. |
@@ -75,8 +76,30 @@ Answers one question for an admin: did this person use HeightHub recently? Only 
 - **Measured:** the time of the last input (mouse move, key press, scroll, click, tab becoming visible) in the user's own HeightHub browser tab, and the time the desk last moved (from the monitor, used only for people who also have a fresh heartbeat).
 - **Not measured:** which keys, any text, pointer coordinates, screenshots, other tabs or apps, where the person is. No history, no per-day totals, no ranking (the list is sorted by name).
 - **Status rule** (`presenceStatus` in `healthLogic.js`): `unknown` without an app heartbeat, or one over 30 min old (desk movement alone never shows a person). Otherwise `active` if app input or a desk move is under 5 min old, else `idle`. `minutesAgo` counts from the newer of the two and `source` (`app` or `desk`) names it. Env: `HEALTH_ACTIVE_WINDOW_MIN` (5), `HEALTH_PRESENCE_STALE_MIN` (30).
-- **Flow:** every 30 s, only if there was input since the last send and the user's own switch is on, the browser posts `{userId}` to `POST /api/presence/heartbeat` (204, 400 for a bad uuid or body, 413 over 1 kB). Switching off sends `DELETE /api/presence/heartbeat` with the same body (204), which removes the entry at once. The backend keeps one timestamp per user in memory (at most 5000). `GET /api/presence` returns `[{name, status, source, minutesAgo}]` (no user id) and is only mounted when `ENABLE_USER_ADMIN_API=1`.
+- **Flow:** every 30 s the browser posts `{userId, state}` to `POST /api/presence/heartbeat` (`state` is `active`, `idle` or `locked`, default `active` for old clients; 204, 400 for a bad uuid, body or state, 413 over 1 kB). Switching off sends `DELETE /api/presence/heartbeat` with the same body (204), which removes the entry at once. The backend keeps one timestamp per user in memory (at most 5000). `GET /api/presence` returns `[{name, state, confidence, minutesAgo}]` (no user id; `state` is `active`, `idle` meaning at the desk and idle, `away` or `uncertain`; see "Insights") and is only mounted when `ENABLE_USER_ADMIN_API=1`.
 - **Consent:** off by default, per user: Settings stores the switch under `heighthub.shareActivity.<userId>` in the browser and only the current user's flag is read. While off, no listener is attached and nothing is sent. While on, the health card says "Your admin can see whether you are active."
+
+## Insights
+
+Migration, run by hand in Supabase: `backend/sql/001-health-height.sql` (adds `health.height_mm`, 600-1400 or null). The monitor writes the settled desk height on every row it inserts; old rows have null.
+
+**`GET /api/stats/:userId?days=7|28`** (default 7, other values 400; 400 bad uuid, 503 no database; open like `/api/health/:userId` until PR #13). Returns `goalMin`, `recommendation`, `days` (oldest first, today last, local server day: `{day, sittingMin, standingMin, transitions, goalMet}`), `streak` and `rhythm` (P(standing) per hour 08-18 over 28 days, Beta-Binomial, prior mean = overall stand ratio, strength 60 min).
+- A single period counts at most 180 min (`dailySummary`): a desk left alone overnight or over a weekend does not add hours. The open last period of a day therefore counts up to 3 h after the last change.
+- Streak: consecutive goal-met days ending yesterday, plus today if already met. Days with under 60 tracked min are skipped, they do not break it. The current `goalMin` is used for every day.
+
+**Goal recommendation** (`recommendation`, `goalMin` = `recommendation.goalMin`; no stored goal yet):
+- `baselineMin` = mean standing minutes over the last 7 tracked days (60 min or more tracked, today excluded). No data: goal 120, sit bout 30, "starting goal".
+- `goalMin` = `clamp(round5(baseline * 1.15 + 10), 60, 240)`, plus 15 (cap 240) if the goal was met on 5 or more of those days. With 1 or fewer days met there is no extra step. A gradual step above what the person does, never a jump to 4 h.
+- `sitBoutMin` = `clamp(round5(median sitting bout of the last 7 days * 0.8), 20, 45)`. `GET /api/health/:userId` uses it as the reminder limit when there is no active routine and there is data; otherwise the 45 min default stays.
+- Anchors: Buckley et al. 2015 (Br J Sports Med) expert statement: build up to 2 h/day standing or light activity, then 4 h, over an 8 h day. Cornell ergonomics 20-8-2 (20 min sit, 8 stand, 2 move). Break sitting at least every 30 min. The 1.15 step, the +10 and the 0.8 are our choices, not from those sources.
+
+**`GET /api/heights/:userId`** returns `{sit, stand, previousMm}`. `sit` and `stand` are `{mm, n}`: the mode of a Gaussian KDE (bandwidth 15 mm, 5 mm grid, 680-1320 mm, `simple-statistics`) over the heights stored in the last 30 days, `null` under 3 samples. `previousMm` is the newest recorded height more than 20 mm from the desk's current one (the monitor's last reading, else the newest stored), or null. Heights are only stored when the position changes, so a small adjustment inside one position is not learned.
+
+**Presence model** (`hmmStep`, `presenceDecision`): states away, active, idle; one filter step per user every 30 s (`PRESENCE_TICK_MS` for tests), memory only. Observations: the app state of the last heartbeat and "desk moved since the last tick"; no heartbeat is a missing observation (likelihood 1). A state is shown only at posterior 0.8 or more, `uncertain` below 0.6 or after 4 ticks (2 min) without a heartbeat (the filter alone would still say "active" 0.64 after 5 min). `confidence` is the posterior of the shown state. The numbers are hand-set, not fitted to data.
+- Check on synthetic sessions: `node scripts/presence-eval.js [--seed 1] [--sessions 300]` prints the confusion matrix. The generator is our own model of people and noise, so it shows the filter copes with that noise, not how it does on real people. Weak spot: someone idle at the desk is often shown as away or uncertain, and a false "desk moved" plus a locked screen reads as idle.
+- Never read the state as "not working": away only means no input and a locked or silent app.
+
+**Demo data:** `DATABASE_URL=... node scripts/seed-demo.js --user <uuid> [--user <uuid>] [--days 28] [--seed 1] [--dry-run] [--replace]` writes fake health rows with heights for the given users only (personas sit-heavy, balanced, stander in turn; they get different goals). It refuses without `--user`, and stops if the user already has rows in the window unless `--replace`. Do not run it against a database with real users' ids.
 
 ## GDPR
 
@@ -91,6 +114,7 @@ Opt-in: nothing is sent until the person switches it on, and they can switch it 
 - No auth yet: while there is none, anyone can forge or erase presence for any user id (POST/DELETE with a uuid), and `GET /api/health/:userId` is open.
 - About 5000 random uuids evict real entries from the memory (the nginx rate limit makes that slow).
 - Consent is scoped to the browser until the server flag exists: another browser or a script is not bound by it.
+- Stats and heights are as open as `/api/health/:userId`: anyone who knows a user id can read them.
 - "Active" can be wrong: mouse movement over an unfocused window, or just revisiting the tab, counts as input.
 - nginx access logs contain user uuids, from the 5 s dashboard poll.
 - The DB route tests need `TEST_DATABASE_URL` (a local `*_test` database) and are skipped without it. CI now starts a throwaway Postgres service and sets it, but that workflow change has not run on GitHub yet.
