@@ -17,9 +17,18 @@ export function isRole(value: unknown): value is Role {
   return ROLES.includes(value as Role)
 }
 
-// Right now this just makes up a fake user with the role you clicked.
-// later, log in with Supabase Auth and return the user's row from the users table instead.
+// Stopgap until Supabase Auth: take the first real user with this role from the admin list
+// (only there with ENABLE_USER_ADMIN_API=1), so per-user pages have a real id. Otherwise a fake user.
 export async function login(role: Role): Promise<User> {
+  try {
+    const response = await fetch('/api/users')
+    if (response.ok) {
+      const match = ((await response.json()) as User[]).find((user) => user.role === role)
+      if (match) return match
+    }
+  } catch {
+    // no backend: fall through to the fake user
+  }
   return {
     user_id: `demo-${role}`,
     name: '(username)',
