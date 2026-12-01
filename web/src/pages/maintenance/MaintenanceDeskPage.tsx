@@ -70,7 +70,7 @@ export function MaintenanceDeskPage() {
             )}
             <PageHeader title={desk.config.name} description={desk.id}>
                 <div className="flex flex-wrap items-center justify-end gap-2" >
-                    <DeskStateTag deskState={poweredOff ? "Offline" : status} />
+                    <DeskStateTag deskState={status} />
                     <button type="button" className="btn" disabled={busy || openErrorCount === 0}
                             onClick={() => void act(() => markErrorsFixed(desk.id, shown))}>
                         {busy ? "Working..." : "Mark as fixed"}
