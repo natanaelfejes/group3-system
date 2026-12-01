@@ -94,6 +94,7 @@ app.use("/api/", authRouter);
 // Enable it only when requests are authenticated (nginx exposes /api/ publicly).
 if (adminApi) {
   app.use('/api', userDataRouter({ monitor, presence })); // export and delete a user's own data (docs/health-logic.md)
+  Object.assign(app.locals, { monitor, presence }); // usersRouter DELETE clears them
   app.use('/api', usersRouter);
 }
 

@@ -19,6 +19,7 @@ const U = (n) => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).rep
 const [FRESH, TRAINED, ROUTINE, RESOLVE, GONE] = [U(1), U(2), U(3), U(4), U(5)];
 const NOBODY = U(9);
 const CACHED = U(6);
+const DROPPED = U(8);
 const OVERNIGHT = U(7);
 const MIN = 60_000;
 
@@ -208,6 +209,26 @@ dbTest('deleting a user forgets the cached limit and bout: the same sitting bout
   assert.equal(await source(), 'adaptive'); // bout and limit are now cached
   assert.equal((await del(`${url}/api/users/${CACHED}/data`, { confirm: 'DELETE' })).status, 200);
   await sit(); // same bout start, as if the desk kept reporting
+  assert.equal(await source(), 'default');
+});
+
+dbTest('DELETE /api/users/:id also forgets the cached limit and bout', async () => {
+  const makeUser = async () => {
+    await db.query(`insert into ${AUTH}.users (id) values ($1) on conflict do nothing`, [DROPPED]);
+    await db.query(`insert into users (user_id, name, email, role) values ($1, 'x', 'dropped@x.io', 'worker') on conflict do nothing`, [DROPPED]);
+  };
+  await makeUser();
+  await events(DROPPED, 40, 12, 0);
+  const since = new Date(Date.now() - 50 * MIN).toISOString();
+  const sit = () => db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', $2)`, [DROPPED, since]);
+  await sit();
+  const url = await api();
+  const source = async () => (await (await fetch(`${url}/api/health/${DROPPED}`)).json()).reminder.source;
+  assert.equal(await source(), 'adaptive');
+  assert.equal((await del(`${url}/api/users/${DROPPED}`)).status, 204);
+  await db.query(`delete from reminder_events where user_id = $1`, [DROPPED]);
+  await makeUser(); // same id comes back, as if the desk kept reporting
+  await sit();
   assert.equal(await source(), 'default');
 });
 

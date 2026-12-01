@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
+import { forgetUser } from './health.js';
 
 // ===== User admin endpoints: /api/users and /api/db/desks =====
 // Only mounted when ENABLE_USER_ADMIN_API=1 (see server.js). There is no authentication yet.
@@ -159,6 +160,11 @@ usersRouter.delete('/users/:user_id', async (req, res, next) => {
       }
       await client.query('delete from users where user_id = $1', [userId]);
     });
+    // same in-memory cleanup as DELETE /users/:id/data (userData.js); monitor/presence are set in server.js
+    const { monitor, presence } = req.app.locals;
+    forgetUser(userId);
+    monitor?.forget(userId);
+    presence?.remove(userId);
     res.status(204).end();
   } catch (err) {
     next(err);
