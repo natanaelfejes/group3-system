@@ -78,3 +78,20 @@ export type DeskError = {
   description: string
   created_at: string
 }
+
+// GET /api/stats/:userId?days=7|28
+export type StatsDay = { day: string; sittingMin: number; standingMin: number; transitions: number; goalMet: boolean }
+export type Stats = {
+  goalMin: number
+  days: StatsDay[]
+  streak: number
+  recommendation: { goalMin: number; sitBoutMin: number; baselineMin: number; reason: string }
+  rhythm: { hour: number; p: number }[]
+}
+
+// GET /api/heights/:userId
+export type Heights = {
+  sit: { mm: number; n: number } | null
+  stand: { mm: number; n: number } | null
+  previousMm: number | null
+}
