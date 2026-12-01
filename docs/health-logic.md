@@ -102,6 +102,16 @@ Migration, run by hand in Supabase **before deploying** the code: `backend/sql/0
 
 **Demo data:** `DATABASE_URL=... node scripts/seed-demo.js --user <uuid> [--user <uuid>] [--days 28] [--seed 1] [--write] [--replace]` is a dry run unless `--write` is given; it then writes fake health rows with heights for the given users only (personas sit-heavy, balanced, stander in turn; they get different goals). It refuses without `--user`, and stops if the user already has rows in the window unless `--replace`, which prints how many rows it will delete per user. Seed only dedicated demo accounts: do not give it the id of a real person, the rows would look like their history.
 
+## Anomalies
+
+`GET /api/maintenance/anomalies` (needs `ENABLE_USER_ADMIN_API=1`, 404 otherwise) lists desks that need a look: `[{ deskId, name, metric, value, median, z, day, reason }]`. The card "Needs attention" on the maintenance desks page shows it and hides itself when the list is empty or the call fails.
+
+- **Data.** `desk_usage_daily` (`backend/sql/002-desk-usage-daily.sql`) holds one row per desk and UTC day: the simulator's running `sitStandCounter` and `activationsCounter`, and the number of entries in `lastErrors`. The backend writes it at start and every 6 h (the last run of a day wins). Until the SQL is run the endpoint returns only the stuck flags.
+- **Method.** For each desk the newest finished day is compared with the 14 days before it, for three values: sit/stand moves that day (difference of the running total), activations that day, and error count. Robust z = 0.6745 * (x - median) / MAD. Flagged when |z| > 3.5, so unusually quiet days count too. If the MAD is 0 (most days identical) it flags only x > median + 2.
+- **Needs at least 7 earlier days** with a value, otherwise nothing is flagged. A day after a missing day, or after a counter that went down (desk restart), has no sit/stand or activation value.
+- **Stuck.** When the backend moves a desk (`PUT /api/desks/:id/position`) it checks once, after |distance| / 32 mm/s + 5 s (+ 1 s), whether the desk is within 2 mm of the target. If not, the desk is flagged `stuck` until its next move. The flag is in memory and is lost on restart.
+- **Limits.** The error count is the length of the simulator's `lastErrors` list when the snapshot ran, not errors per day: the list is a rolling window, so the number can stay high after a burst. Desks have no name in the database, so `name` is the MAC address. A desk moved by the Pico directly at the simulator, not through this backend, is not checked for stuck. Z-scores on small integer counts are coarse; the thresholds are not tuned on real data.
+
 ## GDPR
 
 Opt-in: nothing is sent until the person switches it on, and they can switch it off at any time, which also deletes their entry. Purpose: let an admin see whether people are using the system. Data minimisation: one timestamp per user, no content. Retention: in memory only, dropped after 30 minutes without a heartbeat, gone on restart. Transparency: Settings lists what is sent (including the screen-lock state when detection is allowed) and who sees it. Sit and stand minutes tied to a named person could be argued to be wellbeing data; they are not medical data, but treat them with the same care.
