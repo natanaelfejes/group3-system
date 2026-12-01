@@ -267,8 +267,15 @@ dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, sta
 const USER_C = '33333333-3333-4333-8333-333333333333';
 const get = (url, path) => fetch(`${url}${path}`);
 
-test('stats and heights: 400 for a bad uuid or days, 503 without a database', async () => {
+test('stats is 28-day history: 404 unless ENABLE_USER_ADMIN_API=1, heights stay open', async () => {
   const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
+  assert.equal((await get(url, `/api/stats/${USER_C}`)).status, 404);
+  assert.equal((await get(url, '/api/stats/nope')).status, 404);
+  assert.equal((await get(url, `/api/heights/${USER_C}`)).status, 503); // mounted, only the database is missing
+});
+
+test('stats and heights: 400 for a bad uuid or days, 503 without a database', async () => {
+  const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1', ENABLE_USER_ADMIN_API: '1' });
   assert.equal((await get(url, '/api/stats/nope')).status, 400);
   assert.equal((await get(url, '/api/heights/nope')).status, 400);
   assert.equal((await get(url, `/api/stats/${USER_C}?days=5`)).status, 400);
@@ -280,7 +287,7 @@ test('stats and heights: 400 for a bad uuid or days, 503 without a database', as
 
 dbTest('stats and heights: numbers for a user with rows yesterday, empty answers for a user with none', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
-  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0' });
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1' });
   await db.query(`insert into ${AUTH}.users (id) values ($1)`, [USER_C]);
   await db.query(`insert into users (user_id, name, email, role) values ($1, 'Cy', 'c@x.io', 'worker')`, [USER_C]);
   const y = (h, m = 0) => new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - 1, h, m);

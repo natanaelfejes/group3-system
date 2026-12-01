@@ -70,7 +70,7 @@ if (adminApi) app.use('/api', usersRouter);
 app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi }));
 
 // Stats and favourite heights (see docs/health-logic.md)
-app.use('/api', insightsRouter(monitor));
+app.use('/api', insightsRouter(monitor, { adminApi }));
 
 // Any other URL gets a 404
 app.use((_req, res) => {

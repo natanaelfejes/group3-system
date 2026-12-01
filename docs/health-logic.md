@@ -84,7 +84,7 @@ Answers one question for an admin: did this person use HeightHub recently? Only 
 
 Migration, run by hand in Supabase: `backend/sql/001-health-height.sql` (adds `health.height_mm`, 600-1400 or null). The monitor writes the settled desk height on every row it inserts; old rows have null.
 
-**`GET /api/stats/:userId?days=7|28`** (default 7, other values 400; 400 bad uuid, 503 no database; open like `/api/health/:userId` until PR #13). Returns `goalMin`, `recommendation`, `days` (oldest first, today last, local server day: `{day, sittingMin, standingMin, transitions, goalMet}`), `streak` and `rhythm` (P(standing) per hour 08-18 over 28 days, Beta-Binomial, prior mean = overall stand ratio, strength 60 min).
+**`GET /api/stats/:userId?days=7|28`** (default 7, other values 400; 400 bad uuid, 503 no database). It is 28 days of personal history, so it is **only served when `ENABLE_USER_ADMIN_API=1`** (404 otherwise) until PR #13 gives it a login. `GET /api/heights/:userId` stays open. Returns `goalMin`, `recommendation`, `days` (oldest first, today last, local server day: `{day, sittingMin, standingMin, transitions, goalMet}`), `streak` and `rhythm` (P(standing) per hour 08-18 over 28 days, Beta-Binomial, prior mean = overall stand ratio, strength 60 min).
 - A single period counts at most 180 min (`dailySummary`): a desk left alone overnight or over a weekend does not add hours. The open last period of a day therefore counts up to 3 h after the last change.
 - Streak: consecutive goal-met days ending yesterday, plus today if already met. Days with under 60 tracked min are skipped, they do not break it. The current `goalMin` is used for every day.
 
@@ -115,7 +115,7 @@ Opt-in: nothing is sent until the person switches it on, and they can switch it 
 - No auth yet: while there is none, anyone can forge or erase presence for any user id (POST/DELETE with a uuid), and `GET /api/health/:userId` is open.
 - About 5000 random uuids evict real entries from the memory (the nginx rate limit makes that slow).
 - Consent is scoped to the browser until the server flag exists: another browser or a script is not bound by it.
-- Stats and heights are as open as `/api/health/:userId`: anyone who knows a user id can read them.
+- Heights are as open as `/api/health/:userId`: anyone who knows a user id can read them. Stats are off unless the admin API is on, and then open to anyone who knows a user id.
 - "Active" can be wrong: mouse movement over an unfocused window, or just revisiting the tab, counts as input.
 - nginx access logs contain user uuids, from the 5 s dashboard poll.
 - The DB route tests need `TEST_DATABASE_URL` (a local `*_test` database) and are skipped without it. CI now starts a throwaway Postgres service and sets it, but that workflow change has not run on GitHub yet.
@@ -124,7 +124,7 @@ Opt-in: nothing is sent until the person switches it on, and they can switch it 
 ## When PR #13 merges
 
 1. `GET /api/presence` and `GET /api/health/activity`: admin role, then drop the `ENABLE_USER_ADMIN_API` gate for them.
-2. `GET /api/health/:userId`: logged-in user whose token id equals `:userId` (admin may override).
+2. `GET /api/health/:userId` and `GET /api/stats/:userId`: logged-in user whose token id equals `:userId` (admin may override). Stats then lose the `ENABLE_USER_ADMIN_API` gate.
 3. `POST` and `DELETE /api/presence/heartbeat`: take the userId from the token and ignore the body.
 4. `PUT /api/desks/:id/position`: needs desk ownership, admin or maintenance, and the Pico needs its own device token.
 5. Consent on the server: `users.share_activity boolean not null default false`, toggled by `PATCH /api/me`, heartbeat answers 403 while false, `GET /api/presence` filters on it, then remove the localStorage switch.

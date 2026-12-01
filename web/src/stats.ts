@@ -19,7 +19,9 @@ export function useStats(userId: string | undefined, days: 7 | 28): State {
         show({
           kind: 'error',
           message:
-            res.status === 400
+            res.status === 404
+              ? 'Stats need the admin API on until login is connected.'
+              : res.status === 400
               ? 'No stats for this account yet (it needs a real user).'
               : res.status === 503
                 ? 'Stats are not available right now.'

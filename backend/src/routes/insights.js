@@ -4,15 +4,16 @@ import { getHealthWithPrevious, getHeightsSince, getRecentHeights } from '../rep
 import { buildStats, dayStarts, favouriteHeights, previousHeight } from '../services/insights.js';
 
 // ===== GET /api/stats/:userId?days=7|28 and GET /api/heights/:userId =====
-// Read the health table and the monitor's memory only. Same gating as routes/health.js: open until PR #13 gives it a login.
+// Read the health table and the monitor's memory only. Stats are 28 days of personal history, so they are only served
+// when ENABLE_USER_ADMIN_API=1 (404 otherwise) until PR #13 gives them a login. Heights stay open for the dashboard.
 // See docs/health-logic.md.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = 86_400_000;
 
-export function insightsRouter(monitor) {
+export function insightsRouter(monitor, { adminApi = false } = {}) {
   const router = Router();
 
-  router.get('/stats/:userId', async (req, res) => {
+  if (adminApi) router.get('/stats/:userId', async (req, res) => {
     const { userId } = req.params;
     if (!UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
     const days = req.query.days === undefined ? 7 : Number(req.query.days);
