@@ -7,7 +7,7 @@ import { getPresetById } from '../repositories/presets.js';
 import { dueReminder, minutesBetween, standTargetMm } from '../services/healthLogic.js';
 import { chooseArm, MIN_RESOLVED, sitLimit } from '../services/adaptive.js';
 import { getArmStats, recordReminder } from '../repositories/reminderEvents.js';
-import { buildStats, dayStarts, HISTORY_DAYS } from '../services/insights.js';
+import { buildStats, dayStarts, HISTORY_DAYS, MAX_PERIOD_MIN } from '../services/insights.js';
 
 // ===== GET /api/health/:userId and GET /api/health/activity =====
 // Current reminder, today's sitting and standing minutes, and when the desk last moved.
@@ -101,12 +101,12 @@ export function healthRouter(monitor, config, { adminApi = false } = {}) {
       const standing = routine?.standing_preset_id ? await getPresetById(routine.standing_preset_id) : null;
       const lastMovedAt = live?.lastMovedAt ?? null;
       const reminder = dueReminder(period, routine, now, limits);
-      // First poll after the reminder is due: log it (fired_at is when it became due, so a repeat is a no-op)
-      if (reminder && bout && !bout.recorded) {
-        bout.recorded = true;
-        await recordReminder(userId, new Date(period.since + reminder.limitMinutes * 60_000), reminder.limitMinutes).catch((err) =>
-          console.error(`Reminder log error: ${err.message || err.code}`),
-        );
+      // First poll after the reminder is due: log it (fired_at is when it became due, so a repeat is a no-op).
+      // Not for a bout past the period cap (desk left alone overnight): nobody was there to stand.
+      if (reminder && bout && !bout.recorded && (now - period.since) / 60_000 <= MAX_PERIOD_MIN) {
+        await recordReminder(userId, new Date(period.since + reminder.limitMinutes * 60_000), reminder.limitMinutes)
+          .then(() => { bout.recorded = true; })
+          .catch((err) => console.error(`Reminder log error: ${err.message || err.code}`));
       }
       res.json({
         userId,

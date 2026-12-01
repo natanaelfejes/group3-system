@@ -19,6 +19,7 @@ const U = (n) => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).rep
 const [FRESH, TRAINED, ROUTINE, RESOLVE, GONE] = [U(1), U(2), U(3), U(4), U(5)];
 const NOBODY = U(9);
 const CACHED = U(6);
+const OVERNIGHT = U(7);
 const MIN = 60_000;
 
 let db;
@@ -76,7 +77,7 @@ before(async () => {
   dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
   db = new pg.Pool({ connectionString: DB_URL, options: `-c search_path=${SCHEMA}`, max: 2 });
   await db.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8').replaceAll('auth.users', `${AUTH}.users`));
-  for (const [i, id] of [FRESH, TRAINED, ROUTINE, RESOLVE, GONE, CACHED].entries()) {
+  for (const [i, id] of [FRESH, TRAINED, ROUTINE, RESOLVE, GONE, CACHED, OVERNIGHT].entries()) {
     await db.query(`insert into ${AUTH}.users (id) values ($1)`, [id]);
     await db.query(`insert into users (user_id, name, email, role) values ($1, $2, $3, 'worker')`, [id, `User ${i}`, `u${i}@x.io`]);
   }
@@ -198,6 +199,14 @@ dbTest('deleting a user forgets the cached limit and bout: the same sitting bout
   assert.equal((await del(`${url}/api/users/${CACHED}/data`, { confirm: 'DELETE' })).status, 200);
   await sit(); // same bout start, as if the desk kept reporting
   assert.equal(await source(), 'default');
+});
+
+dbTest('a bout longer than 180 min logs no reminder', async () => {
+  await events(OVERNIGHT, 40, 12, 0);
+  await sitFor(OVERNIGHT, 400);
+  const url = await api();
+  assert.equal((await fetch(`${url}/api/health/${OVERNIGHT}`)).status, 200);
+  assert.equal((await db.query('select count(*)::int as n from reminder_events where user_id = $1 and stood_within_10 is null', [OVERNIGHT])).rows[0].n, 0);
 });
 
 dbTest('a routine beats adaptive, and logs nothing', async () => {
