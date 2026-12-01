@@ -105,8 +105,8 @@ function AppearanceSettings() {
   )
 }
 
-// Download or erase your own history. The routes only exist when the admin API is on, so the section stays hidden
-// when they answer 404. The probe is a HEAD request to the export URL (Express answers HEAD for GET routes), which changes nothing.
+// Download or erase your own history. The routes only exist when the admin API is on, so the section only shows
+// when export answers OK (not for a demo login without a real user id). The probe is a HEAD request to the export URL (Express answers HEAD for GET routes), which changes nothing.
 function YourData() {
   const userId = loadUser()?.user_id
   const [available, setAvailable] = useState(false)
@@ -119,7 +119,7 @@ function YourData() {
     if (!url) return
     const controller = new AbortController()
     fetch(`${url}/export`, { method: 'HEAD', signal: controller.signal })
-      .then((res) => setAvailable(res.status !== 404))
+      .then((res) => setAvailable(res.ok))
       .catch(() => {})
     return () => controller.abort()
   }, [url])
