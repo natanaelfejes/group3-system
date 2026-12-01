@@ -12,8 +12,16 @@ const MAX_MM = 1320
 
 const cm = (mm: number) => (mm / 10).toFixed(1)
 
+const height = (t: Tile) => (t.mm === null ? 'no height' : `${cm(t.mm)} cm ${t.standing ? 'standing' : 'sitting'}`)
+const presenceText = (t: Tile) => (t.presence === 'free' ? null : PRESENCE_TEXT[t.presence])
 const summary = (t: Tile) =>
-  `${t.name}, ${t.person ?? 'Free'}, ${cm(t.mm)} cm ${t.standing ? 'standing' : 'sitting'}, ${PRESENCE_TEXT[t.presence]}${t.error ? ', needs attention' : ''}`
+  [t.name, t.person ?? 'Free', t.off ? 'off' : height(t), presenceText(t), t.error ? 'needs attention' : null].filter(Boolean).join(', ')
+
+// The dot is neutral: blue is kept for Standing. Filled = at the desk, hollow = away or on a break.
+function PresenceDot({ presence }: { presence: Tile['presence'] }) {
+  if (presence === 'not sharing' || presence === 'free') return null
+  return <span className={`size-2 shrink-0 rounded-full ${presence === 'at desk' ? 'bg-neutral-900' : 'ring-[1.5px] ring-neutral-600 ring-inset'}`} aria-hidden />
+}
 
 function ErrorBadge() {
   return <span className="status status-attention">Needs attention</span>
@@ -75,22 +83,22 @@ export function DeskMap({ tiles }: { tiles: Tile[] }) {
                   <span className="block truncate text-sm font-medium">{t.name}</span>
                   <span className={`block truncate text-sm ${t.person ? 'text-neutral-600' : 'text-neutral-500'}`}>{t.person ?? 'Free'}</span>
                 </span>
-                {t.error && <ErrorBadge />}
+                {t.off ? <span className="status status-off">Off</span> : t.error && <ErrorBadge />}
               </span>
               <span className="flex items-center gap-3">
-                <Gauge mm={t.mm} standing={t.standing} />
+                {t.mm !== null && <Gauge mm={t.mm} standing={t.standing} />}
                 <span>
                   <span className="whitespace-nowrap">
-                    <span className="text-3xl font-semibold tracking-tight tabular-nums">{cm(t.mm)}</span>
-                    <span className="ml-1 text-sm text-neutral-500">cm</span>
+                    <span className="text-3xl font-semibold tracking-tight tabular-nums">{t.mm === null ? '—' : cm(t.mm)}</span>
+                    {t.mm !== null && <span className="ml-1 text-sm text-neutral-500">cm</span>}
                   </span>
-                  <span className={`block text-sm ${t.standing ? 'text-blue-600' : 'text-neutral-600'}`}>{t.standing ? 'Standing' : 'Sitting'}</span>
+                  {t.mm !== null && <span className={`block text-sm ${t.standing ? 'text-blue-600 dark:text-blue-400' : 'text-neutral-600'}`}>{t.standing ? 'Standing' : 'Sitting'}</span>}
                 </span>
               </span>
               <span className="flex w-full items-center gap-1.5 text-xs text-neutral-600">
-                <span className={`size-2 shrink-0 rounded-full ${t.presence === 'at desk' ? 'bg-blue-600' : 'bg-neutral-300'}`} aria-hidden />
-                {PRESENCE_TEXT[t.presence]}
-                {t.movedMinAgo !== null && <span className="ml-auto tabular-nums">moved {ago(t.movedMinAgo)}</span>}
+                <PresenceDot presence={t.presence} />
+                {presenceText(t)}
+                <span className="ml-auto tabular-nums">{t.movedMinAgo === null ? 'No data' : `moved ${ago(t.movedMinAgo)}`}</span>
               </span>
             </button>
           </li>
@@ -102,11 +110,11 @@ export function DeskMap({ tiles }: { tiles: Tile[] }) {
             <dt className="text-neutral-600">Assigned to</dt>
             <dd>{open.person ?? 'Free'}</dd>
             <dt className="text-neutral-600">Height</dt>
-            <dd className="tabular-nums">{cm(open.mm)} cm, {open.standing ? 'standing' : 'sitting'}</dd>
+            <dd className="tabular-nums">{open.mm === null ? 'No data' : `${cm(open.mm)} cm, ${open.standing ? 'standing' : 'sitting'}`}</dd>
             <dt className="text-neutral-600">Presence</dt>
-            <dd>{PRESENCE_TEXT[open.presence]}</dd>
+            <dd>{presenceText(open) ?? '—'}</dd>
             <dt className="text-neutral-600">Status</dt>
-            <dd>{open.error ? <><ErrorBadge /> Unfixed error</> : 'OK'}</dd>
+            <dd>{open.off ? <span className="status status-off">Off</span> : open.error ? <><ErrorBadge /> Unfixed error</> : 'OK'}</dd>
           </dl>
           <div className="mt-6 flex justify-end gap-2">
             <button type="button" className="btn" onClick={() => setOpenKey(null)}>Close</button>

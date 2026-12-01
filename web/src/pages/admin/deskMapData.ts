@@ -9,46 +9,52 @@ export type DbUser = { user_id: string; name: string }
 // One row of GET /api/health/activity: a desk and when it last moved. Personal data, so it is only served when
 // ENABLE_USER_ADMIN_API=1 (404 otherwise).
 export type DeskActivity = { deskId: string; manufacturer: string; lastMovedMinutesAgo: number | null }
-// One row of GET /api/presence (people who share activity only): `desk` is the backend's at-desk signal
-export type PresenceRow = { name: string; desk: 'at_desk' | 'away' | 'break' }
-export type Presence = 'at desk' | 'on a break' | 'away' | 'unknown'
+// One row of GET /api/presence (people who share activity only): `desk` is the backend's at-desk signal and
+// `deskId` the MAC of the desk assigned to that person (desks.user_id), or null
+export type PresenceRow = { name: string; desk: 'at_desk' | 'away' | 'break'; deskId: string | null }
+// 'free' = nobody assigned (no presence line), 'not sharing' = assigned, but no presence row
+export type Presence = 'at desk' | 'on a break' | 'away' | 'not sharing' | 'free'
 
 // The one wording of presence, used by the desk map and the user table
-export const PRESENCE_TEXT: Record<Presence, string> = { 'at desk': 'At desk', 'on a break': 'On a break', away: 'Away', unknown: 'Unknown' }
+export const PRESENCE_TEXT: Record<Exclude<Presence, 'free'>, string> = { 'at desk': 'At desk', 'on a break': 'On a break', away: 'Away', 'not sharing': 'Not sharing' }
 const FROM_DESK = { at_desk: 'at desk', break: 'on a break', away: 'away' } as const
-export const presenceFromDesk = (desk: PresenceRow['desk']): Presence => FROM_DESK[desk] ?? 'unknown'
-
-// Turns GET /api/presence into a tile status. Matched by name, which is not unique, so it is a best guess.
-export function presenceOf(userName: string | null, rows: PresenceRow[]): Presence {
-  const row = userName ? rows.find((r) => r.name === userName) : undefined
-  return row ? presenceFromDesk(row.desk) : 'unknown'
-}
+export const presenceFromDesk = (desk: PresenceRow['desk']): Exclude<Presence, 'free' | 'not sharing'> => FROM_DESK[desk] ?? 'away'
 
 export type Tile = {
   key: string
   name: string
   person: string | null
-  mm: number
+  mm: number | null // null: the desk did not answer
   standing: boolean
   error: boolean
+  off: boolean // the desk did not answer, or has no address
   presence: Presence
   movedMinAgo: number | null
 }
 
-export function buildTiles(desks: DeskData[], dbDesks: DbDesk[], users: DbUser[], presence: PresenceRow[], activity: DeskActivity[]): Tile[] {
-  return desks.map((desk) => {
-    const row = dbDesks.find((d) => d.mac_address?.toLowerCase() === desk.id.toLowerCase())
-    const person = users.find((u) => u.user_id === row?.user_id)?.name ?? null
-    const mm = desk.state.position_mm
+// One tile per desk in the database, plus any desk the simulator lists that the database does not know.
+// `live` holds the desks that answered this round; a desk missing from it is Off.
+export function buildTiles(live: Map<string, DeskData>, simulatorIds: string[], dbDesks: DbDesk[], users: DbUser[], presence: PresenceRow[], activity: DeskActivity[]): Tile[] {
+  const low = (s: string) => s.toLowerCase()
+  const rows: { key: string; mac: string | null; db: DbDesk | null }[] = dbDesks.map((db) => ({ key: db.desk_id, mac: db.mac_address, db }))
+  const known = new Set(rows.flatMap((r) => (r.mac ? [low(r.mac)] : [])))
+  for (const id of simulatorIds) if (!known.has(low(id))) rows.push({ key: id, mac: id, db: null })
+  return rows.map(({ key, mac, db }) => {
+    const desk = mac ? live.get(low(mac)) : undefined
+    const person = users.find((u) => u.user_id === db?.user_id)?.name ?? null
+    const row = mac ? presence.find((p) => p.deskId && low(p.deskId) === low(mac)) : undefined
+    const mm = desk?.state.position_mm ?? null
     return {
-      key: desk.id,
-      name: desk.config.name || `${desk.config.manufacturer} ${desk.id.slice(-5)}`,
+      key,
+      name: desk?.config.name || `${desk?.config.manufacturer ?? db?.manufacturer ?? 'Desk'} ${(mac ?? key).slice(-5)}`,
       person,
       mm,
-      standing: mm >= STAND_MM,
-      error: desk.lastErrors?.some((e) => !e.fixed) ?? false,
-      presence: presenceOf(person, presence),
-      movedMinAgo: activity.find((a) => a.deskId.toLowerCase() === desk.id.toLowerCase())?.lastMovedMinutesAgo ?? null,
+      standing: mm !== null && mm >= STAND_MM,
+      error: desk?.lastErrors?.some((e) => !e.fixed) ?? false,
+      off: !desk,
+      presence: !person ? 'free' : row ? presenceFromDesk(row.desk) : 'not sharing',
+      // only people who share: opting out hides the desk's movement too
+      movedMinAgo: row && mac ? (activity.find((a) => low(a.deskId) === low(mac))?.lastMovedMinutesAgo ?? null) : null,
     }
   })
 }

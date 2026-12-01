@@ -68,8 +68,9 @@
     @apply opacity-50;
   }
 
+  /* text-[white], not text-white: white is swapped to a dark colour in dark mode, this button's text must stay light */
   .btn-danger {
-    @apply rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-[#fff] transition duration-150 hover:bg-red-800 active:not-disabled:scale-[.97] disabled:opacity-50;
+    @apply rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-[white] transition duration-150 hover:bg-red-800 active:not-disabled:scale-[.97] disabled:opacity-50;
   }
 
   /* A coloured dot plus a word. Grey is the default; each colour has one meaning. */
@@ -108,6 +109,10 @@
   }
   .segmented > button[aria-pressed='true'] {
     @apply bg-white font-medium text-neutral-900 shadow-sm;
+  }
+  /* in dark mode "white" is a dark surface close to the track, so the active segment gets a lighter fill and a ring */
+  .dark .segmented > button[aria-pressed='true'] {
+    @apply bg-neutral-300 ring-1 ring-neutral-400 shadow-none;
   }
 
   /* Labels and input boxes in forms */

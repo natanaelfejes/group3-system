@@ -22,7 +22,7 @@ const EMPTY = '—'
 
 const HEALTH_POLL_MS = 5000
 
-type HealthState = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ok'; health: HealthStatus }
+type HealthState = { kind: 'loading' } | { kind: 'error'; message: string; isError: boolean } | { kind: 'ok'; health: HealthStatus }
 
 // Asks GET /api/health/:userId every few seconds. The user comes from the saved login (auth.ts).
 // A 400 (the demo user is not a real uuid) or 503 (no database) is not a crash, just a line of text.
@@ -50,9 +50,9 @@ function useHealth(paused: boolean): HealthState {
             : res.status === 503
               ? 'Health data is not available right now.'
               : 'Health data could not be loaded.'
-        show({ kind: 'error', message })
+        show({ kind: 'error', message, isError: res.status !== 400 && res.status !== 503 })
       } catch {
-        show({ kind: 'error', message: 'Health data could not be loaded.' })
+        show({ kind: 'error', message: 'Health data could not be loaded.', isError: true })
       }
     }
     load()
@@ -63,7 +63,7 @@ function useHealth(paused: boolean): HealthState {
     }
   }, [userId, paused])
 
-  if (!userId) return { kind: 'error', message: 'Log in to see health data.' }
+  if (!userId) return { kind: 'error', message: 'Log in to see health data.', isError: false }
   return stored?.userId === userId ? stored.state : { kind: 'loading' }
 }
 
@@ -224,7 +224,7 @@ export function DashboardPage() {
           {deskId ? (
             <DeskControl deskId={deskId} />
           ) : (
-            <p className={`text-sm ${health.kind === 'error' && health.message.includes('could not') ? 'text-danger' : 'text-neutral-600'}`}>
+            <p className={`text-sm ${health.kind === 'error' && health.isError ? 'text-danger' : 'text-neutral-600'}`}>
               {health.kind === 'loading' ? 'Loading...' : health.kind === 'error' ? health.message : 'No desk assigned yet'}
             </p>
           )}
@@ -268,7 +268,7 @@ function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
 
   if (state.kind === 'loading')
     return <div className="h-32 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
-  if (state.kind === 'error') return <p className="mt-2 text-sm text-danger">{state.message}</p>
+  if (state.kind === 'error') return <p className={`mt-2 text-sm ${state.isError ? 'text-danger' : 'text-neutral-600'}`}>{state.message}</p>
   const { health } = state
 
   async function move(mm: number) {

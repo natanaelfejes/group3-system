@@ -38,7 +38,7 @@ function ActivitySettings() {
           className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-blue-600' : 'bg-neutral-300'}`}
         >
           <span
-            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-[#fff] shadow transition-transform ${on ? 'translate-x-5' : ''}`}
+            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-[white] shadow transition-transform ${on ? 'translate-x-5' : ''}`}
           />
         </button>
       </label>
@@ -110,7 +110,7 @@ function YourData() {
   const userId = loadUser()?.user_id
   const [available, setAvailable] = useState(false)
   const [armed, setArmed] = useState(false)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<{ text: string; isError?: boolean } | null>(null)
   const timer = useRef<number>(undefined)
   const url = userId ? `/api/users/${encodeURIComponent(userId)}` : ''
 
@@ -135,9 +135,9 @@ function YourData() {
       link.download = 'heighthub-data.json'
       link.click()
       URL.revokeObjectURL(link.href)
-      setMessage('')
+      setMessage(null)
     } catch {
-      setMessage('Could not download your data.')
+      setMessage({ text: 'Could not download your data.', isError: true })
     }
   }
 
@@ -155,9 +155,9 @@ function YourData() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirm: 'DELETE' }),
       })
-      setMessage(res.ok ? 'Your history is deleted.' : 'Could not delete your history.')
+      setMessage(res.ok ? { text: 'Your history is deleted.' } : { text: 'Could not delete your history.', isError: true })
     } catch {
-      setMessage('Could not delete your history.')
+      setMessage({ text: 'Could not delete your history.', isError: true })
     }
   }
 
@@ -171,7 +171,7 @@ function YourData() {
         <button type="button" className={armed ? 'btn-danger' : 'btn text-danger'} onClick={erase}>
           {armed ? "Delete, can't be undone" : 'Delete my history'}
         </button>
-        {message && <span className={`text-sm ${message.startsWith('Could not') ? 'text-danger' : 'text-neutral-600'}`} role="status">{message}</span>}
+        {message && <span className={`text-sm ${message.isError ? 'text-danger' : 'text-neutral-600'}`} role="status">{message.text}</span>}
       </div>
     </Section>
   )

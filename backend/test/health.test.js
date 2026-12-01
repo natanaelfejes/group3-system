@@ -28,6 +28,7 @@ const MIN = 60_000;
 
 let db;
 let fake;
+let fakeMm = 720; // what every fake desk reports
 const children = [];
 
 const freePort = () =>
@@ -70,7 +71,7 @@ before(async () => {
   fake = await new Promise((resolve) => {
     const s = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ position_mm: 720, speed_mms: 0, status: 'Normal' })); // every desk sits at 720 mm
+      res.end(JSON.stringify({ position_mm: fakeMm, speed_mms: 0, status: 'Normal' })); // every desk sits at 720 mm
     });
     s.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -258,15 +259,32 @@ dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, sta
   assert.equal((await post(url, { userId: USER_A, state: 'active' })).status, 204);
   assert.equal((await post(url, { userId: '99999999-9999-4999-8999-999999999999' })).status, 204); // not a user: not listed
   const first = await (await fetch(`${url}/api/presence`)).json();
-  assert.deepEqual(first, [{ name: 'Amy', state: 'uncertain', confidence: 0, minutesAgo: 0, desk: 'at_desk', atDeskMinutes: 0 }]); // before the first tick
+  assert.deepEqual(first, [{ name: 'Amy', state: 'uncertain', confidence: 0, minutesAgo: 0, desk: 'at_desk', deskId: MAC_A, atDeskMinutes: 0 }]); // before the first tick
   const rows = await until(async () => {
     const r = await (await fetch(`${url}/api/presence`)).json();
     return r[0]?.state === 'active' && r;
   });
-  assert.deepEqual(Object.keys(rows[0]), ['name', 'state', 'confidence', 'minutesAgo', 'desk', 'atDeskMinutes']);
+  assert.deepEqual(Object.keys(rows[0]), ['name', 'state', 'confidence', 'minutesAgo', 'desk', 'deskId', 'atDeskMinutes']);
   assert.ok(rows[0].confidence >= 0.9);
   // no more heartbeats: uncertain after 4 silent ticks
   await until(async () => (await (await fetch(`${url}/api/presence`)).json())[0].state === 'uncertain', 4000);
+});
+
+dbTest('GET /api/health/activity: a desk whose person does not share activity reports no movement', async () => {
+  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: `http://127.0.0.1:${fake.address().port}`, HEALTH_POLL_MS: '100', HEALTH_SETTLE_S: '0.5', ENABLE_USER_ADMIN_API: '1' });
+  const list = async () => new Map((await (await fetch(`${url}/api/health/activity`)).json()).map((r) => [r.deskId, r.lastMovedMinutesAgo]));
+  await new Promise((r) => setTimeout(r, 800)); // a few polls at 720 first, so the next height counts as a move
+  fakeMm = 1000; // both desks move
+  try {
+    assert.equal((await post(url, { userId: USER_A, state: 'active' })).status, 204); // Amy shares, Bob does not
+    const seen = await until(async () => (await list()).get(MAC_A) !== null && (await list()));
+    assert.equal(seen.get(MAC_A), 0);
+    assert.equal(seen.get(MAC_B), null);
+  } finally {
+    fakeMm = 720;
+    await db.query(`delete from health where position = 'standing'`); // the loop wrote a standing row for the moved desks
+  }
 });
 
 // ===== stats and heights =====

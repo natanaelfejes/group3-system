@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PageHeader } from '../../components/PageHeader.tsx'
 import { Section } from '../../components/Section.tsx'
 import { getDesk, type DeskData } from '../../api.ts'
@@ -15,6 +15,7 @@ type UserActivity = {
   name: string
   minutesAgo: number | null
   desk: 'at_desk' | 'away' | 'break'
+  deskId: string | null
   atDeskMinutes: number // today
 }
 
@@ -33,21 +34,17 @@ export function AdminDesksPage() {
   // The desk map: 'loading' until the first answer, 'off' when the admin routes answer 404, 'error' otherwise
   const [map, setMap] = useState<Tile[] | 'loading' | 'off' | 'error'>('loading')
 
-  // Last good answer per desk: one failed desk request keeps the old tile instead of dropping the desk
-  const lastDesks = useRef(new Map<string, DeskData>())
-
   // The one poller of this page. It pauses while the tab is hidden and reloads when the tab comes back.
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
+    // The desks that answered this round. One that fails is not in the map, so its tile shows Off.
     async function getDeskList() {
       const ids = await (await fetch('/api/desks', { signal })).json() as string[]
       const results = await Promise.allSettled(ids.map(getDesk))
-      const known = lastDesks.current
-      results.forEach((r, i) => r.status === 'fulfilled' && known.set(ids[i], r.value))
-      const desks = ids.flatMap((id) => known.get(id) ?? [])
-      if (ids.length > 0 && desks.length === 0) throw new Error('No desk could be loaded')
-      return desks
+      const live = new Map<string, DeskData>()
+      results.forEach((r, i) => r.status === 'fulfilled' && live.set(ids[i].toLowerCase(), r.value))
+      return { ids, live }
     }
     async function loadMap(presence: UserActivity[] | 'off' | null, activity: DeskActivity[] | 'off' | null) {
       try {
@@ -57,12 +54,12 @@ export function AdminDesksPage() {
           if (!res.ok) throw new Error(path)
           return (await res.json()) as T
         }
-        const [deskList, dbDesks, users] = await Promise.all([getDeskList(), json<DbDesk[]>('/api/db/desks'), json<DbUser[]>('/api/users')])
+        const [{ ids, live }, dbDesks, users] = await Promise.all([getDeskList(), json<DbDesk[]>('/api/db/desks'), json<DbUser[]>('/api/users')])
         if (signal.aborted) return
         setMap(
           dbDesks === 'off' || users === 'off' || activity === 'off'
             ? 'off'
-            : buildTiles(deskList, dbDesks, users, Array.isArray(presence) ? presence : [], Array.isArray(activity) ? activity : []),
+            : buildTiles(live, ids, dbDesks, users, Array.isArray(presence) ? presence : [], Array.isArray(activity) ? activity : []),
         )
       } catch {
         if (!signal.aborted) setMap('error')
@@ -79,7 +76,7 @@ export function AdminDesksPage() {
       }
       try {
         const res = await fetch('/api/presence', { signal: controller.signal })
-        setUsers(res.ok ? await res.json() : isOff(res.status) ? 'off' : null)
+        presence = res.ok ? await res.json() : isOff(res.status) ? 'off' : null
       } catch {
         presence = null
       }
@@ -146,7 +143,7 @@ export function AdminDesksPage() {
                 <tr key={`${row.name}-${i}`} className={row.desk === 'break' ? 'text-neutral-500' : ''}>
                   <td className="border-b border-neutral-200 px-3 py-2">{row.name}</td>
                   <td className="border-b border-neutral-200 px-3 py-2">{PRESENCE_TEXT[presenceFromDesk(row.desk)]}</td>
-                  <td className="border-b border-neutral-200 px-3 py-2 tabular-nums">{hoursMin(row.atDeskMinutes ?? 0)}</td>
+                  <td className="border-b border-neutral-200 px-3 py-2 tabular-nums">{hoursMin(row.atDeskMinutes)}</td>
                   <td className="border-b border-neutral-200 px-3 py-2 tabular-nums">{row.minutesAgo === null ? EMPTY : ago(row.minutesAgo)}</td>
                 </tr>
               ))}

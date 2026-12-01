@@ -98,6 +98,7 @@ function GoalRing({ value, goal }: { value: number; goal: number }) {
         strokeDasharray={`${frac * c} ${c}`}
         transform="rotate(-90 50 50)"
       />
+      {/* SVG text: sizes follow the chart's own coordinates, not the type scale */}
       <text x="50" y="55" textAnchor="middle" className="fill-neutral-900 text-[18px] font-semibold tabular-nums">
         {Math.round(frac * 100)}%
       </text>
@@ -125,6 +126,7 @@ function DayBars({ stats }: { stats: Stats }) {
             <title>{`${d.day}: standing ${d.standingMin} min, sitting ${d.sittingMin} min`}</title>
             <rect x={x} y={H - y(d.standingMin)} width={bar} height={y(d.standingMin)} className="fill-blue-600" />
             <rect x={x} y={H - y(d.standingMin) - y(d.sittingMin)} width={bar} height={y(d.sittingMin)} className="fill-neutral-300" />
+            {/* SVG text, sized in chart units like the 18px one above */}
             {i % every === 0 && (
               <text x={x + bar / 2} y={H + 14} textAnchor="middle" className="fill-neutral-600 text-[11px]">{label(d.day)}</text>
             )}
@@ -160,7 +162,7 @@ function Rhythm({ rhythm }: { rhythm: Stats['rhythm'] }) {
                 className={`h-10 rounded-md ${top ? 'ring-2 ring-blue-600 ring-offset-2 ring-offset-white' : ''}`}
                 style={{ backgroundColor: shade(top ? 100 : 15 + 65 * p) }}
               />
-              <div className={`mt-1 text-[10px] tabular-nums ${top ? 'font-semibold text-neutral-900' : 'text-neutral-600'}`}>{hour}</div>
+              <div className={`mt-1 text-xs tabular-nums ${top ? 'font-semibold text-neutral-900' : 'text-neutral-600'}`}>{hour}</div>
             </div>
           )
         })}

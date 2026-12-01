@@ -2,6 +2,7 @@ import express, { Router } from 'express';
 import { pool } from '../db.js';
 import { UUID } from '../repositories/helpers.js';
 import { getAllUsers } from '../repositories/users.js';
+import { getAllDesks } from '../repositories/desks.js';
 import { DEFAULTS, presenceStatus } from '../services/healthLogic.js';
 import { countedMs, makeDesk } from '../services/atDesk.js';
 import { getIntervalsMany } from '../repositories/presenceIntervals.js';
@@ -9,7 +10,7 @@ import { getIntervalsMany } from '../repositories/presenceIntervals.js';
 // ===== Presence signal (docs/health-logic.md) =====
 // POST /api/presence/heartbeat { userId, state?, idleMs? }  active, idle or locked (default active); idleMs = how long it was idle already
 // DELETE /api/presence/heartbeat { userId }  the user switched sharing off: the entry is removed
-// GET  /api/presence                        one row per user who sent a heartbeat: { name, state, confidence, minutesAgo, desk, atDeskMinutes }
+// GET  /api/presence                        one row per user who sent a heartbeat: { name, state, confidence, minutesAgo, desk, deskId, atDeskMinutes }
 // No auth yet, so GET (a list of named people) is only mounted when ENABLE_USER_ADMIN_API=1, like the users admin
 // routes, and has no user ids. It must go behind the admin role, and POST behind the login, once auth is merged.
 // Mounted before the app-wide express.json(), so the small body limit below applies.
@@ -42,6 +43,7 @@ export function presenceRouter({ presence, monitor, config, atDesk = null, now =
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
       const names = new Map((await getAllUsers()).map((u) => [u.user_id, u.name]));
+      const deskOf = new Map((await getAllDesks()).filter((d) => d.user_id).map((d) => [d.user_id, d.mac_address])); // desks.user_id
       const at = now();
       const startOfDay = new Date(at).setHours(0, 0, 0, 0);
       const shown = presence.all().filter(([userId]) => names.has(userId)); // heartbeats for ids we do not know are not shown
@@ -52,7 +54,7 @@ export function presenceRouter({ presence, monitor, config, atDesk = null, now =
         const desk = status === 'unknown' ? 'away' : atDesk?.label(userId, config.breakMin ?? DEFAULTS.breakMin) ?? 'away';
         const list = [...(stored.get(userId) ?? []), ...(atDesk?.memory(userId) ?? [])];
         const today = makeDesk(list.map((i) => ({ a: Math.max(i.a, startOfDay), b: Math.min(i.b, at) })).filter((i) => i.b > i.a));
-        return { name: names.get(userId), ...presence.view(userId), minutesAgo, desk, atDeskMinutes: today ? Math.floor(countedMs(today.from, at, today) / 60_000) : 0 };
+        return { name: names.get(userId), ...presence.view(userId), minutesAgo, desk, deskId: deskOf.get(userId) ?? null, atDeskMinutes: today ? Math.floor(countedMs(today.from, at, today) / 60_000) : 0 };
       });
       rows.sort((a, b) => a.name.localeCompare(b.name)); // by name, not by activity
       res.json(rows);
