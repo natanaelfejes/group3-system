@@ -4,12 +4,13 @@ import { getAllUsers } from '../repositories/users.js';
 import { presenceStatus } from '../services/healthLogic.js';
 
 // ===== Presence signal (docs/health-logic.md) =====
-// POST /api/presence/heartbeat { userId }  the browser says "the user used the app" (only the time is kept)
+// POST /api/presence/heartbeat { userId, state? }  the browser says what the app saw: active, idle or locked (default active)
 // DELETE /api/presence/heartbeat { userId }  the user switched sharing off: the entry is removed
-// GET  /api/presence                        one row per user who sent a heartbeat: { name, status, source, minutesAgo }
+// GET  /api/presence                        one row per user who sent a heartbeat: { name, state, confidence, minutesAgo }
 // No auth yet, so GET (a list of named people) is only mounted when ENABLE_USER_ADMIN_API=1, like the users admin
 // routes, and has no user ids. It must go behind the admin role, and POST behind the login, once auth is merged.
 // Mounted before the app-wide express.json(), so the small body limit below applies.
+const STATES = ['active', 'idle', 'locked'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function presenceRouter({ presence, monitor, config, now = Date.now, adminApi = false }) {
@@ -18,7 +19,9 @@ export function presenceRouter({ presence, monitor, config, now = Date.now, admi
   router.post('/heartbeat', express.json({ limit: '1kb' }), (req, res) => {
     const userId = req.body?.userId;
     if (typeof userId !== 'string' || !UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
-    presence.beat(userId.toLowerCase());
+    const state = req.body.state ?? 'active'; // old clients send no state
+    if (!STATES.includes(state)) return res.status(400).json({ error: 'state must be active, idle or locked' });
+    presence.beat(userId.toLowerCase(), state);
     res.status(204).end();
   });
 
@@ -40,9 +43,11 @@ export function presenceRouter({ presence, monitor, config, now = Date.now, admi
         .filter(([userId]) => names.has(userId)) // heartbeats for ids we do not know are not shown
         .map(([userId, appAt]) => ({
           name: names.get(userId),
-          ...presenceStatus({ appAt, movedAt: monitor.snapshot(userId)?.lastMovedAt ?? null }, at, config),
+          ...presence.view(userId),
+          status: presenceStatus({ appAt, movedAt: monitor.snapshot(userId)?.lastMovedAt ?? null }, at, config),
         }))
-        .filter((row) => row.status !== 'unknown') // no fresh app heartbeat (30 min by default): not listed
+        .filter((row) => row.status.status !== 'unknown') // no fresh app heartbeat (30 min by default): not listed
+        .map(({ status, ...row }) => ({ ...row, minutesAgo: status.minutesAgo }))
         .sort((a, b) => a.name.localeCompare(b.name)); // by name, not by activity
       res.json(rows);
     } catch (err) {

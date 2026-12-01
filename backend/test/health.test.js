@@ -237,12 +237,92 @@ dbTest('opting out removes the person: DELETE drops the entry at once, and an ol
   assert.deepEqual(await (await fetch(`${short}/api/presence`)).json(), []);
 });
 
-dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, status, source and minutesAgo', async () => {
+test('presence heartbeat: state is active, idle or locked (default active), anything else is 400', async () => {
+  const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
+  for (const state of ['active', 'idle', 'locked']) assert.equal((await post(url, { userId: USER_A, state })).status, 204);
+  assert.equal((await post(url, { userId: USER_A })).status, 204); // old clients
+  assert.equal((await post(url, { userId: USER_A, state: 'asleep' })).status, 400);
+  assert.equal((await post(url, { userId: USER_A, state: 3 })).status, 400);
+});
+
+dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, state, confidence and minutesAgo', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
-  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1' });
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1', PRESENCE_TICK_MS: '300' });
   assert.deepEqual(await (await fetch(`${url}/api/presence`)).json(), []); // nobody opted in, nobody is listed
-  assert.equal((await post(url, { userId: USER_A })).status, 204);
+  assert.equal((await post(url, { userId: USER_A, state: 'active' })).status, 204);
   assert.equal((await post(url, { userId: '99999999-9999-4999-8999-999999999999' })).status, 204); // not a user: not listed
-  const rows = await (await fetch(`${url}/api/presence`)).json();
-  assert.deepEqual(rows, [{ name: 'Amy', status: 'active', source: 'app', minutesAgo: 0 }]);
+  const first = await (await fetch(`${url}/api/presence`)).json();
+  assert.deepEqual(first, [{ name: 'Amy', state: 'uncertain', confidence: 0, minutesAgo: 0 }]); // before the first tick
+  const rows = await until(async () => {
+    const r = await (await fetch(`${url}/api/presence`)).json();
+    return r[0]?.state === 'active' && r;
+  });
+  assert.deepEqual(Object.keys(rows[0]), ['name', 'state', 'confidence', 'minutesAgo']);
+  assert.ok(rows[0].confidence >= 0.9);
+  // no more heartbeats: uncertain after 4 silent ticks
+  await until(async () => (await (await fetch(`${url}/api/presence`)).json())[0].state === 'uncertain', 4000);
+});
+
+// ===== stats and heights =====
+const USER_C = '33333333-3333-4333-8333-333333333333';
+const get = (url, path) => fetch(`${url}${path}`);
+
+test('stats and heights: 400 for a bad uuid or days, 503 without a database', async () => {
+  const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
+  assert.equal((await get(url, '/api/stats/nope')).status, 400);
+  assert.equal((await get(url, '/api/heights/nope')).status, 400);
+  assert.equal((await get(url, `/api/stats/${USER_C}?days=5`)).status, 400);
+  assert.equal((await get(url, `/api/stats/${USER_C}?days=abc`)).status, 400);
+  assert.equal((await get(url, `/api/stats/${USER_C}`)).status, 503);
+  assert.equal((await get(url, `/api/stats/${USER_C}?days=28`)).status, 503);
+  assert.equal((await get(url, `/api/heights/${USER_C}`)).status, 503);
+});
+
+dbTest('stats and heights: numbers for a user with rows yesterday, empty answers for a user with none', async () => {
+  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0' });
+  await db.query(`insert into ${AUTH}.users (id) values ($1)`, [USER_C]);
+  await db.query(`insert into users (user_id, name, email, role) values ($1, 'Cy', 'c@x.io', 'worker')`, [USER_C]);
+  const y = (h, m = 0) => new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - 1, h, m);
+  const rows = [['sitting', y(9), 740], ['standing', y(10), 1100], ['sitting', y(11), 742], ['standing', y(11, 30), 1105], ['sitting', y(12), 745]];
+  for (const [position, at, mm] of rows) await db.query('insert into health (user_id, position, recorded_at, height_mm) values ($1, $2, $3, $4)', [USER_C, position, at, mm]);
+
+  const stats = await (await get(url, `/api/stats/${USER_C}`)).json();
+  assert.equal(stats.days.length, 7);
+  assert.deepEqual(stats.days.at(-2), { day: stats.days.at(-2).day, sittingMin: 60 + 30 + 180, standingMin: 90, transitions: 4, goalMet: false });
+  assert.equal(stats.days.at(-1).transitions, 0);
+  assert.equal(stats.goalMin, 115); // baseline 90 * 1.15 + 10
+  assert.deepEqual(stats.recommendation, { goalMin: 115, sitBoutMin: 45, baselineMin: 90, reason: 'You stood 90 min a day on average last week. Aim for 115 today.' });
+  assert.equal(stats.streak, 0);
+  assert.equal(stats.rhythm.length, 11);
+  assert.equal((await (await get(url, `/api/stats/${USER_C}?days=28`)).json()).days.length, 28);
+
+  const heights = await (await get(url, `/api/heights/${USER_C}`)).json();
+  assert.ok(Math.abs(heights.sit.mm - 742) <= 5);
+  assert.equal(heights.sit.n, 3);
+  assert.equal(heights.stand, null); // 2 samples
+  assert.equal(heights.previousMm, 1105); // the newest recorded height is 745 (sitting), the last one far from it is 1105
+
+  const none = await (await get(url, `/api/stats/${USER_A}`)).json();
+  assert.equal(none.goalMin, 120);
+  assert.equal(none.recommendation.baselineMin, null);
+  assert.deepEqual(await (await get(url, `/api/heights/${USER_A}`)).json(), { sit: null, stand: null, previousMm: null });
+  await db.query('delete from users where user_id = $1', [USER_C]);
+});
+
+dbTest('health reminder: with no routine the sit limit follows the person own sitting bouts once there is data', async () => {
+  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0' });
+  const D = '44444444-4444-4444-8444-444444444444';
+  await db.query(`insert into ${AUTH}.users (id) values ($1)`, [D]);
+  await db.query(`insert into users (user_id, name, email, role) values ($1, 'Di', 'd@x.io', 'worker')`, [D]);
+  const ago = (days, h) => new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - days, h);
+  // two past days with 25 min sit bouts and 40 min stands: limit = median 25 * 0.8 = 20 min
+  for (const d of [3, 2]) for (const [pos, h, m] of [['sitting', 9, 0], ['standing', 9, 25], ['sitting', 10, 5], ['standing', 10, 30], ['sitting', 11, 10], ['standing', 11, 35], ['sitting', 12, 15]])
+    await db.query('insert into health (user_id, position, recorded_at) values ($1, $2, $3)', [D, pos, new Date(ago(d, h).getTime() + m * 60_000)]);
+  await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '25 minutes')`, [D]);
+  const body = await (await get(url, `/api/health/${D}`)).json();
+  assert.equal(body.reminder?.limitMinutes, 20);
+  assert.equal(body.reminder?.source, 'default');
+  await db.query('delete from users where user_id = $1', [D]);
 });

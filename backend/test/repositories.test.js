@@ -320,6 +320,19 @@ dbTest('health: record, list newest first, filter by time', async () => {
   await assert.rejects(health.recordPosition(amy.user_id, 'lying', db), CHECK_FAILED);
 });
 
+dbTest('health: height_mm is stored, an out-of-range height is stored as null, heights are listed newest first', async () => {
+  const amy = await addUser();
+  await health.recordPositionAt(amy.user_id, 'sitting', '2026-11-01T08:00Z', 742.4, db);
+  await health.recordPositionAt(amy.user_id, 'standing', '2026-11-01T09:00Z', 1105, db);
+  await health.recordPositionAt(amy.user_id, 'sitting', '2026-11-01T10:00Z', 99999, db); // the column would refuse it
+  await health.recordPositionAt(amy.user_id, 'standing', '2026-11-01T11:00Z', undefined, db); // no height
+  assert.deepEqual((await health.getHealthByUser(amy.user_id, {}, db)).map((r) => r.height_mm), [null, null, 1105, 742]);
+  assert.deepEqual(await health.getRecentHeights(amy.user_id, 50, db).then((r) => r.map((x) => x.height_mm)), [1105, 742]);
+  assert.equal((await health.getRecentHeights(amy.user_id, 1, db)).length, 1);
+  assert.deepEqual(await health.getHeightsSince(amy.user_id, '2026-11-01T08:30Z', db), [{ position: 'standing', height_mm: 1105 }]);
+  await assert.rejects(db.query(`insert into health (user_id, position, height_mm) values ($1, 'sitting', 1500)`, [amy.user_id]), CHECK_FAILED);
+});
+
 // ===== errors =====
 
 dbTest('errors: log, list newest first with a limit, per desk, delete, removed with the desk', async () => {

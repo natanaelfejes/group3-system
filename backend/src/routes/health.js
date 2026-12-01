@@ -5,6 +5,7 @@ import { getActiveRoutine } from '../repositories/routines.js';
 import { getAllDesks, getDeskByUser } from '../repositories/desks.js';
 import { getPresetById } from '../repositories/presets.js';
 import { dueReminder, minutesBetween, standTargetMm } from '../services/healthLogic.js';
+import { buildStats, dayStarts } from '../services/insights.js';
 
 // ===== GET /api/health/:userId and GET /api/health/activity =====
 // Current reminder, today's sitting and standing minutes, and when the desk last moved.
@@ -51,6 +52,9 @@ export function healthRouter(monitor, config, { adminApi = false } = {}) {
         if (last) period = { position: last.position, since: new Date(last.recorded_at).getTime() };
       }
       const routine = await getActiveRoutine(userId);
+      // No routine: the sit limit comes from the person's own sitting bouts, once there is data (docs/health-logic.md)
+      const rec = routine ? null : buildStats(await getHealthWithPrevious(userId, new Date(dayStarts(now, 28)[0])), now, 7).recommendation;
+      const limits = rec?.baselineMin == null ? config : { ...config, defaultSitMin: rec.sitBoutMin };
       const today = minutesBetween(await getHealthWithPrevious(userId, new Date(startOfDay)), startOfDay, now, live?.firstSeenAt);
       const desk = await getDeskByUser(userId);
       const standing = routine?.standing_preset_id ? await getPresetById(routine.standing_preset_id) : null;
@@ -60,7 +64,7 @@ export function healthRouter(monitor, config, { adminApi = false } = {}) {
         position: period?.position ?? null,
         since: period ? new Date(period.since).toISOString() : null,
         minutesInPosition: period ? Math.max(0, Math.floor((now - period.since) / 60_000)) : null, // not negative if the row's clock is ahead
-        reminder: dueReminder(period, routine, now, config),
+        reminder: dueReminder(period, routine, now, limits),
         today,
         // for the "stand now" button: PUT /api/desks/:deskId/position with { position_mm: standHeightMm }
         deskId: desk?.mac_address ?? null,

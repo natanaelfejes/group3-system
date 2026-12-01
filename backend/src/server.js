@@ -4,6 +4,7 @@ import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
 import { usersRouter } from './routes/users.js';
 import { checkDb, pool } from './db.js';
 import { healthRouter } from './routes/health.js';
+import { insightsRouter } from './routes/insights.js';
 import { presenceRouter } from './routes/presence.js';
 import { createPresence } from './services/presence.js';
 import { createMonitor, startLoop } from './services/healthMonitor.js';
@@ -33,7 +34,8 @@ const monitor = createMonitor(
   healthConfig,
 );
 const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // same switch as the users admin routes below
-app.use('/api/presence', presenceRouter({ presence: createPresence(), monitor, config: healthConfig, adminApi }));
+const presence = createPresence();
+app.use('/api/presence', presenceRouter({ presence, monitor, config: healthConfig, adminApi }));
 
 app.use(express.json()); // lets us read JSON sent in requests
 
@@ -66,6 +68,9 @@ if (adminApi) app.use('/api', usersRouter);
 
 // Sit/stand status for the dashboard (see docs/health-logic.md). The monitor loop is started below.
 app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi }));
+
+// Stats and favourite heights (see docs/health-logic.md)
+app.use('/api', insightsRouter(monitor));
 
 // Any other URL gets a 404
 app.use((_req, res) => {
@@ -106,6 +111,14 @@ app.listen(PORT, HOST, (error) => {
     process.exit(1);
   }
   console.log(`API listening on http://${HOST}:${PORT}`);
+  // Presence filter: one step per user every 30 s (PRESENCE_TICK_MS is for tests)
+  const tickMs = Number(process.env.PRESENCE_TICK_MS) > 0 ? Number(process.env.PRESENCE_TICK_MS) : 30_000;
+  let lastTick = Date.now();
+  setInterval(() => {
+    const since = lastTick;
+    lastTick = Date.now();
+    presence.tick((userId) => (monitor.snapshot(userId)?.lastMovedAt ?? 0) > since);
+  }, tickMs).unref();
   // The health loop needs the database. HEALTH_LOOP=0 turns it off.
   if (pool && process.env.HEALTH_LOOP !== '0') {
     const pollMs = Number(process.env.HEALTH_POLL_MS) > 0 ? Number(process.env.HEALTH_POLL_MS) : 10_000;
