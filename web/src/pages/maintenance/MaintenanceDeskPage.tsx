@@ -39,8 +39,10 @@ export function MaintenanceDeskPage() {
         try {
             await action();
             setReloads((n) => n + 1);
-        } catch {
-            setActionError("That did not work. Try again.");
+        } catch (err) {
+            setActionError((err as { status?: number }).status === 404
+                ? "Maintenance actions are turned off on this server."
+                : "That did not work. Try again.");
         } finally {
             setBusy(false);
         }

@@ -25,8 +25,12 @@ const withFixed = async (id, errors) => {
 };
 // The move path fails open: a desk is refused only when the database says it is switched off.
 // No database, a missing table or a database error all let the move through (one warning line).
+let lastWarn = 0; // warn at most once a minute
 const switchedOffForMove = (id) => (pool ? isPoweredOff(id).catch((err) => {
-  console.warn(`Power state not readable, allowing the move: ${err.message || err.code}`);
+  if (Date.now() - lastWarn > 60_000) {
+    lastWarn = Date.now();
+    console.warn(`Power state not readable, allowing the move: ${err.message || err.code}`);
+  }
   return false;
 }) : false);
 // ponytail: the two maintenance write routes are public. Real fix is requireAuth + a maintenance role once auth lands.

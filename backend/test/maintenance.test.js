@@ -165,6 +165,7 @@ test('maintenance writes answer 404 when ENABLE_USER_ADMIN_API is not 1', { skip
   });
   try {
     await new Promise((resolve, reject) => {
+      setTimeout(() => reject(new Error('flag-off server did not start within 10s')), 10_000).unref();
       off.on('exit', (c) => reject(new Error(`exited ${c}`)));
       off.stdout.on('data', (d) => String(d).includes('API listening') && resolve());
     });

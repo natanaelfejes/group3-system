@@ -44,7 +44,7 @@ export function deskStatus(desk: DeskData): string {
 
 async function send(method: string, path: string, body: unknown) {
   const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-  if (!response.ok) throw new Error(`${path} answered ${response.status}`)
+  if (!response.ok) throw Object.assign(new Error(`${path} answered ${response.status}`), { status: response.status })
 }
 
 // Maintenance: marks the given errors (the ones the page showed) as fixed.
