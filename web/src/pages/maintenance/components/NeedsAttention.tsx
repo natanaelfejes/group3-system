@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Section } from '../../../components/Section.tsx'
 
-const POLL_MS = 30_000
+const POLL_MS = 5_000
 
-type Flag = { deskId: string; name: string; metric: string; reason: string }
+type Flag = { deskId: string; name: string | null; mac: string; metric: string; reason: string }
 
 // Desks with unusual usage or errors, or that stopped short of their target. Hidden when there are none,
 // or when the API is off (404) or fails: it is a hint, not a page.
@@ -25,9 +25,9 @@ export function NeedsAttention() {
   }, [])
   if (!flags.length) return null
   // one row per desk, its reasons joined
-  const byDesk = new Map<string, { name: string; reasons: string[] }>()
+  const byDesk = new Map<string, { name: string | null; mac: string; reasons: string[] }>()
   for (const f of flags) {
-    const row = byDesk.get(f.deskId) ?? { name: f.name, reasons: [] }
+    const row = byDesk.get(f.deskId) ?? { name: f.name, mac: f.mac, reasons: [] }
     row.reasons.push(f.reason)
     byDesk.set(f.deskId, row)
   }
@@ -36,7 +36,10 @@ export function NeedsAttention() {
       <ul className="mt-2 divide-y divide-neutral-200 text-sm">
         {[...byDesk].map(([deskId, d]) => (
           <li key={deskId} className="flex justify-between gap-4 py-2">
-            <span className="font-medium">{d.name}</span>
+            <span>
+              <span className="font-medium">{d.name ?? d.mac}</span>
+              {d.name && <span className="ml-2 text-xs text-neutral-500">{d.mac}</span>}
+            </span>
             <span className="text-neutral-600">{d.reasons.join(' · ')}</span>
           </li>
         ))}

@@ -81,7 +81,7 @@ app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi }));
 app.use('/api', insightsRouter(monitor, { adminApi }));
 
 // Desk anomaly flags for maintenance (see docs/health-logic.md)
-app.use('/api', maintenanceRouter({ adminApi, stuck: stuckWatch }));
+app.use('/api', maintenanceRouter({ adminApi, stuck: stuckWatch, deskName: async (mac) => (await getDesk(mac)).config?.name }));
 
 // Any other URL gets a 404
 app.use((_req, res) => {

@@ -11,7 +11,7 @@ import { deskAnomalies, localDay } from '../services/anomalies.js';
 const DAY = 86_400_000;
 let warned = false;
 
-export function maintenanceRouter({ adminApi = false, stuck, db = pool } = {}) {
+export function maintenanceRouter({ adminApi = false, stuck, db = pool, deskName = async () => null } = {}) {
   const router = Router();
   if (!adminApi) return router;
 
@@ -20,11 +20,11 @@ export function maintenanceRouter({ adminApi = false, stuck, db = pool } = {}) {
     try {
       const now = Date.now();
       const desks = await getAllDesks(db);
-      const name = new Map(desks.map((d) => [d.desk_id, d.mac_address ?? d.desk_id]));
+      const macOf = new Map(desks.map((d) => [d.desk_id, d.mac_address ?? d.desk_id]));
       let flags = [];
       try {
         flags = deskAnomalies(await getUsageSince(localDay(now - 16 * DAY), db), localDay(now))
-          .map((f) => ({ ...f, name: name.get(f.deskId) ?? f.deskId }));
+          .map((f) => ({ ...f, mac: macOf.get(f.deskId) ?? f.deskId }));
       } catch (err) {
         if (!noUsageTable(err)) throw err;
         if (!warned) console.warn('desk_usage_daily is missing: run backend/sql/002-desk-usage-daily.sql. Only stuck desks are flagged.');
@@ -34,10 +34,13 @@ export function maintenanceRouter({ adminApi = false, stuck, db = pool } = {}) {
       const today = localDay(now);
       for (const s of stuck?.list() ?? [])
         flags.push({
-          deskId: byMac.get(s.mac) ?? s.mac, name: s.mac, metric: 'stuck', value: s.positionMm, median: s.targetMm, z: null,
+          deskId: byMac.get(s.mac) ?? s.mac, mac: s.mac, metric: 'stuck', value: s.positionMm, median: s.targetMm, z: null,
           day: today, reason: `Did not reach ${s.targetMm} mm, stopped at ${s.positionMm} mm`,
         });
-      res.json(flags);
+      // Simulator names, best effort and in parallel: a failed lookup gives null, never a failed response
+      const names = new Map(await Promise.all([...new Set(flags.map((f) => f.mac))].map(
+        async (mac) => [mac, await (async () => deskName(mac))().catch(() => null) ?? null])));
+      res.json(flags.map((f) => ({ ...f, name: names.get(f.mac) })));
     } catch (err) {
       console.error(`Anomalies error: ${err.message || err.code}`);
       res.status(503).json({ error: 'Anomalies not available' });

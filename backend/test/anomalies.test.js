@@ -179,13 +179,13 @@ test('GET /api/maintenance/anomalies: returns the flagged desk with its reason, 
   let body = await (await fetch(`${base}/api/maintenance/anomalies`)).json();
   assert.equal(body.length, 1);
   assert.deepEqual(
-    [body[0].deskId, body[0].name, body[0].metric, body[0].value, body[0].median, body[0].reason],
+    [body[0].deskId, body[0].mac, body[0].metric, body[0].value, body[0].median, body[0].reason],
     [D1, MAC1, 'errors', 23, 1, '23 errors yesterday, usually 1'],
   );
   await stuck.watch(MAC1, 700, 1000);
   body = await (await fetch(`${base}/api/maintenance/anomalies`)).json();
   const s = body.find((b) => b.metric === 'stuck');
-  assert.deepEqual([s.deskId, s.name, s.reason], [D1, MAC1, 'Did not reach 1000 mm, stopped at 800 mm']);
+  assert.deepEqual([s.deskId, s.mac, s.reason], [D1, MAC1, 'Did not reach 1000 mm, stopped at 800 mm']);
 });
 
 test('GET /api/maintenance/anomalies: without the table only stuck flags are returned', { skip: SKIP }, async () => {
@@ -213,4 +213,22 @@ test('snapshotUsage: one row per desk per day, a second run overwrites it, an un
   await snapshotUsage(deps, now + 3_600_000);
   const { rows } = await db.query('select desk_id, day::text as day, sit_stand_total, activations_total, error_count from desk_usage_daily');
   assert.deepEqual(rows, [{ desk_id: D1, day: '2026-12-01', sit_stand_total: 15, activations_total: 20, error_count: 2 }]);
+});
+
+// No database needed: a fake db with one desk and no usage rows, so only the stuck flag comes back.
+test('GET /api/maintenance/anomalies: adds the simulator name, null when the lookup fails', async () => {
+  const fakeDb = { query: async (sql) => ({ rows: sql.includes('from desks') ? [{ desk_id: D1, mac_address: MAC1 }] : [] }) };
+  const stuck = createStuckWatch(async () => 800, fakeClock());
+  await stuck.watch(MAC1, 700, 1000);
+  await stuck.watch('aa:bb:cc:dd:ee:09', 700, 1000);
+  const get = async (deskName) => {
+    const s = await listen(appWith({ adminApi: true, db: fakeDb, stuck, deskName }));
+    const res = await fetch(`http://127.0.0.1:${s.address().port}/api/maintenance/anomalies`);
+    s.close();
+    assert.equal(res.status, 200);
+    return (await res.json()).map((f) => [f.mac, f.name]);
+  };
+  assert.deepEqual(await get(async (mac) => `DESK ${mac.slice(-2)}`), [[MAC1, 'DESK 01'], ['aa:bb:cc:dd:ee:09', 'DESK 09']]);
+  assert.deepEqual(await get(async () => { throw new Error('simulator down'); }), [[MAC1, null], ['aa:bb:cc:dd:ee:09', null]]);
+  assert.deepEqual(await get(() => { throw new Error('sync'); }), [[MAC1, null], ['aa:bb:cc:dd:ee:09', null]]);
 });
