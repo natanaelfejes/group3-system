@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Section } from '../../../components/Section.tsx'
 
+const POLL_MS = 30_000
+
 type Flag = { deskId: string; name: string; metric: string; reason: string }
 
 // Desks with unusual usage or errors, or that stopped short of their target. Hidden when there are none,
@@ -9,11 +11,17 @@ export function NeedsAttention() {
   const [flags, setFlags] = useState<Flag[]>([])
   useEffect(() => {
     const controller = new AbortController()
-    fetch('/api/maintenance/anomalies', { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => Array.isArray(data) && setFlags(data))
-      .catch(() => {})
-    return () => controller.abort()
+    const load = () =>
+      fetch('/api/maintenance/anomalies', { signal: controller.signal })
+        .then((res) => (res.ok ? res.json() : []))
+        .then((data) => Array.isArray(data) && setFlags(data))
+        .catch(() => {})
+    load()
+    const timer = setInterval(load, POLL_MS)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+    }
   }, [])
   if (!flags.length) return null
   // one row per desk, its reasons joined
