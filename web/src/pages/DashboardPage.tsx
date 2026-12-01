@@ -3,7 +3,8 @@ import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
 import { useShareActivity } from '../presence.ts'
-import type { HealthStatus, Preset } from '../types.ts'
+import type { HealthStatus, Heights, Preset } from '../types.ts'
+import { useStats } from '../stats.ts'
 
 // Everyone sees this page
 // There are no buttons for making presets or routines here, that's done on the Presets & routines page, no need for it here
@@ -70,6 +71,23 @@ async function moveDeskMm(deskId: string, positionMm: number) {
   })
   if (!res.ok) throw new Error(`The desk did not move (${res.status}).`)
 }
+
+// The user's usual sit and stand heights (backend: most common height per position over 30 days)
+function useHeights(userId: string | undefined, refreshKey: unknown): Heights | null {
+  const [heights, setHeights] = useState<Heights | null>(null)
+  useEffect(() => {
+    if (!userId) return
+    const controller = new AbortController()
+    fetch(`/api/heights/${encodeURIComponent(userId)}`, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((h) => setHeights(h))
+      .catch(() => {}) // no chips is fine
+    return () => controller.abort()
+  }, [userId, refreshKey])
+  return heights
+}
+
+const cm = (mm: number) => `${(mm / 10).toFixed(1)} cm`
 
 // Moves the desk to a height (in cm).
 // have to send it to the backend
@@ -159,18 +177,22 @@ export function DashboardPage() {
 function HealthCard({ state }: { state: HealthState }) {
   const [busy, setBusy] = useState(false)
   const [moveError, setMoveError] = useState<string | null>(null)
-  const sharing = useShareActivity(loadUser()?.user_id)
+  const userId = loadUser()?.user_id
+  const sharing = useShareActivity(userId)
+  const stats = useStats(userId, 7)
+  // previousMm changes after each move, so reload the heights when the desk position changes
+  const heights = useHeights(userId, state.kind === 'ok' ? state.health.position : null)
 
   if (state.kind === 'loading') return <p className="text-sm text-neutral-500">Loading…</p>
   if (state.kind === 'error') return <p className="text-sm text-neutral-500">{state.message}</p>
   const { health } = state
 
-  async function standNow() {
+  async function move(mm: number) {
     if (!health.deskId) return
     setBusy(true)
     setMoveError(null)
     try {
-      await moveDeskMm(health.deskId, health.standHeightMm)
+      await moveDeskMm(health.deskId, mm)
     } catch (err) {
       setMoveError(err instanceof Error ? err.message : 'The desk did not move.')
     } finally {
@@ -179,6 +201,11 @@ function HealthCard({ state }: { state: HealthState }) {
   }
 
   const reminder = health.reminder
+  // Hidden when a value is null
+  const chips: [string, number][] = []
+  if (heights?.sit) chips.push([`Sit ${cm(heights.sit.mm)}`, heights.sit.mm])
+  if (heights?.stand) chips.push([`Stand ${cm(heights.stand.mm)}`, heights.stand.mm])
+  if (heights?.previousMm != null) chips.push([`Back to ${cm(heights.previousMm)}`, heights.previousMm])
   return (
     <div className="flex flex-col gap-3">
       <div className="text-sm">
@@ -199,6 +226,9 @@ function HealthCard({ state }: { state: HealthState }) {
           <p className="text-sm text-neutral-600">The limit is {reminder.limitMinutes} min.</p>
         </div>
       )}
+      {stats.kind === 'ok' && (
+        <p className="text-xs text-neutral-600">Today's goal {stats.stats.recommendation.goalMin} min standing</p>
+      )}
       {sharing && <p className="text-xs text-neutral-600">Your admin can see whether you are active.</p>}
       {/* Always there: standing up on demand does not need a reminder */}
       <div className="flex flex-wrap items-center gap-3">
@@ -207,10 +237,19 @@ function HealthCard({ state }: { state: HealthState }) {
           className={reminder?.action === 'stand' ? 'btn-primary' : 'btn'}
           disabled={busy || !health.deskId}
           title={health.deskId ? undefined : 'No desk is assigned to you'}
-          onClick={standNow}
+          onClick={() => move(health.standHeightMm)}
         >
           Stand now
         </button>
+        {health.deskId && (
+          <>
+            {chips.map(([label, mm]) => (
+              <button key={label} type="button" className="btn" disabled={busy} onClick={() => move(mm)}>
+                {label}
+              </button>
+            ))}
+          </>
+        )}
         {moveError && <p className="text-sm text-neutral-600">{moveError}</p>}
       </div>
     </div>
