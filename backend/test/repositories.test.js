@@ -354,3 +354,26 @@ dbTest('errors: log, list newest first with a limit, per desk, delete, removed w
   await desks.deleteDesk(d1.desk_id, db);
   assert.deepEqual((await errors.getAllErrors({}, db)).map((e) => e.description), ['other desk']);
 });
+
+dbTest('health: before the height migration recordPositionAt retries without height_mm and warns once', async () => {
+  const old = new pg.Pool({ connectionString: DB_URL, options: '-c search_path=repo_old_test', max: 1 });
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (m) => warnings.push(m);
+  try {
+    await db.query('drop schema if exists repo_old_test cascade; create schema repo_old_test');
+    await old.query("create table health (user_id uuid not null, position text not null, recorded_at timestamptz not null default now())");
+    const id = '99999999-9999-4999-8999-999999999991';
+    const a = await health.recordPositionAt(id, 'sitting', '2026-11-01T08:00Z', 742, old);
+    await health.recordPositionAt(id, 'standing', '2026-11-01T09:00Z', 1105, old);
+    assert.equal(a.position, 'sitting');
+    assert.equal((await old.query('select count(*)::int as n from health')).rows[0].n, 2);
+    assert.equal(warnings.length, 1);
+    // another error is not swallowed
+    await assert.rejects(health.recordPositionAt(id, 'sitting', 'not a date', 700, old), { code: '22007' });
+  } finally {
+    console.warn = warn;
+    await old.end();
+    await db.query('drop schema if exists repo_old_test cascade');
+  }
+});

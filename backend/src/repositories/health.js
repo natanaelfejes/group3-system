@@ -22,13 +22,20 @@ export const recordPosition = (userId, position, db = pool) =>
 
 // Same, but with the time the change really happened (Date or ISO string) and the settled desk height in mm
 // (null if unknown or outside 600-1400, which the column would refuse).
-export const recordPositionAt = (userId, position, at, heightMm = null, db = pool) =>
-  first(db, 'insert into health (user_id, position, recorded_at, height_mm) values ($1, $2, $3, $4) returning *', [
-    userId,
-    position,
-    at,
-    heightMm >= 600 && heightMm <= 1400 ? Math.round(heightMm) : null,
-  ]);
+// If the column does not exist yet (code deployed before backend/sql/001 was run), it inserts without the height
+// so recording never stops, and warns once.
+let warnedNoHeight = false;
+export async function recordPositionAt(userId, position, at, heightMm = null, db = pool) {
+  const height = heightMm >= 600 && heightMm <= 1400 ? Math.round(heightMm) : null;
+  try {
+    return await first(db, 'insert into health (user_id, position, recorded_at, height_mm) values ($1, $2, $3, $4) returning *', [userId, position, at, height]);
+  } catch (err) {
+    if (err.code !== '42703') throw err;
+    if (!warnedNoHeight) console.warn('health.height_mm is missing: run backend/sql/001-health-height.sql. Recording without heights.');
+    warnedNoHeight = true;
+    return first(db, 'insert into health (user_id, position, recorded_at) values ($1, $2, $3) returning *', [userId, position, at]);
+  }
+}
 
 // The user's newest row, or null.
 export const getLastHealth = (userId, db = pool) =>
