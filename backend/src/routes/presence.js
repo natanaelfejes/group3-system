@@ -38,17 +38,14 @@ export function presenceRouter({ presence, monitor, config, now = Date.now, admi
     try {
       const names = new Map((await getAllUsers()).map((u) => [u.user_id, u.name]));
       const at = now();
-      const rows = presence
-        .all()
-        .filter(([userId]) => names.has(userId)) // heartbeats for ids we do not know are not shown
-        .map(([userId, appAt]) => ({
-          name: names.get(userId),
-          ...presence.view(userId),
-          status: presenceStatus({ appAt, movedAt: monitor.snapshot(userId)?.lastMovedAt ?? null }, at, config),
-        }))
-        .filter((row) => row.status.status !== 'unknown') // no fresh app heartbeat (30 min by default): not listed
-        .map(({ status, ...row }) => ({ ...row, minutesAgo: status.minutesAgo }))
-        .sort((a, b) => a.name.localeCompare(b.name)); // by name, not by activity
+      const rows = [];
+      for (const [userId, appAt] of presence.all()) {
+        if (!names.has(userId)) continue; // heartbeats for ids we do not know are not shown
+        const { status, minutesAgo } = presenceStatus({ appAt, movedAt: monitor.snapshot(userId)?.lastMovedAt ?? null }, at, config);
+        if (status === 'unknown') continue; // no fresh app heartbeat (30 min by default): not listed
+        rows.push({ name: names.get(userId), ...presence.view(userId), minutesAgo });
+      }
+      rows.sort((a, b) => a.name.localeCompare(b.name)); // by name, not by activity
       res.json(rows);
     } catch (err) {
       console.error(`Presence error: ${err.message || err.code}`);
