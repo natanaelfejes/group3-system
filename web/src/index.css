@@ -26,6 +26,13 @@
     outline-offset: 2px;
   }
 
+  /* Soft colour changes everywhere (hover, focus, active nav link, toggles, table rows) */
+  a, button, input, select, textarea, summary, tbody > tr {
+    transition-property: color, background-color, border-color, box-shadow, outline-color;
+    transition-duration: 150ms;
+    transition-timing-function: var(--ease-soft);
+  }
+
   .dark {
     color-scheme: dark; /* makes the browser's own inputs, dropdowns and scrollbars dark too */
     --color-white: oklch(21% 0 0); /* used for the cards */
@@ -48,6 +55,7 @@
   /* The white box with a border, used for the sidebar, the dashboard tiles and so on */
   .card {
     @apply rounded-xl border border-neutral-200 bg-white;
+    animation: rise 280ms var(--ease-soft) var(--d, 0ms) backwards; /* every card rises in once, on mount */
   }
 
   /* The small grey title in capitals at the top of a box, like "DESK CONTROL" */
@@ -111,7 +119,6 @@
   from { stroke-dasharray: 0 999; }
 }
 @layer utilities {
-  .rise { animation: rise 300ms var(--ease-soft) var(--d, 0ms) backwards; }
   .fade-in { animation: fade 300ms var(--ease-soft) var(--d, 0ms) backwards; }
   .page-fade { animation: fade 200ms var(--ease-soft); }
   .grow-y { transform-box: fill-box; transform-origin: bottom; animation: grow-y 400ms var(--ease-soft) var(--d, 0ms) backwards; }
@@ -125,4 +132,22 @@
     animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Table rows fade in on mount, staggered by at most 200 ms. Popups: backdrop fades, panel scales in. */
+@layer utilities {
+  tbody > tr { animation: fade 250ms var(--ease-soft) var(--d, 0ms) backwards; }
+  tbody > tr:nth-child(2) { --d: 25ms; }
+  tbody > tr:nth-child(3) { --d: 50ms; }
+  tbody > tr:nth-child(4) { --d: 75ms; }
+  tbody > tr:nth-child(5) { --d: 100ms; }
+  tbody > tr:nth-child(6) { --d: 125ms; }
+  tbody > tr:nth-child(7) { --d: 150ms; }
+  tbody > tr:nth-child(8) { --d: 175ms; }
+  tbody > tr:nth-child(n + 9) { --d: 200ms; }
+  dialog.card[open] { animation: pop 200ms var(--ease-soft); }
+  dialog[open]::backdrop { animation: fade 200ms var(--ease-soft); }
+}
+@keyframes pop {
+  from { opacity: 0; scale: 0.98; }
 }
