@@ -68,6 +68,7 @@ async function moveDeskMm(deskId: string, positionMm: number) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ position_mm: positionMm }),
   })
+  if (res.status === 409) throw new Error('Your desk is switched off by maintenance.')
   if (!res.ok) throw new Error(`The desk did not move (${res.status}).`)
 }
 

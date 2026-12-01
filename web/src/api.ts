@@ -9,7 +9,9 @@ export type DeskData = {
   }
   usage: { activationsCounter: number; sitStandCounter: number }
   // newest first
-  lastErrors?: { time_s: number; errorCode: number }[]
+  lastErrors?: { time_s: number; errorCode: number; fixed: boolean }[]
+  // switched off by maintenance
+  poweredOff?: boolean
 }
 
 async function get<T>(path: string): Promise<T> {
@@ -35,3 +37,14 @@ export function getDesk(id: string): Promise<DeskData> {
 export function deskStatus({ state }: DeskData): string {
   return state.status === 'Normal' ? 'Ok' : 'Error'
 }
+
+async function send(method: string, path: string, body: unknown) {
+  const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  if (!response.ok) throw new Error(`${path} answered ${response.status}`)
+}
+
+// Maintenance: marks every error the desk reports right now as fixed.
+export const markErrorsFixed = (id: string) => send('POST', `/api/desks/${encodeURIComponent(id)}/errors/fixed`, {})
+
+// Maintenance: switches the desk off or on. While off, moving it answers 409.
+export const setDeskPower = (id: string, on: boolean) => send('PUT', `/api/desks/${encodeURIComponent(id)}/power`, { on })

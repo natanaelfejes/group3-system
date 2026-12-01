@@ -5,12 +5,17 @@ import {useParams} from "react-router";
 import DeskStateTag from "./components/DeskStateTag.tsx";
 import {ListTable} from "../../components/ListTable.tsx";
 import DeskError from "../../../Model/DeskError.ts"
-import {deskStatus, getDesk, type DeskData} from "../../api.ts";
+import {ConfirmPopup} from "./components/ConfirmPopup.tsx";
+import {deskStatus, getDesk, markErrorsFixed, setDeskPower, type DeskData} from "../../api.ts";
 
 export function MaintenanceDeskPage() {
     const { id } = useParams();
     const [loadedDesk, setLoadedDesk] = useState<DeskData | null>(null);
     const [failedId, setFailedId] = useState<string | undefined>();
+    const [openPopup, setOpenPopup] = useState<boolean>(false);
+    const [busy, setBusy] = useState<boolean>(false);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const [reloads, setReloads] = useState<number>(0);
 
     useEffect(() => {
         if (!id) return;
@@ -19,7 +24,7 @@ export function MaintenanceDeskPage() {
             .then((loaded) => { if (!ignore) setLoadedDesk(loaded); })
             .catch(() => { if (!ignore) setFailedId(id); });
         return () => { ignore = true; };
-    }, [id]);
+    }, [id, reloads]);
 
     // loadedDesk can still be the previous desk right after the route changes
     const desk = loadedDesk?.id === id ? loadedDesk : null;
@@ -27,10 +32,25 @@ export function MaintenanceDeskPage() {
         return <p className="text-sm text-neutral-500">{failedId === id ? "Could not load this desk." : "Loading..."}</p>;
     }
 
+    // Runs a maintenance action, then reloads the desk so the page shows the new state
+    const act = async (action: () => Promise<void>) => {
+        setBusy(true);
+        setActionError(null);
+        try {
+            await action();
+            setReloads((n) => n + 1);
+        } catch {
+            setActionError("That did not work. Try again.");
+        } finally {
+            setBusy(false);
+        }
+    };
+    const openErrors = (desk.lastErrors ?? []).filter((error) => !error.fixed).length;
     const status = deskStatus(desk);
-    const deskErrors = (desk.lastErrors ?? []).map((error) => new DeskError(`${error.time_s} s`, error.errorCode));
+    const deskErrors = (desk.lastErrors ?? []).map((error) => new DeskError(`${error.time_s} s`, error.errorCode, error.fixed ? "Fixed" : "Open"));
     const last = desk.lastErrors?.[0];
     const lastErrorText = last ? `Latest: code ${last.errorCode} at ${last.time_s} s.` : "No errors recorded.";
+    const poweredOff = desk.poweredOff === true;
     const deskProps = new Map<string, string>([
         ["Manufacturer", desk.config.manufacturer],
         ["Current Height", `${desk.state.position_mm / 10} cm`],
@@ -40,11 +60,29 @@ export function MaintenanceDeskPage() {
 
     return (
         <>
+            {openPopup && (
+                <ConfirmPopup
+                    deskName={desk.config.name}
+                    onCancel={() => setOpenPopup(false)}
+                    onConfirm={() => { setOpenPopup(false); void act(() => setDeskPower(desk.id, false)); }}
+                />
+            )}
             <PageHeader title={desk.config.name} description={desk.id}>
-                <DeskStateTag deskState={status} />
+                <div className="flex justify-between align-center w-1/3 md:w-1/5" >
+                    <DeskStateTag deskState={poweredOff ? "Offline" : status} />
+                    <button type="button" className="btn flex-1 md:flex-none" disabled={busy || openErrors === 0}
+                            onClick={() => void act(() => markErrorsFixed(desk.id))}>
+                        {busy ? "Working..." : "Mark as fixed"}
+                    </button>
+                    <button type="button" className="btn flex-1 md:flex-none" disabled={busy}
+                            onClick={() => poweredOff ? void act(() => setDeskPower(desk.id, true)) : setOpenPopup(true)}>
+                        {poweredOff ? "Power on" : "Power off"}
+                    </button>
+                </div>
             </PageHeader>
+            {actionError && <p className="text-sm text-red-700">{actionError}</p>}
             <div className="w-full flex-col  justify-between" >
-                {status !== "Ok" && (
+                {status !== "Ok" && openErrors > 0 && (
                     <div className="card py-3.5 px-2 md:w-full w-full" >
                         <p>Desk reports a fault. {lastErrorText}</p>
                     </div>
@@ -61,7 +99,7 @@ export function MaintenanceDeskPage() {
                         </div>
                     </Section>
                     <Section title={"Errors"} className="order-2 md:order-none" >
-                        <p>{desk.lastErrors?.length ?? 0} on record. {lastErrorText}</p>
+                        <p>{openErrors} open, {(desk.lastErrors?.length ?? 0) - openErrors} fixed. {lastErrorText}</p>
                     </Section>
                 </div>
                 <Section title="Error History" className=" md:col-span-2 md:block md:mt-5.5" >
