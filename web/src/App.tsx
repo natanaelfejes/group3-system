@@ -4,7 +4,7 @@ import { Layout } from './components/Layout.tsx'
 import { pagesFor } from './navigation.ts'
 import { useActivityHeartbeat } from './presence.ts'
 import { LoginPage } from './pages/LoginPage.tsx'
-import {Route, Routes} from "react-router";
+import {Navigate, Route, Routes} from "react-router";
 
 function App() {
   const [user, setUser] = useState<User | null>(loadUser)
@@ -43,13 +43,11 @@ function App() {
     <Layout user={user} pages={pages} currentPath={page.path} onLogout={handleLogout}>
       <Routes>
         {pages.length != 0 ? pages.map((page) => {
-          if(page.isIndex) {
-            return (<Route index path={page.path} Component={page.Component}/>);
-          }
-
-          return (<Route path={page.path} Component={page.Component}/>)
+          return (<Route key={page.path} path={page.path} Component={page.Component}/>)
         }) : <></>
         }
+        {/* "/" and unknown URLs: an index route with a path never matched "/", so the page was empty */}
+        <Route path="*" element={<Navigate to={pages.find((p) => p.isIndex)?.path ?? pages[0].path} replace />} />
       </Routes>
     </Layout>
       </>
