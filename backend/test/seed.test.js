@@ -1,0 +1,113 @@
+// Tests for scripts/seed-demo.js: the generator (no database) and the command (needs TEST_DATABASE_URL, see health.test.js).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import pg from 'pg';
+import { testDbProblem } from './testDb.js';
+import { generateRows, rng, PERSONAS } from '../scripts/seed-demo.js';
+import { buildStats } from '../src/services/insights.js';
+
+const END = new Date(2026, 10, 27, 18).getTime(); // Friday 27 Nov 2026, 18:00 local
+const gen = (persona, seed = 1, days = 28) => generateRows({ persona, days, endMs: END, random: rng(seed) });
+
+test('seed generator: same seed same rows, another seed other rows', () => {
+  assert.deepEqual(gen('balanced', 5), gen('balanced', 5));
+  assert.notDeepEqual(gen('balanced', 5), gen('balanced', 6));
+});
+
+test('seed generator: weekdays only, inside the workday, never after the end, positions alternate within a day', () => {
+  const rows = gen('balanced');
+  assert.ok(rows.length > 100);
+  for (const r of rows) {
+    const t = r.recorded_at;
+    assert.ok(![0, 6].includes(t.getDay()), `weekend row ${t}`);
+    const h = t.getHours() + t.getMinutes() / 60;
+    assert.ok(h >= 7.6 && h <= 17.4, `row at ${h}`);
+    assert.ok(t.getTime() <= END);
+  }
+  rows.forEach((r, i) => {
+    const prev = rows[i - 1];
+    if (prev && prev.recorded_at.toDateString() === r.recorded_at.toDateString()) assert.notEqual(prev.position, r.position);
+  });
+});
+
+test('seed generator: no row inside the lunch gap, heights are two values +-8 mm', () => {
+  const rows = gen('stander');
+  const mins = (r) => r.recorded_at.getHours() * 60 + r.recorded_at.getMinutes();
+  assert.deepEqual(rows.filter((r) => mins(r) > 12 * 60 + 15 && mins(r) < 12 * 60 + 30), []); // lunch is at least 12:15 to 12:30
+  const spread = (position) => {
+    const h = rows.filter((r) => r.position === position).map((r) => r.height_mm);
+    return Math.max(...h) - Math.min(...h);
+  };
+  assert.ok(spread('sitting') <= 16 && spread('sitting') > 0);
+  assert.ok(spread('standing') <= 16);
+  assert.ok(rows.every((r) => r.height_mm >= 600 && r.height_mm <= 1400));
+});
+
+test('seed generator: personas differ, sit-heavy stands least and stander most, and so do their goals', () => {
+  const goal = (persona) => buildStats(gen(persona), END, 7).recommendation;
+  const stand = (persona) => buildStats(gen(persona), END, 28).days.reduce((s, d) => s + d.standingMin, 0);
+  assert.ok(stand('sit-heavy') < stand('balanced') && stand('balanced') < stand('stander'));
+  assert.ok(goal('sit-heavy').goalMin < goal('balanced').goalMin && goal('balanced').goalMin < goal('stander').goalMin);
+  assert.deepEqual(Object.keys(PERSONAS), ['sit-heavy', 'balanced', 'stander']);
+});
+
+// ===== the command =====
+const DB_URL = process.env.TEST_DATABASE_URL;
+const SKIP = DB_URL ? false : 'TEST_DATABASE_URL is not set (needs a throwaway Postgres on localhost)';
+const SCHEMA = 'seed_test';
+const AUTH = 'seed_test_auth';
+const USER = '55555555-5555-4555-8555-555555555555';
+let db;
+let dbUrl;
+
+before(async () => {
+  if (SKIP) return;
+  const problem = testDbProblem(DB_URL);
+  if (problem) throw new Error(`refusing to drop tables: ${problem}`);
+  const admin = new pg.Client({ connectionString: DB_URL });
+  await admin.connect();
+  await admin.query(`drop schema if exists ${SCHEMA} cascade; drop schema if exists ${AUTH} cascade; create schema ${SCHEMA}; create schema ${AUTH};
+    create table ${AUTH}.users (id uuid primary key default gen_random_uuid());`);
+  await admin.end();
+  dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
+  db = new pg.Pool({ connectionString: DB_URL, options: `-c search_path=${SCHEMA}`, max: 2 });
+  await db.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8').replaceAll('auth.users', `${AUTH}.users`));
+  await db.query(`insert into ${AUTH}.users (id) values ($1)`, [USER]);
+  await db.query(`insert into users (user_id, name, email, role) values ($1, 'Eve', 'e@x.io', 'worker')`, [USER]);
+});
+
+after(async () => {
+  await db?.query(`drop schema if exists ${SCHEMA} cascade; drop schema if exists ${AUTH} cascade`);
+  await db?.end();
+});
+
+const seed = (args, env = { DATABASE_URL: dbUrl }) =>
+  spawnSync(process.execPath, ['scripts/seed-demo.js', ...args], { env: { ...process.env, DATABASE_URL: '', ...env }, encoding: 'utf8' });
+
+test('seed command: refuses without --user or with a bad one, and a dry run needs no database', () => {
+  const none = seed(['--dry-run'], {});
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /--user/);
+  assert.equal(seed(['--user', 'nope', '--dry-run'], {}).status, 1);
+  const dry = seed(['--user', USER, '--dry-run'], {});
+  assert.equal(dry.status, 0);
+  assert.match(dry.stdout, /sit-heavy/);
+  assert.match(dry.stdout, /nothing written/);
+  assert.equal(seed(['--user', USER], {}).status, 1); // no DATABASE_URL
+});
+
+test('seed command: writes rows with heights, refuses to run twice, --replace starts over', { skip: SKIP }, async () => {
+  const run = seed(['--user', USER, '--seed', '3']);
+  assert.equal(run.status, 0, run.stderr);
+  const { rows } = await db.query('select count(*)::int as n, count(height_mm)::int as h from health where user_id = $1', [USER]);
+  assert.ok(rows[0].n > 100);
+  assert.equal(rows[0].h, rows[0].n);
+  const again = seed(['--user', USER]);
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /already has/);
+  assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [USER])).rows[0].n, rows[0].n);
+  assert.equal(seed(['--user', USER, '--seed', '3', '--replace']).status, 0);
+  assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [USER])).rows[0].n, rows[0].n); // same seed, same count
+});
