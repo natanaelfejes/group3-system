@@ -43,7 +43,7 @@ export function ListTable<T extends object>({listItems, tableHeaders, actionElem
                 <tbody>
 
                 {listItems.map((item: T, rowindex: number) => (
-                    <DeskListItem<T> item={item} rowIndex={rowindex} action={actionElement} />
+                    <DeskListItem<T> key={rowindex} item={item} rowIndex={rowindex} action={actionElement} />
                 ))}
                 </tbody>
             </table>

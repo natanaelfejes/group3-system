@@ -41,6 +41,7 @@ create table health (
   user_id uuid not null,
   "position" text not null,
   recorded_at timestamp with time zone not null default now(),
+  height_mm integer null check (height_mm between 600 and 1400),
   constraint health_pkey primary key (health_id),
   constraint health_user_id_fkey foreign key (user_id) references users (user_id) on delete cascade,
   constraint health_position_check check ("position" = any (array['sitting'::text, 'standing'::text]))
@@ -76,3 +77,33 @@ create table routines (
 );
 
 create unique index routines_one_active_per_user on routines (user_id) where is_active;
+
+create table if not exists desk_usage_daily (
+  desk_id uuid not null references desks (desk_id) on delete cascade,
+  day date not null,
+  sit_stand_total integer null,
+  activations_total integer null,
+  error_count integer not null default 0,
+  primary key (desk_id, day)
+);
+
+-- reminder_events: backend/sql/003-reminder-events.sql
+create table if not exists reminder_events (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references users (user_id) on delete cascade,
+  fired_at timestamp with time zone not null,
+  arm_min integer not null,
+  stood_within_10 boolean null,
+  resolved boolean not null default false,
+  unique (user_id, fired_at)
+);
+
+-- presence_intervals: backend/sql/005-presence-intervals.sql
+create table if not exists presence_intervals (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references users (user_id) on delete cascade,
+  started_at timestamp with time zone not null,
+  ended_at timestamp with time zone not null,
+  check (ended_at > started_at)
+);
+create unique index if not exists presence_intervals_user_time on presence_intervals (user_id, started_at);

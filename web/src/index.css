@@ -4,6 +4,11 @@
    setting and ignore the light/dark switch in Settings. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --color-attention: oklch(54% 0.15 58); /* a desk needs someone to look */
+  --color-danger: oklch(52% 0.2 27); /* your action failed, or destroys something */
+}
+
 @layer base {
   body {
     @apply bg-neutral-100 text-neutral-900 antialiased;
@@ -15,6 +20,12 @@
    * when dark mode is on. White turns dark grey, light greys turn dark, and dark greys turn light.
    * If you build new things with white and neutral colours, they work in dark mode automatically.
    */
+  /* One visible keyboard focus style for everything clickable */
+  :focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+
   .dark {
     color-scheme: dark; /* makes the browser's own inputs, dropdowns and scrollbars dark too */
     --color-white: oklch(21% 0 0); /* used for the cards */
@@ -28,6 +39,8 @@
     --color-neutral-700: oklch(82% 0 0);
     --color-neutral-800: oklch(88% 0 0);
     --color-neutral-900: oklch(96% 0 0); /* used for the text */
+    --color-attention: oklch(80% 0.15 70);
+    --color-danger: oklch(72% 0.17 25);
   }
 }
 
@@ -39,14 +52,9 @@
     @apply rounded-xl border border-neutral-200 bg-white;
   }
 
-  /* The small grey title in capitals at the top of a box, like "DESK CONTROL" */
+  /* The small grey title at the top of a box, like "Desk control" */
   .section-title {
-    @apply text-xs font-medium tracking-wider text-neutral-600 uppercase;
-  }
-
-  /* The small rounded grey label, like "Desk 14 · Connected" */
-  .badge {
-    @apply rounded-full bg-neutral-200 px-3 py-1 text-xs;
+    @apply text-sm font-semibold text-neutral-600;
   }
 
   /* Buttons. .btn is the white one with a border (like "▲ Up"), .btn-primary is the dark one (like "Save routine") */
@@ -54,7 +62,57 @@
     @apply rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm hover:bg-neutral-50;
   }
   .btn-primary {
-    @apply rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700;
+    @apply rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-[#fff] hover:bg-blue-700 disabled:opacity-50;
+  }
+  .btn:disabled {
+    @apply opacity-50;
+  }
+
+  /* text-[white], not text-white: white is swapped to a dark colour in dark mode, this button's text must stay light */
+  .btn-danger {
+    @apply rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-[white] transition duration-150 hover:bg-red-800 active:not-disabled:scale-[.97] disabled:opacity-50;
+  }
+
+  /* A coloured dot plus a word. Grey is the default; each colour has one meaning. */
+  .status {
+    @apply inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap;
+  }
+  .status::before {
+    content: '';
+    @apply size-2 shrink-0 rounded-full bg-current;
+  }
+  .status-attention {
+    @apply text-attention;
+  }
+  .status-off {
+    @apply text-neutral-600;
+  }
+  .status-off::before {
+    @apply bg-transparent ring-[1.5px] ring-current ring-inset;
+  }
+  /* Only for a box that is itself the problem. */
+  .tint-attention {
+    @apply border-attention/45;
+    background-color: color-mix(in oklab, var(--color-attention) 6%, var(--color-white));
+  }
+  .tint-danger {
+    @apply border-danger/35;
+    background-color: color-mix(in oklab, var(--color-danger) 6%, var(--color-white));
+  }
+
+  /* Segmented control: the track, and the segments inside it (add .segment-active to the chosen one) */
+  .segmented {
+    @apply inline-flex rounded-lg bg-neutral-100 p-0.5;
+  }
+  .segmented > button {
+    @apply rounded-md px-3 py-1.5 text-sm text-neutral-600;
+  }
+  .segmented > button[aria-pressed='true'] {
+    @apply bg-white font-medium text-neutral-900 shadow-sm;
+  }
+  /* in dark mode "white" is a dark surface close to the track, so the active segment gets a lighter fill and a ring */
+  .dark .segmented > button[aria-pressed='true'] {
+    @apply bg-neutral-300 ring-1 ring-neutral-400 shadow-none;
   }
 
   /* Labels and input boxes in forms */

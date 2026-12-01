@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { ROLE_LABELS, type User } from '../auth.ts'
 import type { Page } from '../navigation.ts'
 import {NavLink} from "react-router";
+import { askLockDetection, canDetectLock, DESK_NOTICE, saveShareActivity, useDeskNoticeSeen, useShareActivity, UUID } from '../presence.ts'
 
 type LayoutProps = {
   user: User
@@ -9,6 +10,34 @@ type LayoutProps = {
   currentPath: string
   onLogout: () => void
   children: ReactNode
+}
+
+// Shown once per person, on any page, before the first heartbeat is sent. Not when sharing is off or the id is no uuid.
+function DeskNotice({ userId }: { userId: string }) {
+  const [seen, close] = useDeskNoticeSeen(userId)
+  const sharing = useShareActivity(userId)
+  if (seen || !sharing || !UUID.test(userId)) return null
+  return (
+    <div role="note" className="flex flex-wrap items-center gap-3 border-b border-neutral-200 px-4 py-3 text-sm md:px-6">
+      <span className="flex-1">{DESK_NOTICE}</span>
+      {canDetectLock && (
+        <button type="button" className="btn" onClick={() => askLockDetection()}>
+          Allow lock detection
+        </button>
+      )}
+      <button type="button" className="btn" onClick={close}>OK</button>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => {
+          saveShareActivity(userId, false)
+          close()
+        }}
+      >
+        Turn off
+      </button>
+    </div>
+  )
 }
 
 // The header and the menu that are around every page once you're logged in.
@@ -19,7 +48,7 @@ export function Layout({ user, pages, currentPath, onLogout, children }: LayoutP
     <div className="flex min-h-screen flex-col">
       <header className="flex items-center justify-between border-b border-neutral-200 bg-white px-4 py-3 md:px-6">
         <div className="flex items-center gap-3">
-          <span className="text-lg font-bold tracking-tight">HEIGHTHUB</span>
+          <span className="text-lg font-bold tracking-tight">HeightHub</span>
           <span className="hidden rounded-full border border-neutral-900 px-2.5 py-0.5 text-xs sm:inline">
             {ROLE_LABELS[user.role]}
           </span>
@@ -31,6 +60,7 @@ export function Layout({ user, pages, currentPath, onLogout, children }: LayoutP
           </button>
         </div>
       </header>
+      <DeskNotice userId={user.user_id} />
 
       {/* Extra space at the bottom on phones, so the bottom menu doesn't cover the page */}
       <div className="h-full flex flex-1 gap-4 p-4 pb-20 md:pb-4">
@@ -51,11 +81,11 @@ export function Layout({ user, pages, currentPath, onLogout, children }: LayoutP
         <main className="h-full min-w-0 flex-1">{children}</main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 flex border-t border-neutral-200 bg-white md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 flex overflow-x-auto border-t border-neutral-200 bg-white md:hidden">
           {pages.map((page) => {
                   if(page.isTopLevel) {
                       return (<NavLink to={page.path} key={page.path}
-                                       className={page.path === currentPath ? 'nav-link nav-link-active' : 'nav-link'}>
+                                       className={page.path === currentPath ? 'tab-link tab-link-active whitespace-nowrap' : 'tab-link whitespace-nowrap'}>
                           <page.icon/>
                           {page.label}
                       </NavLink>);

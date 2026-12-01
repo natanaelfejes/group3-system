@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as simulator from '../services/deskSimulatorClient.js';
+import { createStuckWatch } from '../services/stuckWatch.js';
 
 // ===== Desk endpoints: /api/desks/... =====
 // The Pico W and the website call these.
@@ -10,6 +11,9 @@ import * as simulator from '../services/deskSimulatorClient.js';
 // That handler picks the status code (400, 404, 502, 503 or 500) and sends {"error": "..."},
 // so the routes don't have to. A catch block must always call next(err), otherwise the request hangs.
 export const desksRouter = Router();
+
+// Desks that did not reach their last target in time, read by GET /api/maintenance/anomalies.
+export const stuckWatch = createStuckWatch(async (mac) => (await simulator.getDeskState(mac)).position_mm);
 
 // List all desk ids
 desksRouter.get('/', async (_req, res, next) => {
@@ -70,7 +74,10 @@ desksRouter.get('/:deskId/errors', async (req, res, next) => {
 // Answers with the height the desk will actually go to.
 desksRouter.put('/:deskId/position', async (req, res, next) => {
   try {
-    const accepted = await simulator.setDeskPosition(req.params.deskId, req.body?.position_mm);
+    const id = req.params.deskId;
+    const startMm = await simulator.getDeskState(id).then((s) => s.position_mm, () => null); // best effort, for the stuck check
+    const accepted = await simulator.setDeskPosition(id, req.body?.position_mm);
+    if (Number.isFinite(startMm)) stuckWatch.watch(id.toLowerCase(), startMm, accepted);
     res.json({ position_mm: accepted });
   } catch (err) {
     next(err);
