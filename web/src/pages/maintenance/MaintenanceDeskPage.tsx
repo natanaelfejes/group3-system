@@ -78,7 +78,7 @@ export function MaintenanceDeskPage() {
                 </div>
                 <Section title="Error History" className=" md:col-span-2 md:block md:mt-5.5" >
                     {deskErrors.length === 0 && <p className="text-sm text-neutral-500">No errors.</p>}
-                    <ListTable<Error> listItems={deskErrors} tableHeaders={deskErrors.length != 0 ? Object.keys(deskErrors[0]): []}
+                    <ListTable<DeskError> listItems={deskErrors} tableHeaders={deskErrors.length != 0 ? Object.keys(deskErrors[0]): []}
                     />
                 </Section>
             </div>
