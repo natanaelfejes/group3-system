@@ -95,8 +95,10 @@ const MIN_MM = 680
 const MAX_MM = 1320
 const STEP_MM = 50
 const DESK_POLL_MS = 3000
+const ARRIVED_MM = 10 // within 1 cm counts as there
+const OFF_TEXT = 'Desk is switched off by maintenance.'
 const MOVING_POLL_MS = 500 // while a move is in progress
-const MOVE_GIVE_UP_MS = 10000 // stop waiting for the desk to arrive
+const MOVE_GIVE_UP_MS = 30000 // stop waiting for the desk to arrive
 
 type DeskInfo = { name: string; mm: number; poweredOff: boolean }
 
@@ -104,6 +106,7 @@ type DeskInfo = { name: string; mm: number; poweredOff: boolean }
 function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo | 'offline' | null {
   const [stored, setStored] = useState<{ deskId: string; info: DeskInfo | 'offline' } | null>(null)
   useEffect(() => {
+    if (!deskId) return
     const controller = new AbortController()
     let latest = 0
     async function load() {
@@ -143,7 +146,7 @@ function DeskControl({ deskId }: { deskId: string }) {
   // Forget the target once the desk is there, or after a while if it never gets there
   useEffect(() => {
     if (target === null) return
-    if (desk && Math.abs(desk.mm - target) <= 2) {
+    if (desk && Math.abs(desk.mm - target) <= ARRIVED_MM) {
       setTarget(null)
       return
     }
@@ -161,6 +164,7 @@ function DeskControl({ deskId }: { deskId: string }) {
       setTarget(next)
       setMoves((n) => n + 1)
     } catch (err) {
+      setTarget(null)
       setError(err instanceof Error ? err.message : 'The desk did not move.')
     } finally {
       setBusy(false)
@@ -174,7 +178,7 @@ function DeskControl({ deskId }: { deskId: string }) {
       <div className="text-center md:text-left">
         <p className="text-xs text-neutral-600">{desk.name}</p>
         <p className="my-1 text-5xl font-bold tabular-nums">{(desk.mm / 10).toFixed(1)} cm</p>
-        {target !== null && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
+        {target !== null && !error && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
         {desk.poweredOff && <p className="text-sm text-neutral-600">Your desk is switched off by maintenance.</p>}
         {error && <p className="text-sm text-neutral-600">{error}</p>}
       </div>
@@ -242,6 +246,19 @@ function HealthCard({ state }: { state: HealthState }) {
   const stats = useStats(userId, 7)
   // previousMm changes after each move, so reload the heights when the desk position changes
   const heights = useHeights(userId, state.kind === 'ok' ? state.health.position : null)
+  // Same live desk reading as DeskControl: switched-off flag and the height the move is waiting for
+  const deskId = state.kind === 'ok' ? state.health.deskId : null
+  const [moves, setMoves] = useState(0)
+  const [target, setTarget] = useState<number | null>(null)
+  const found = useDesk(deskId ?? '', moves, target === null ? DESK_POLL_MS : MOVING_POLL_MS)
+  const desk = found && found !== 'offline' ? found : null
+  const poweredOff = desk?.poweredOff === true
+  const moving = target !== null && !(desk && Math.abs(desk.mm - target) <= ARRIVED_MM) // else it has arrived
+  useEffect(() => {
+    if (target === null) return
+    const timer = setTimeout(() => setTarget(null), MOVE_GIVE_UP_MS)
+    return () => clearTimeout(timer)
+  }, [target])
 
   if (state.kind === 'loading')
     return <div className="h-32 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
@@ -254,7 +271,10 @@ function HealthCard({ state }: { state: HealthState }) {
     setMoveError(null)
     try {
       await moveDeskMm(health.deskId, mm)
+      setTarget(mm)
+      setMoves((n) => n + 1)
     } catch (err) {
+      setTarget(null)
       setMoveError(err instanceof Error ? err.message : 'The desk did not move.')
     } finally {
       setBusy(false)
@@ -272,8 +292,8 @@ function HealthCard({ state }: { state: HealthState }) {
     <button
       type="button"
       className={primary ? 'btn-primary' : 'btn'}
-      disabled={busy || !health.deskId}
-      title={health.deskId ? undefined : 'No desk is assigned to you'}
+      disabled={busy || !health.deskId || poweredOff}
+      title={poweredOff ? OFF_TEXT : health.deskId ? undefined : 'No desk is assigned to you'}
       onClick={() => move(health.standHeightMm)}
     >
       Stand now
@@ -316,7 +336,8 @@ function HealthCard({ state }: { state: HealthState }) {
             <button
               key={label}
               type="button"
-              disabled={busy}
+              disabled={busy || poweredOff}
+              title={poweredOff ? OFF_TEXT : undefined}
               onClick={() => move(mm)}
               className="px-2 py-2 text-center hover:bg-neutral-50 disabled:opacity-50"
             >
@@ -331,10 +352,10 @@ function HealthCard({ state }: { state: HealthState }) {
       )}
       {sharing && <p className="text-xs text-neutral-600">Your admin can see whether you are active.</p>}
       {/* Always there: standing up on demand does not need a reminder */}
-      {(!standDue || moveError) && (
+      {(!standDue || moveError || moving) && (
         <div className="flex flex-wrap items-center gap-3">
           {!standDue && standNow(false)}
-          {moveError && <p className="text-sm text-neutral-600">{moveError}</p>}
+          {moveError ? <p className="text-sm text-neutral-600">{moveError}</p> : moving && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
         </div>
       )}
     </div>
