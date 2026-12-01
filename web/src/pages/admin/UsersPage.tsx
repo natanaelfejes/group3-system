@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, createUser, deleteUser, getDesks, getUsers, updateUser, type DbDesk, type UserWithDesk } from '../../api/users.ts'
 import { ROLES, ROLE_LABELS, type Role } from '../../auth.ts'
 import { Modal } from '../../components/Modal.tsx'
+import { ConfirmPopup } from '../maintenance/components/ConfirmPopup.tsx'
 import { StatusTile } from '../../components/StatusTile.tsx'
 import { PageHeader } from '../../components/PageHeader.tsx'
 import { Section } from '../../components/Section.tsx'
@@ -83,13 +84,13 @@ export function UsersPage({ user: me }: PageProps) {
 
   return (
     <>
-      <PageHeader title="Users" description="Create accounts, set roles and assign desks." />
+      <PageHeader title="Users" description="Set roles and assign desks. Accounts appear after Google sign-in." />
 
       {unavailable && !users ? (
         <p className="card p-5 text-sm text-neutral-600">User management is not available right now ({error})</p>
       ) : (
-      <div className="grid gap-4">
-        {error && <p role="alert" className="rounded-lg bg-neutral-100 p-3 text-sm">{error}</p>}
+      <div className="grid grid-cols-1 gap-4">
+        {error && <p role="alert" className="rounded-lg border tint-danger p-3 text-sm text-danger">{error}</p>}
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {['Users', 'Desks', 'Assigned desks', 'Free desks'].map((label, i) => (
             <StatusTile key={label} label={label} value={counts ? String(counts[i]) : undefined} />
@@ -110,17 +111,19 @@ export function UsersPage({ user: me }: PageProps) {
             </div>
           }
         >
+          <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="section-title bg-neutral-100">
-              <tr>
-                {['Name', 'Email', 'Role', 'Assigned desk', 'Actions'].map((heading) => (
-                  <th key={heading} className="px-3 py-2 font-medium">{heading}</th>
+            <thead>
+              <tr className="border-b border-neutral-200 text-xs font-medium text-neutral-600">
+                {['Name', 'Email', 'Role', 'Assigned desk'].map((heading) => (
+                  <th key={heading} className="px-3 py-3 font-medium">{heading}</th>
                 ))}
+                <th className="px-3 py-3"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {shown.map((user) => (
-                <tr key={user.user_id} className="border-b border-neutral-200 last:border-b-0">
+                <tr key={user.user_id} className="border-b border-neutral-200">
                   <td className="px-3 py-3">{user.name}</td>
                   <td className="px-3 py-3 text-neutral-600">{user.email}</td>
                   <td className="px-3 py-3">
@@ -147,13 +150,13 @@ export function UsersPage({ user: me }: PageProps) {
                       {deskOptions(desks, user.desk_id)}
                     </select>
                   </td>
-                  <td className="px-3 py-3">
+                  <td className="px-3 py-3 text-right">
                     {user.user_id === me.user_id ? (
                       <span className="text-xs text-neutral-500">{OWN_ROW}</span>
                     ) : (
                     <button
                       type="button"
-                      className="btn"
+                      className="btn text-danger"
                       aria-label={`Delete ${user.name}`}
                       disabled={busy.includes(user.user_id)}
                       onClick={() => setToDelete(user)}
@@ -166,6 +169,7 @@ export function UsersPage({ user: me }: PageProps) {
               ))}
             </tbody>
           </table>
+          </div>
           {users && shown.length === 0 && (
             <p className="py-6 text-center text-sm text-neutral-500">{users.length === 0 ? 'No users yet.' : 'No users match your search.'}</p>
           )}
@@ -174,23 +178,17 @@ export function UsersPage({ user: me }: PageProps) {
       )}
 
       {toDelete && (
-        <Modal title={`Delete ${toDelete.name}?`} onClose={() => setToDelete(null)}>
-          <p className="text-sm">Their presets, routines and health history are deleted too.</p>
-          <div className="mt-4 flex justify-end gap-2">
-            <button type="button" className="btn" onClick={() => setToDelete(null)}>Cancel</button>
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => {
-                const { user_id } = toDelete
-                setToDelete(null)
-                change(user_id, () => deleteUser(user_id))
-              }}
-            >
-              Delete
-            </button>
-          </div>
-        </Modal>
+        <ConfirmPopup
+          title={`Delete ${toDelete.name}?`}
+          body="Their presets, routines and health history are deleted too."
+          confirmLabel="Delete user"
+          onCancel={() => setToDelete(null)}
+          onConfirm={() => {
+            const { user_id } = toDelete
+            setToDelete(null)
+            change(user_id, () => deleteUser(user_id))
+          }}
+        />
       )}
 
       {newUserOpen && (
@@ -256,7 +254,7 @@ function NewUserModal({ desks, onClose, onCreated }: { desks: DbDesk[]; onClose:
             {deskOptions(desks, null)}
           </select>
         </div>
-        {error && <p role="alert" className="rounded-lg bg-neutral-100 p-3 text-sm">{error}</p>}
+        {error && <p role="alert" className="rounded-lg border tint-danger p-3 text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn-primary" disabled={saving}>Create user</button>

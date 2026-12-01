@@ -19,7 +19,7 @@ const summary = (t: Tile) =>
 
 // The dot is neutral: blue is kept for Standing. Filled = at the desk, hollow = away or on a break.
 function PresenceDot({ presence }: { presence: Tile['presence'] }) {
-  if (presence === 'not sharing' || presence === 'free') return null
+  if (presence === 'not sharing' || presence === 'unavailable' || presence === 'free') return null
   return <span className={`size-2 shrink-0 rounded-full ${presence === 'at desk' ? 'bg-neutral-900' : 'ring-[1.5px] ring-neutral-600 ring-inset'}`} aria-hidden />
 }
 
@@ -98,7 +98,7 @@ export function DeskMap({ tiles }: { tiles: Tile[] }) {
               <span className="flex w-full items-center gap-1.5 text-xs text-neutral-600">
                 <PresenceDot presence={t.presence} />
                 {presenceText(t)}
-                <span className="ml-auto tabular-nums">{t.movedMinAgo === null ? 'No data' : `moved ${ago(t.movedMinAgo)}`}</span>
+                <span className="ml-auto tabular-nums">{t.presence === 'unavailable' ? '' : t.movedMinAgo === null ? 'No data' : `moved ${ago(t.movedMinAgo)}`}</span>
               </span>
             </button>
           </li>

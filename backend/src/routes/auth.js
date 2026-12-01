@@ -37,17 +37,17 @@ authRouter.get("/auth/callback", async (req, res) => {
     const code = req.query.code;
 
     if(typeof code !== 'string') {
-        return res.redirect(`${config.client.url ?? ''}/login?error=oauth`); // Routes should be adjusted later to fit the application structure
+        return res.redirect(`${config.client.url ?? ''}/login?error=oauth`);
     }
 
     const { error } = await req.supabase.auth.exchangeCodeForSession(code);
 
     if (error) {
-        return res.redirect(`${config.client.url ?? ''}/login?error=oauth`); // Routes should be adjusted later to fit the application structure
+        return res.redirect(`${config.client.url ?? ''}/login?error=oauth`);
     }
 
     // Session cookies have been written automatically.
-    return res.redirect(`${config.client.url ?? ''}/dashboard`); // Routes should be adjusted later to fit the application structure
+    return res.redirect(`${config.client.url ?? ''}/dashboard`);
 })
 
 export async function requireAuth(req, res, next) {

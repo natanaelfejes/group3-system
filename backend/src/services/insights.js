@@ -71,7 +71,7 @@ export function streak(days, goalMin) {
 export function rhythmProfile(healthRows, fromMs, nowMs, strengthMin = 60, desk = null) {
   const stand = new Array(24).fill(0);
   const total = new Array(24).fill(0);
-  for (const p of periods(healthRows, fromMs, nowMs, nowMs))
+  for (const p of periods(healthRows, fromMs, nowMs, nowMs, MAX_PERIOD_MIN, desk))
     for (let t = p.a; t < p.b; ) {
       const d = new Date(t);
       const nextHour = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1).getTime();
