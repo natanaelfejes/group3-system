@@ -7,7 +7,8 @@ import {
   askNotifications,
   beep,
   canAskNotifications,
-  notifyStand,
+  notifyReminder,
+  primeAudio,
   reminderAppeared,
   setSoundEnabled,
   setTitleAlert,
@@ -253,18 +254,20 @@ function HealthCard({ state }: { state: HealthState }) {
 
   const [sound, setSound] = useState(soundEnabled)
   const [canAsk, setCanAsk] = useState(canAskNotifications)
-  const reminderNow = state.kind === 'ok' ? state.health.reminder : null
-  const prevReminder = useRef<typeof reminderNow>(null)
+  const prevAction = useRef<'stand' | 'sit' | null>(null)
   useEffect(() => {
-    const standNow = reminderNow?.action === 'stand'
-    if (reminderAppeared(prevReminder.current, reminderNow) && standNow) {
-      notifyStand(reminderNow.minutesInPosition)
+    if (state.kind !== 'ok') return // a failed or loading poll must not reset the transition check
+    const reminder = state.health.reminder
+    const action = reminder?.action ?? null
+    // A page load with a reminder already active alerts once on purpose: a returning user should be told.
+    if (reminder && reminderAppeared(prevAction.current, action)) {
+      notifyReminder(reminder.action, reminder.minutesInPosition)
       if (soundEnabled()) beep()
     }
-    prevReminder.current = reminderNow
-    setTitleAlert(standNow)
-    return () => setTitleAlert(false)
-  }, [reminderNow])
+    if (action !== prevAction.current) setTitleAlert(action)
+    prevAction.current = action
+  }, [state])
+  useEffect(() => () => setTitleAlert(null), [])
 
   if (state.kind === 'loading')
     return <div className="h-32 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
@@ -304,7 +307,7 @@ function HealthCard({ state }: { state: HealthState }) {
   )
   const standDue = reminder?.action === 'stand'
   return (
-    <div className="mt-2 flex flex-col gap-4">
+    <div className="mt-2 flex flex-col gap-4" onClick={primeAudio}>
       {reminder && (
         <div
           role="status"
@@ -361,6 +364,7 @@ function HealthCard({ state }: { state: HealthState }) {
             type="button"
             className="btn"
             onClick={() => {
+              primeAudio()
               askNotifications()
               setCanAsk(false)
             }}
@@ -373,6 +377,7 @@ function HealthCard({ state }: { state: HealthState }) {
           className="btn"
           aria-pressed={sound}
           onClick={() => {
+            primeAudio()
             setSoundEnabled(!sound)
             setSound(!sound)
           }}

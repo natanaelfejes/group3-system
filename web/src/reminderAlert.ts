@@ -1,10 +1,9 @@
 // Alerts for the stand-up reminder: transition check, notification, beep, tab title, sound setting.
 
 const SOUND_KEY = 'reminderSound'
-const TITLE_PREFIX = '(Stand up) '
 
-// True only when a reminder appears (none before, one now), not on every poll.
-export const reminderAppeared = (before: unknown, now: unknown): boolean => !before && !!now
+// True only when a reminder appears or changes action (e.g. stand to sit), not on every poll.
+export const reminderAppeared = (before: string | null, now: string | null): boolean => !!now && before !== now
 
 export function soundEnabled(): boolean {
   try {
@@ -22,16 +21,26 @@ export function setSoundEnabled(on: boolean) {
   }
 }
 
-// A short soft beep. Silent if the browser does not allow audio yet.
+// One shared context, made and resumed from a click (browsers block audio before a user gesture).
+let ctx: AudioContext | null = null
+export function primeAudio() {
+  try {
+    ctx ??= new AudioContext()
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
+  } catch {
+    // no audio
+  }
+}
+
+// A short soft beep. Silent unless the context was primed and is running.
 export function beep() {
   try {
-    const ctx = new AudioContext()
+    if (!ctx || ctx.state !== 'running') return
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
     gain.gain.value = 0.1
     osc.frequency.value = 660
     osc.connect(gain).connect(ctx.destination)
-    osc.onended = () => void ctx.close()
     osc.start()
     osc.stop(ctx.currentTime + 0.3)
   } catch {
@@ -41,14 +50,24 @@ export function beep() {
 
 export const canAskNotifications = () => 'Notification' in window && Notification.permission === 'default'
 
+// Promise form, or the old callback form (old Safari)
 export function askNotifications() {
-  if (canAskNotifications()) void Notification.requestPermission().catch(() => {})
+  try {
+    if (!canAskNotifications()) return
+    const r = Notification.requestPermission(() => {}) as Promise<NotificationPermission> | undefined
+    void r?.catch?.(() => {})
+  } catch {
+    // not allowed
+  }
 }
 
-export function notifyStand(minutes: number) {
+export function notifyReminder(action: 'stand' | 'sit', minutes: number) {
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted') return
-    const n = new Notification('Time to stand up', { body: `Sitting for ${minutes} min. Click to raise your desk.` })
+    const n =
+      action === 'stand'
+        ? new Notification('Time to stand up', { body: `Sitting for ${minutes} min. Time to stand up.` })
+        : new Notification('Time to sit down', { body: `Standing for ${minutes} min. Time to sit down.` })
     n.onclick = () => {
       window.focus()
       n.close()
@@ -58,8 +77,8 @@ export function notifyStand(minutes: number) {
   }
 }
 
-// Adds or removes the title prefix; safe to call repeatedly.
-export function setTitleAlert(active: boolean) {
-  const bare = document.title.startsWith(TITLE_PREFIX) ? document.title.slice(TITLE_PREFIX.length) : document.title
-  document.title = active ? TITLE_PREFIX + bare : bare
+// Sets the title prefix for the active reminder (null clears it); safe to call repeatedly.
+export function setTitleAlert(action: 'stand' | 'sit' | null) {
+  const bare = document.title.replace(/^\((Stand up|Sit down)\) /, '')
+  document.title = action ? `(${action === 'stand' ? 'Stand up' : 'Sit down'}) ${bare}` : bare
 }
