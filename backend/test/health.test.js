@@ -330,7 +330,7 @@ dbTest('health reminder: with no routine the sit limit follows the person own si
   await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '25 minutes')`, [D]);
   const body = await (await get(url, `/api/health/${D}`)).json();
   assert.equal(body.reminder?.limitMinutes, 20);
-  assert.equal(body.reminder?.source, 'default');
+  assert.equal(body.reminder?.source, 'personal');
   // the limit is cached for 10 min per user: more data does not change it at once
   for (const d of [4, 5, 6, 7, 8]) for (const [pos, h, m] of [['sitting', 9, 0], ['standing', 10, 0], ['sitting', 11, 0], ['standing', 12, 0]])
     await db.query('insert into health (user_id, position, recorded_at) values ($1, $2, $3)', [D, pos, new Date(ago(d, h).getTime() + m * 60_000)]);
