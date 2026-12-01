@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 const STORAGE_PREFIX = 'heighthub.shareActivity.'
 const CHANGED = 'heighthub:share-activity'
 
-// How often we send a heartbeat, in ms. Only when there was input since the last one.
+// How often we send a heartbeat, in ms. Sent with the state (active, idle or locked).
 export const HEARTBEAT_MS = 30_000
 // Input events are noted at most this often, so mousemove costs next to nothing.
 const NOTE_EVERY_MS = 1000
@@ -59,19 +59,49 @@ export function useShareActivity(userId: string | undefined): boolean {
   return loadShareActivity(userId)
 }
 
-// While the switch is on and a user is logged in, tells the backend every 30 s that the user used the app.
+// Screen-lock detection (Chromium only). It is used only when the permission was already granted
+// (Settings has the button), so the heartbeat never opens a prompt by itself.
+type Detector = { userState: 'active' | 'idle'; screenState: 'locked' | 'unlocked'; start(o: object): Promise<void> }
+type DetectorCtor = { new (): Detector; requestPermission(): Promise<string> }
+const IdleDetectorApi = (window as unknown as { IdleDetector?: DetectorCtor }).IdleDetector
+
+export const canDetectLock = IdleDetectorApi !== undefined
+
+export async function requestLockDetection(): Promise<boolean> {
+  try {
+    return (await IdleDetectorApi?.requestPermission()) === 'granted'
+  } catch {
+    return false
+  }
+}
+
+async function startLockDetector(): Promise<Detector | null> {
+  if (!IdleDetectorApi) return null
+  try {
+    const status = await navigator.permissions.query({ name: 'idle-detection' as PermissionName })
+    if (status.state !== 'granted') return null
+    const detector = new IdleDetectorApi()
+    await detector.start({ threshold: 60_000 })
+    return detector
+  } catch {
+    return null
+  }
+}
+
+// While the switch is on and a user is logged in, tells the backend every 30 s whether the app was used lately
+// (active), not (idle), or the screen is locked.
 // It only remembers THAT something happened and when: never which key, any text or any coordinates.
 export function useActivityHeartbeat(userId: string | undefined) {
   const on = useShareActivity(userId)
   useEffect(() => {
     if (!on || !userId || !UUID.test(userId)) return // the demo login ids are not uuids
-    let sawInput = false
+    let lastInput = Date.now()
     let lastNoted = 0
     const note = () => {
       const now = Date.now()
       if (now - lastNoted < NOTE_EVERY_MS) return
       lastNoted = now
-      sawInput = true
+      lastInput = now
     }
     const onVisible = () => {
       if (document.visibilityState === 'visible') note()
@@ -80,14 +110,22 @@ export function useActivityHeartbeat(userId: string | undefined) {
     for (const name of events) window.addEventListener(name, note, { passive: true, capture: true })
     document.addEventListener('visibilitychange', onVisible)
 
+    // "active" if there was input in the last 60 s, else "idle"; "locked" only from the detector
+    let detector: Detector | null = null
+    let stopped = false
+    startLockDetector().then((d) => {
+      if (stopped) return
+      detector = d
+    })
+
     const timer = setInterval(() => {
-      if (!sawInput) return
-      sawInput = false
+      const locked = detector?.screenState === 'locked'
+      const state = locked ? 'locked' : Date.now() - lastInput < 60_000 ? 'active' : 'idle'
       if (!loadShareActivity(userId)) return // never send for a person whose own switch is not on
       fetch('/api/presence/heartbeat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId }),
+        body: JSON.stringify({ userId, state }),
         keepalive: true,
       }).catch(() => {}) // a missed heartbeat is fine, the next one follows
     }, HEARTBEAT_MS)
@@ -96,6 +134,7 @@ export function useActivityHeartbeat(userId: string | undefined) {
       for (const name of events) window.removeEventListener(name, note, { capture: true })
       document.removeEventListener('visibilitychange', onVisible)
       clearInterval(timer)
+      stopped = true
     }
   }, [on, userId])
 }

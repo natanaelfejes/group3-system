@@ -20,18 +20,13 @@ function activityText(minutesAgo: number | null) {
 // in the last 30 minutes. No history, no ranking: the list is sorted by name. There is no user id in it.
 type UserActivity = {
   name: string
-  status: 'active' | 'idle' | 'unknown'
-  source: 'app' | 'desk' | null
+  state: 'active' | 'idle' | 'away' | 'uncertain'
+  confidence: number
   minutesAgo: number | null
 }
 
-function userStatusText(row: UserActivity) {
-  if (row.status === 'active') return 'Active'
-  if (row.status === 'idle') return `Idle ${row.minutesAgo} min`
-  return 'Unknown'
-}
-
-const SOURCE_TEXT = { app: 'app input', desk: 'desk moved' }
+// "Idle" means at the desk without using it. It is never described as not working.
+const STATE_TEXT = { active: 'Active', idle: 'At desk, idle', away: 'Away', uncertain: 'Uncertain' }
 
 // The backend answers 404 (switch off) or 503 (no database) when the admin data is not served
 const OFF_TEXT = 'Admin data is switched off.'
@@ -101,8 +96,9 @@ export function AdminDesksPage() {
 
       <Section title="User activity" className="mt-4">
         <p className="mb-3 text-sm text-neutral-600">
-          Only people who turned on activity sharing in Settings and used the app in the last 30 minutes. "Active" means
-          they used the app or their desk moved in the last few minutes (5 by default). It does not show where anyone is.
+          Only people who turned on activity sharing in Settings and used the app in the last 30 minutes. The status is an
+          estimate with a confidence. "At desk, idle" means the person is probably there but not using the app. It does not
+          show where anyone is, and it says nothing about work.
         </p>
         {users === 'off' ? (
           <p className="text-sm text-neutral-500">{OFF_TEXT}</p>
@@ -114,17 +110,18 @@ export function AdminDesksPage() {
           <table className="w-full text-left text-sm">
             <thead className="section-title bg-neutral-100">
               <tr>
-                {['Name', 'Status', 'Based on'].map((heading) => (
+                {['Name', 'Status', 'Confidence', 'Last signal'].map((heading) => (
                   <th key={heading} className="px-3 py-2 font-medium">{heading}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {users.map((row, i) => (
-                <tr key={`${row.name}-${i}`}>
+                <tr key={`${row.name}-${i}`} className={row.state === 'uncertain' ? 'text-neutral-400' : ''}>
                   <td className="px-3 py-2">{row.name}</td>
-                  <td className="px-3 py-2">{userStatusText(row)}</td>
-                  <td className="px-3 py-2">{row.source ? SOURCE_TEXT[row.source] : EMPTY}</td>
+                  <td className="px-3 py-2">{STATE_TEXT[row.state] ?? EMPTY}</td>
+                  <td className="px-3 py-2">{Math.round(row.confidence * 100)}%</td>
+                  <td className="px-3 py-2">{row.minutesAgo === null ? EMPTY : `${row.minutesAgo} min ago`}</td>
                 </tr>
               ))}
             </tbody>
