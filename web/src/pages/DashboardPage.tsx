@@ -224,7 +224,7 @@ function HealthCard({ state }: { state: HealthState }) {
           <p className="text-sm font-medium">
             The desk has been at {health.position} height for {reminder.minutesInPosition} min
           </p>
-          <p className="text-sm text-neutral-600">The limit is {reminder.limitMinutes} min.</p>
+          <p className="text-sm text-neutral-600">The limit is {reminder.limitMinutes} min{reminder.source === 'adaptive' ? ', adapted to you' : ''}.</p>
         </div>
       )}
       {stats.kind === 'ok' && (

@@ -47,6 +47,14 @@ For manual tests shorten the loop, for example `HEALTH_SETTLE_S=5` and `HEALTH_P
 
 Due when the current period reaches its limit: the active routine's `sit_minutes` or `stand_minutes`, or 45 min of sitting height when there is no active routine (no default stand limit). It is computed from the period start, so it survives restarts and needs no extra table.
 
+### Adaptive limit
+
+With no routine, the sit limit adapts once the user has 10 resolved reminders. Arms are 30, 40, 50 and 60 min. The reward is "the desk reached standing height within 10 min of the reminder". Each arm has a Beta(1,1) prior plus its wins and losses, and one arm is picked by Thompson sampling (sample every Beta, take the highest) once per sitting bout, so the limit does not change between polls. It is kept in memory: a restart picks again.
+
+Order of precedence for the sit limit: active routine, adaptive, personal limit (below), 45 min default. `reminder.source` says which one: `routine`, `adaptive`, `personal` or `default`.
+
+Every non-routine sit reminder is logged in `reminder_events` (`backend/sql/003-reminder-events.sql`), once per bout, with the limit used. `stood_within_10` is filled in later from the `health` rows, when the event is more than 15 min old (10 min plus the 2 min settle time, so the row exists). Reminders that used the 45 min or personal limit count towards the 10 but not towards any arm. Before the SQL is run the table is missing: the backend warns once and keeps the old rules. `GET /api/stats` returns `adaptive: { bestMin }` (highest posterior mean) once adaptive, else `null`; the Stats page shows one line for it.
+
 ## Endpoints
 
 `GET /api/health/:userId` (400 bad uuid, 503 without a database):
@@ -135,3 +143,11 @@ Opt-in: nothing is sent until the person switches it on, and they can switch it 
 ## Not built
 
 Reminder escalation levels, a daily stand goal percentage, a daily streak, snooze/repeat (needs stored state and a POST), detecting whether a person is at the desk (the presence signal above is app input and desk movement only), a demo-timings badge.
+
+## My data (export and delete)
+
+Only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise). There is no login yet, so anyone who can reach the API can use them for any user id; they need an own-id-or-admin check once PR #13 is merged.
+
+- `GET /api/users/:userId/export` (GDPR art. 15 and 20): a JSON download (`Content-Disposition: attachment`) with `account`, `presets`, `routines`, `positionHistory` and `reminderEvents` (empty before `003-reminder-events.sql` is run). Dates are ISO 8601. 400 bad uuid, 404 unknown user.
+- `DELETE /api/users/:userId/data` (art. 17) with body `{"confirm":"DELETE"}` (400 without it): in one transaction, deletes the user's health rows, reminder events, routines and presets. The account and the desk assignment stay. Returns `{"deleted":{"health":n,"reminderEvents":n,"routines":n,"presets":n}}`.
+- Settings page, "Your data": "Download my data" and "Delete my history" (second click within 5 s confirms). The section is hidden when the API answers 404.

@@ -60,6 +60,7 @@ function StatsBody({ stats }: { stats: Stats }) {
             </p>
             <p className="mt-2">{stats.recommendation.reason}</p>
             <p className="mt-2">Take a standing break every ~{stats.recommendation.sitBoutMin} min.</p>
+            {stats.adaptive && <p className="mt-2">Reminders adapt to you: every ~{stats.adaptive.bestMin} min works best so far.</p>}
           </div>
         </div>
       </Section>
