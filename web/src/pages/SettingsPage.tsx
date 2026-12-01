@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
 import { loadUser } from '../auth.ts'
-import { saveShareActivity, useShareActivity } from '../presence.ts'
+import { canDetectLock, requestLockDetection, saveShareActivity, useShareActivity } from '../presence.ts'
 import { loadTheme, setTheme, THEMES, type Theme } from '../theme.ts'
 
 // Everyone sees this page
@@ -33,6 +33,7 @@ function ActivitySettings() {
         />
         <span>Let my admin see whether I am active in HeightHub</span>
       </label>
+      {canDetectLock && on && <LockDetection />}
       <ul className="mt-3 list-disc pl-5 text-sm text-neutral-600">
         <li>Off by default. While it is off, nothing is sent.</li>
         <li>
@@ -40,10 +41,29 @@ function ActivitySettings() {
           in this tab. Only that it happened and when. Never which keys, any text, or where the pointer was.
         </li>
         <li>It only sees this browser tab. It says nothing about where you are, only that the app was used.</li>
-        <li>Your admin sees "Active", "Idle" or "Unknown" with a time. No history is kept, and nothing is saved to a database.</li>
+        <li>Your admin sees "Active", "At desk, idle", "Away" or "Uncertain" with a time. No history is kept, and nothing is saved to a database.</li>
         <li>Turning it off removes you from your admin's list right away. The choice is stored in this browser, for your account only.</li>
       </ul>
     </Section>
+  )
+}
+
+// Chromium only. Without the permission, "locked" is simply never sent.
+function LockDetection() {
+  const [result, setResult] = useState<boolean | null>(null)
+  return (
+    <div className="mt-3 flex items-center gap-3 text-sm">
+      <button
+        type="button"
+        className="btn"
+        onClick={async () => {
+          setResult(await requestLockDetection())
+        }}
+      >
+        Detect screen lock
+      </button>
+      {result !== null && <span className="text-neutral-600">{result ? 'Allowed. Takes effect after a reload.' : 'Not allowed.'}</span>}
+    </div>
   )
 }
 
