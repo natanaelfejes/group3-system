@@ -1,6 +1,10 @@
 import express from 'express';
+import cors from "cors"
 import { desksRouter, stuckWatch } from './routes/desks.js';
 import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
+import {AuthenticatorService} from "./services/authenticatorService.js";
+import {config} from "./config/var.js";
+import {authRouter} from "./routes/auth.js";
 import { usersRouter } from './routes/users.js';
 import { checkDb, pool } from './db.js';
 import { healthRouter } from './routes/health.js';
@@ -18,13 +22,18 @@ import { getAllDesks } from './repositories/desks.js';
 import { getLastHealth, recordPositionAt } from './repositories/health.js';
 import { getDeskState } from './services/deskSimulatorClient.js';
 
-// ===== Settings (from .env) =====
-const PORT = Number(process.env.PORT ?? 3000);
-// IMPORTANT: 127.0.0.1 only allows this computer (safe default, there is no auth yet).
-// Set HOST=0.0.0.0 in .env to let the Pico W connect over Wi-Fi.
-const HOST = process.env.HOST ?? '127.0.0.1';
+///!! Important
+///   The requireAuth() method has to be added to all routes that require auth.
+///!!
 
 const app = express();
+
+// Set up cors policy and allow the web client to send cookies
+// - Configures express to allow cross origin requests from the specified url, permitting cookies, authorization headers or certificates
+app.use(cors({
+  origin: config.client.url,
+  credentials: true,
+}));
 app.set('trust proxy', 1); // behind nginx in compose, so req.ip is the real client (nginx sets X-Forwarded-For)
 // Health monitor and presence memory (docs/health-logic.md). Created here because the presence route has its own
 // small body limit and so must be mounted before the app-wide JSON parser below. The loop is started at the end.
@@ -43,7 +52,20 @@ const presence = createPresence();
 app.use('/api/presence', presenceRouter({ presence, monitor, config: healthConfig, adminApi }));
 
 app.use(express.json()); // lets us read JSON sent in requests
+// Without SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY login is off: req.supabase stays unset and auth routes answer 503,
+// while the desk, health and Pico routes keep working (tests and CI run without Supabase).
+const authConfigured = Boolean(config.supaBase.url && config.supaBase.publishableKey);
+app.use((req, res, next) => {
+  if (!authConfigured) return next();
+  try {
+    const authService = new AuthenticatorService(config.supaBase.publishableKey, config.supaBase.url);
+    req.supabase = authService.getClient(req, res);
 
+    next();
+  } catch(err) {
+    res.status(500).json({error: "Failed internal initialisation"})
+  }
+})
 // ===== Routes =====
 
 // Checks if the API, the simulator and the database are working.
@@ -66,6 +88,7 @@ app.get('/api/health', async (_req, res) => {
 
 // All desk endpoints are in routes/desks.js
 app.use('/api/desks', desksRouter);
+app.use("/api/", authRouter);
 
 // User admin (/api/users, /api/db/desks): no authentication yet, so it is off unless ENABLE_USER_ADMIN_API=1.
 // Enable it only when requests are authenticated (nginx exposes /api/ publicly).
@@ -111,17 +134,17 @@ app.use((err, _req, res, _next) => {
 });
 
 // ===== Start the server =====
-app.listen(PORT, HOST, (error) => {
+app.listen(config.server.port, config.server.host, (error) => {
   if (error) {
     // IMPORTANT: "fail fast" = if the server can't start, stop right away instead of
     // running half-broken. We print a clear reason first, so it's easy to fix. Common ones:
     //   EADDRINUSE    = something else already uses this port (change PORT in .env)
     //   EADDRNOTAVAIL = HOST in .env is not an address of this computer
     // process.exit(1) stops the program; 1 means "ended with an error" (0 would mean success).
-    console.error(`Could not start the API on ${HOST}:${PORT}: ${error.message}`);
+    console.error(`Could not start the API on ${config.server.host}:${config.server.port}: ${error.message}`);
     process.exit(1);
   }
-  console.log(`API listening on http://${HOST}:${PORT}`);
+  console.log(`API listening on http://${config.server.host}:${config.server.port}`);
   // Presence filter: one step per user every 30 s (PRESENCE_TICK_MS is for tests)
   const tickMs = Number(process.env.PRESENCE_TICK_MS) > 0 ? Number(process.env.PRESENCE_TICK_MS) : 30_000;
   let lastTick = Date.now();
