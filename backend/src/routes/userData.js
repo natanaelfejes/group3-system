@@ -60,6 +60,7 @@ export function userDataRouter({ monitor, presence } = {}) {
     if (req.body?.confirm !== 'DELETE') return res.status(400).json({ error: 'Send {"confirm":"DELETE"} to confirm' });
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
+      monitor?.forget(userId); // before the delete, so an in-flight monitor write can't land after it
       const deleted = await transaction(pool, async (db) => {
         if (!(await db.query('select 1 from users where user_id = $1', [userId])).rowCount) return null;
         const del = async (table) => (await db.query(`delete from ${table} where user_id = $1`, [userId])).rowCount; // fixed names
