@@ -33,8 +33,7 @@ const switchedOffForMove = (id) => (pool ? isPoweredOff(id).catch((err) => {
   }
   return false;
 }) : false);
-// ponytail: the two maintenance write routes are public. Real fix is requireAuth + a maintenance role once auth lands.
-// Until then they are off (404, like /api/maintenance/anomalies) unless ENABLE_USER_ADMIN_API=1.
+// TODO(SCRUM-75): no login on these two write routes yet. Until requireAuth and a maintenance role land, they answer 404 unless ENABLE_USER_ADMIN_API=1.
 const maintenanceWrites = (_req, res, next) => (process.env.ENABLE_USER_ADMIN_API === '1' ? next() : res.status(404).json({ error: 'Not found' }));
 // Write routes: no database or table missing is a 503, not a 500.
 const unavailable = (res) => res.status(503).json({ error: 'Maintenance data not available' });

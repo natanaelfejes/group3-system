@@ -60,6 +60,8 @@ function useHealth(): HealthState {
   return stored?.userId === userId ? stored.state : { kind: 'loading' }
 }
 
+const OFF_TEXT = 'Desk is switched off by maintenance.'
+
 // "Stand now": moves the desk to the height the backend suggests (the standing preset, else 1100 mm).
 // PUT /api/desks/:deskId/position with { position_mm } answers with the height the desk accepted.
 async function moveDeskMm(deskId: string, positionMm: number) {
@@ -68,7 +70,7 @@ async function moveDeskMm(deskId: string, positionMm: number) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ position_mm: positionMm }),
   })
-  if (res.status === 409) throw new Error('Your desk is switched off by maintenance.')
+  if (res.status === 409) throw new Error(OFF_TEXT)
   if (!res.ok) throw new Error(`The desk did not move (${res.status}).`)
 }
 
@@ -96,7 +98,6 @@ const MAX_MM = 1320
 const STEP_MM = 50
 const DESK_POLL_MS = 3000
 const ARRIVED_MM = 10 // within 1 cm counts as there
-const OFF_TEXT = 'Desk is switched off by maintenance.'
 const MOVING_POLL_MS = 500 // while a move is in progress
 const MOVE_GIVE_UP_MS = 30000 // stop waiting for the desk to arrive
 
@@ -173,7 +174,6 @@ function DeskControl({ deskId, shared }: { deskId: string; shared: DeskShared })
         <p className="text-xs text-neutral-600">{desk.name}</p>
         <p className="my-1 text-5xl font-bold tabular-nums">{(desk.mm / 10).toFixed(1)} cm</p>
         {target !== null && !error && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
-        {desk.poweredOff && <p className="text-sm text-neutral-600">Your desk is switched off by maintenance.</p>}
         {error && <p className="text-sm text-neutral-600">{error}</p>}
       </div>
       {/* On a phone Down is on the left and Up on the right, on a computer Up is above Down */}
@@ -255,9 +255,8 @@ function HealthCard({ state, shared }: { state: HealthState; shared: DeskShared 
   const stats = useStats(userId, 7)
   // previousMm changes after each move, so reload the heights when the desk position changes
   const heights = useHeights(userId, state.kind === 'ok' ? state.health.position : null)
-  const { found, target } = shared
+  const { found } = shared
   const poweredOff = found !== null && found !== 'offline' && found.poweredOff
-  const moving = target !== null
 
   if (state.kind === 'loading')
     return <div className="h-32 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
@@ -350,11 +349,11 @@ function HealthCard({ state, shared }: { state: HealthState; shared: DeskShared 
       )}
       {sharing && <p className="text-xs text-neutral-600">Your admin can see whether you are active.</p>}
       {/* Always there: standing up on demand does not need a reminder */}
-      {(!standDue || moveError || moving || poweredOff) && (
+      {(!standDue || moveError || poweredOff) && (
         <div className="flex flex-wrap items-center gap-3">
           {!standDue && standNow(false)}
           {poweredOff && <p className="text-sm text-neutral-600">{OFF_TEXT}</p>}
-          {moveError ? <p className="text-sm text-neutral-600">{moveError}</p> : moving && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
+          {moveError && <p className="text-sm text-neutral-600">{moveError}</p>}
         </div>
       )}
     </div>
