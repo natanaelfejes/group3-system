@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { getAllDesks } from '../repositories/desks.js';
 import { getUsageSince, noUsageTable } from '../repositories/usage.js';
-import { deskAnomalies } from '../services/anomalies.js';
+import { deskAnomalies, localDay } from '../services/anomalies.js';
 
 // ===== GET /api/maintenance/anomalies =====
 // Desks whose usage or error count yesterday was unusual (services/anomalies.js) plus desks that did not reach their
@@ -23,7 +23,7 @@ export function maintenanceRouter({ adminApi = false, stuck, db = pool } = {}) {
       const name = new Map(desks.map((d) => [d.desk_id, d.mac_address ?? d.desk_id]));
       let flags = [];
       try {
-        flags = deskAnomalies(await getUsageSince(new Date(now - 16 * DAY).toISOString().slice(0, 10), db), new Date(now).toISOString().slice(0, 10))
+        flags = deskAnomalies(await getUsageSince(localDay(now - 16 * DAY), db), localDay(now))
           .map((f) => ({ ...f, name: name.get(f.deskId) ?? f.deskId }));
       } catch (err) {
         if (!noUsageTable(err)) throw err;
@@ -31,7 +31,7 @@ export function maintenanceRouter({ adminApi = false, stuck, db = pool } = {}) {
         warned = true;
       }
       const byMac = new Map(desks.map((d) => [d.mac_address, d.desk_id]));
-      const today = new Date(now).toISOString().slice(0, 10);
+      const today = localDay(now);
       for (const s of stuck?.list() ?? [])
         flags.push({
           deskId: byMac.get(s.mac) ?? s.mac, name: s.mac, metric: 'stuck', value: s.positionMm, median: s.targetMm, z: null,

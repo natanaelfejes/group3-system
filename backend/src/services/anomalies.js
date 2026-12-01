@@ -1,5 +1,5 @@
 // ===== Desk anomaly flags for the maintenance role (see docs/health-logic.md, "Anomalies") =====
-// Pure functions: rows in, flags out. Days are 'YYYY-MM-DD' strings in UTC.
+// Pure functions: rows in, flags out. Days are 'YYYY-MM-DD' strings in the server's local day.
 const HISTORY_DAYS = 14;
 const MIN_HISTORY = 7;
 const Z_LIMIT = 3.5;
@@ -34,19 +34,20 @@ const WHAT = {
   activations: ['activations', 'activation'],
   errors: ['errors', 'error'],
 };
-const reason = (metric, value, med, day, today) => {
-  const when = day === dayBefore(today) ? 'yesterday' : `on ${day}`;
+const reason = (metric, value, med) => {
   const [many, one] = WHAT[metric];
-  const usually = Number.isInteger(med) ? med : Number(med.toFixed(1));
-  return `${value} ${value === 1 ? one : many} ${when}, usually ${usually}`;
+  return `${value < med ? 'only ' : ''}${value} ${value === 1 ? one : many} yesterday, usually ${Math.round(med)}`;
 };
+
+// 'YYYY-MM-DD' of the server's local day. Used for the snapshot's day and for "today" here, so both agree.
+export const localDay = (now) => new Date(now).toLocaleDateString('en-CA');
 
 function dayBefore(day) {
   return new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
 }
 
 // rows: [{ desk_id, day, sit_stand_total, activations_total, error_count }] in any order, for any number of desks.
-// today: 'YYYY-MM-DD'. Only the newest day before today is judged, against the up to 14 days before it.
+// today: 'YYYY-MM-DD'. Only yesterday is judged, against the up to 14 days before it.
 // The counters are running totals, so a day's value is its total minus the previous day's. A missing day or a counter
 // that went down (desk restart) gives no value for that day.
 // Returns [{ deskId, metric, value, median, z, day, reason }].
@@ -72,13 +73,14 @@ export function deskAnomalies(rows, today) {
     };
     const last = list.length - 1;
     const day = list[last].day;
+    if (day !== dayBefore(today)) continue; // only yesterday is judged
     const since = new Date(Date.parse(day) - HISTORY_DAYS * 86_400_000).toISOString().slice(0, 10);
     for (const [metric, values] of Object.entries(series)) {
       const x = values[last];
       if (x === null) continue;
       const history = values.filter((v, i) => i < last && v !== null && list[i].day >= since);
       const hit = check(x, history);
-      if (hit) out.push({ deskId, metric, value: x, median: hit.median, z: hit.z, day, reason: reason(metric, x, hit.median, day, today) });
+      if (hit) out.push({ deskId, metric, value: x, median: hit.median, z: hit.z, day, reason: reason(metric, x, hit.median) });
     }
   }
   return out;

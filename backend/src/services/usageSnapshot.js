@@ -1,12 +1,13 @@
 // ===== Daily usage snapshot =====
-// Reads each assigned-or-not desk's counters from the simulator and stores them for today (UTC), so the
+// Reads each assigned-or-not desk's counters from the simulator and stores them for today (server local day), so the
 // anomaly check can compare days. deps: listDesks() -> [{ desk_id, mac_address }], getDesk(mac), save(deskId, day, counts).
 // Safe to run any number of times a day. Never throws.
+import { localDay } from './anomalies.js';
 import { noUsageTable } from '../repositories/usage.js';
 
 let warned = false;
 export async function snapshotUsage({ listDesks, getDesk, save }, now = Date.now()) {
-  const day = new Date(now).toISOString().slice(0, 10);
+  const day = localDay(now);
   try {
     for (const { desk_id: deskId, mac_address: mac } of await listDesks()) {
       if (!mac) continue;

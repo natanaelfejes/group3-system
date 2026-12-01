@@ -59,6 +59,16 @@ test('deskAnomalies: sit/stand and activation deltas come from running totals, a
   assert.ok(quiet.some((o) => o.metric === 'sit_stand' && o.value === 0));
 });
 
+test('deskAnomalies: a desk whose newest row is older than yesterday is not judged', () => {
+  const rows = history('d1', calm(14), [...Array(12).fill(1), 23, 1]).filter((r) => r.day !== dayN(1));
+  assert.deepEqual(deskAnomalies(rows, TODAY), []);
+});
+
+test('deskAnomalies: below the median says "only N", and the median is a whole number', () => {
+  const out = deskAnomalies(history('d1', [...Array(13).fill(0).map((_, i) => 40 + (i % 4)), 0], Array(14).fill(0)), TODAY);
+  assert.equal(out.find((o) => o.metric === 'sit_stand').reason, 'only 0 sit/stand moves yesterday, usually 42'); // median 41.5
+});
+
 test('deskAnomalies: a counter reset or a missing day gives no value; today is ignored', () => {
   const rows = history('d1', calm(14), Array(14).fill(0));
   rows[13].sit_stand_total = 3; // desk restarted
@@ -92,6 +102,24 @@ test('stuck watch: flags a desk that missed the target, clears it when a later m
   await watch.watch('aa:bb:cc:dd:ee:01', 800, 1000);
   assert.deepEqual(watch.list(), []);
   await watch.watch('aa:bb:cc:dd:ee:02', 700, 1000); // reads 1000: arrived
+  assert.deepEqual(watch.list(), []);
+});
+
+test('stuck watch: a second move to the same desk cancels the first watch', async () => {
+  let t = 0;
+  const waits = [];
+  const clock = { now: () => t, wait: (ms) => new Promise((resolve) => waits.push(() => { t += ms; resolve(); })) };
+  let pos = 800; // desk is mid-way for A's check
+  const watch = createStuckWatch(async () => pos, clock);
+  const a = watch.watch('aa:bb:cc:dd:ee:01', 700, 1000);
+  const b = watch.watch('aa:bb:cc:dd:ee:01', 800, 1000);
+  t += 60_000; // far past A's budget
+  waits[0](); // A wakes up first and sees the desk short of 1000
+  await a;
+  assert.deepEqual(watch.list(), []);
+  pos = 1000;
+  waits[1]();
+  await b;
   assert.deepEqual(watch.list(), []);
 });
 

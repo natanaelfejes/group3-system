@@ -134,9 +134,9 @@ app.listen(PORT, HOST, (error) => {
   if (pool && process.env.HEALTH_LOOP !== '0') {
     const pollMs = Number(process.env.HEALTH_POLL_MS) > 0 ? Number(process.env.HEALTH_POLL_MS) : 10_000;
     startLoop(monitor, pollMs);
-    // Usage snapshot for the anomaly flags: at start, then every 6 h (each run overwrites today's row, so the last one wins)
+    // Usage snapshot for the anomaly flags: at start, then hourly (each run overwrites today's row, so the last one wins and lands within an hour of midnight)
     const snapshot = () => snapshotUsage({ listDesks: getAllDesks, getDesk, save: upsertUsage });
     snapshot();
-    setInterval(snapshot, 6 * 3_600_000).unref();
+    setInterval(snapshot, 3_600_000).unref();
   }
 });
