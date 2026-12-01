@@ -100,7 +100,7 @@ Migration, run by hand in Supabase: `backend/sql/001-health-height.sql` (adds `h
 - Check on synthetic sessions: `node scripts/presence-eval.js [--seed 1] [--sessions 300]` prints the confusion matrix. The generator is our own model of people and noise, so it shows the filter copes with that noise, not how it does on real people. Weak spot: someone idle at the desk is often shown as away or uncertain, and a false "desk moved" plus a locked screen reads as idle.
 - Never read the state as "not working": away only means no input and a locked or silent app.
 
-**Demo data:** `DATABASE_URL=... node scripts/seed-demo.js --user <uuid> [--user <uuid>] [--days 28] [--seed 1] [--dry-run] [--replace]` writes fake health rows with heights for the given users only (personas sit-heavy, balanced, stander in turn; they get different goals). It refuses without `--user`, and stops if the user already has rows in the window unless `--replace`. Do not run it against a database with real users' ids.
+**Demo data:** `DATABASE_URL=... node scripts/seed-demo.js --user <uuid> [--user <uuid>] [--days 28] [--seed 1] [--write] [--replace]` is a dry run unless `--write` is given; it then writes fake health rows with heights for the given users only (personas sit-heavy, balanced, stander in turn; they get different goals). It refuses without `--user`, and stops if the user already has rows in the window unless `--replace`, which prints how many rows it will delete per user. Seed only dedicated demo accounts: do not give it the id of a real person, the rows would look like their history.
 
 ## GDPR
 

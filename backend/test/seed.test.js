@@ -86,28 +86,41 @@ after(async () => {
 const seed = (args, env = { DATABASE_URL: dbUrl }) =>
   spawnSync(process.execPath, ['scripts/seed-demo.js', ...args], { env: { ...process.env, DATABASE_URL: '', ...env }, encoding: 'utf8' });
 
-test('seed command: refuses without --user or with a bad one, and a dry run needs no database', () => {
-  const none = seed(['--dry-run'], {});
+test('seed command: refuses without --user or with a bad one, a run without --write is a dry run that needs no database', () => {
+  const none = seed([], {});
   assert.equal(none.status, 1);
   assert.match(none.stderr, /--user/);
-  assert.equal(seed(['--user', 'nope', '--dry-run'], {}).status, 1);
-  const dry = seed(['--user', USER, '--dry-run'], {});
+  assert.equal(seed(['--user', 'nope'], {}).status, 1);
+  const dry = seed(['--user', USER], {});
   assert.equal(dry.status, 0);
   assert.match(dry.stdout, /sit-heavy/);
   assert.match(dry.stdout, /nothing written/);
-  assert.equal(seed(['--user', USER], {}).status, 1); // no DATABASE_URL
+  assert.equal(seed(['--user', USER, '--write'], {}).status, 1); // no DATABASE_URL
+});
+
+test('seed command: without --write nothing is written even with a database', { skip: SKIP }, async () => {
+  const dry = seed(['--user', USER]);
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.match(dry.stdout, /nothing written/);
+  assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [USER])).rows[0].n, 0);
 });
 
 test('seed command: writes rows with heights, refuses to run twice, --replace starts over', { skip: SKIP }, async () => {
-  const run = seed(['--user', USER, '--seed', '3']);
+  const run = seed(['--user', USER, '--seed', '3', '--write']);
   assert.equal(run.status, 0, run.stderr);
   const { rows } = await db.query('select count(*)::int as n, count(height_mm)::int as h from health where user_id = $1', [USER]);
   assert.ok(rows[0].n > 100);
   assert.equal(rows[0].h, rows[0].n);
-  const again = seed(['--user', USER]);
+  const again = seed(['--user', USER, '--write']);
   assert.equal(again.status, 1);
   assert.match(again.stderr, /already has/);
   assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [USER])).rows[0].n, rows[0].n);
-  assert.equal(seed(['--user', USER, '--seed', '3', '--replace']).status, 0);
+  const preview = seed(['--user', USER, '--seed', '3', '--replace']); // dry run: says how many rows it would delete
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, new RegExp(`--replace will delete ${rows[0].n} existing rows`));
+  assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [USER])).rows[0].n, rows[0].n);
+  const replaced = seed(['--user', USER, '--seed', '3', '--replace', '--write']);
+  assert.equal(replaced.status, 0, replaced.stderr);
+  assert.match(replaced.stdout, new RegExp(`will delete ${rows[0].n} existing rows`));
   assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [USER])).rows[0].n, rows[0].n); // same seed, same count
 });

@@ -1,10 +1,11 @@
 // Demo data: fake health rows (position and desk height) for the given users, from a small generative model.
-// Usage (in backend/): DATABASE_URL=... node scripts/seed-demo.js --user <uuid> [--user <uuid> ...] [--days 28] [--seed 1] [--dry-run] [--replace]
+// Usage (in backend/): DATABASE_URL=... node scripts/seed-demo.js --user <uuid> [--user <uuid> ...] [--days 28] [--seed 1] [--write] [--replace]
 // Users get the personas sit-heavy, balanced and stander in turn. Same --seed and same day give the same rows.
-// It never runs without an explicit --user. Rows already in the window stop it, unless --replace deletes them first.
+// It never runs without an explicit --user, and it is a dry run unless --write is given. Rows already in the window
+// stop it, unless --replace deletes them first (the summary says how many). Seed dedicated demo accounts only.
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { buildStats, dayStarts } from '../src/services/insights.js';
+import { buildStats, dayStarts, HISTORY_DAYS } from '../src/services/insights.js';
 
 const MIN = 60_000;
 export const PERSONAS = {
@@ -76,9 +77,9 @@ async function main() {
   const { values } = parseArgs({
     options: {
       user: { type: 'string', multiple: true },
-      days: { type: 'string', default: '28' },
+      days: { type: 'string', default: String(HISTORY_DAYS) },
       seed: { type: 'string', default: '1' },
-      'dry-run': { type: 'boolean', default: false },
+      write: { type: 'boolean', default: false },
       replace: { type: 'boolean', default: false },
     },
   });
@@ -102,11 +103,19 @@ async function main() {
     return { userId: userId.toLowerCase(), persona, rows, rec };
   });
   for (const p of plan) console.log(`${p.userId}  ${p.persona.padEnd(9)}  ${String(p.rows.length).padStart(4)} rows  goal ${p.rec.goalMin} min, sit limit ${p.rec.sitBoutMin} min, baseline ${p.rec.baselineMin ?? '-'} min`);
-  if (values['dry-run']) return console.log('dry run: nothing written');
-
-  const { pool } = await import('../src/db.js');
-  if (!pool) fail('DATABASE_URL is not set');
   const from = new Date(dayStarts(now, days)[0]);
+  const { pool } = values.write || values.replace ? await import('../src/db.js') : { pool: null };
+  if (values.write && !pool) fail('DATABASE_URL is not set');
+  if (values.replace && pool)
+    for (const p of plan) {
+      const { rows: found } = await pool.query('select count(*)::int as n from health where user_id = $1 and recorded_at >= $2', [p.userId, from]);
+      console.log(`${p.userId}  --replace will delete ${found[0].n} existing rows since ${from.toISOString()}`);
+    }
+  if (values.replace && !pool) console.log('--replace: DATABASE_URL is not set, cannot count the rows it would delete');
+  if (!values.write) {
+    await pool?.end();
+    return console.log('dry run: nothing written. Add --write to write.');
+  }
   const client = await pool.connect();
   try {
     await client.query('begin');
