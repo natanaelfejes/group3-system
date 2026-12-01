@@ -89,7 +89,7 @@ export function UsersPage({ user: me }: PageProps) {
       {unavailable && !users ? (
         <p className="card p-5 text-sm text-neutral-600">User management is not available right now ({error})</p>
       ) : (
-      <div className="grid gap-4">
+      <div className="grid grid-cols-1 gap-4">
         {error && <p role="alert" className="rounded-lg border tint-danger p-3 text-sm text-danger">{error}</p>}
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {['Users', 'Desks', 'Assigned desks', 'Free desks'].map((label, i) => (
