@@ -22,7 +22,11 @@ app.use(cors({
 }));
 app.set('trust proxy', 1); // behind nginx in compose, so req.ip is the real client (nginx sets X-Forwarded-For)
 app.use(express.json()); // lets us read JSON sent in requests
+// Without SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY login is off: req.supabase stays unset and auth routes answer 503,
+// while the desk, health and Pico routes keep working (tests and CI run without Supabase).
+const authConfigured = Boolean(config.supaBase.url && config.supaBase.publishableKey);
 app.use((req, res, next) => {
+  if (!authConfigured) return next();
   try {
     const authService = new AuthenticatorService(config.supaBase.publishableKey, config.supaBase.url);
     req.supabase = authService.getClient(req, res);

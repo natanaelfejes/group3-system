@@ -10,7 +10,7 @@ export function fullUrl(req) {
 
 export function urlNoPath(req) {
     return url.format({
-        protocol: req.protoc,
+        protocol: req.protocol,
         host: req.get('host'),
     });
 }

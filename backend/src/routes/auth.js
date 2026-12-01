@@ -1,11 +1,15 @@
 import { urlNoPath, fullUrl} from "../helpers/urlHelper.js";
 import {Router} from "express";
 import {config} from "../config/var.js";
+import { pool } from "../db.js";
 
 
 
 
 export const authRouter = Router();
+
+// Login is off when Supabase is not configured (see server.js)
+authRouter.use("/auth", (req, res, next) => req.supabase ? next() : res.status(503).json({ error: "Login not configured" }));
 
 authRouter.get("/auth/google", async (req, res) => {
     const currentUrl = urlNoPath(req);
@@ -46,6 +50,7 @@ authRouter.get("/auth/callback", async (req, res) => {
 })
 
 export async function requireAuth(req, res, next) {
+    if (!req.supabase) return res.status(503).json({ error: 'Login not configured' });
     try {
         const { data, error } = await req.supabase.auth.getClaims();
 
@@ -73,12 +78,17 @@ authRouter.post('/auth/logout', requireAuth, async (req, res) => {
     return res.json({ message: 'Logged out successfully' });
 });
 
-authRouter.get('/auth/me', requireAuth, (req, res) => {
-
+// The web app needs our own user row (user_id, role), not only the Supabase token: the role decides which pages show.
+// Signed in with Google but no row in public.users yet = 403, an admin has to add the person first.
+authRouter.get('/auth/me', requireAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-
-    return res.json({
-        id: req.user.sub,
-        email: req.user.email
-    });
+    if (!pool) return res.status(503).json({ error: 'Database not configured' });
+    try {
+        const { rows } = await pool.query('select user_id, name, email, role from users where user_id = $1', [req.user.sub]);
+        if (!rows.length) return res.status(403).json({ error: 'No HeightHub account for this login' });
+        return res.json(rows[0]);
+    } catch (err) {
+        console.error(`auth/me error: ${err.message || err.code}`);
+        return res.status(503).json({ error: 'Database not reachable' });
+    }
 });
