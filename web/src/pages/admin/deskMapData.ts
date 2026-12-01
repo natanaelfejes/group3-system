@@ -2,7 +2,7 @@ import type { DeskData } from '../../api.ts'
 
 // The data side of the desk map: types and the mapping from the API answers to tiles.
 
-const STAND_MM = 900 // same as HEALTH_THRESHOLD_MM in backend/src/services/healthLogic.js
+export const STAND_MM = 900 // same as HEALTH_THRESHOLD_MM in backend/src/services/healthLogic.js
 
 export type DbDesk = { desk_id: string; manufacturer: string; user_id: string | null; mac_address: string | null }
 export type DbUser = { user_id: string; name: string }
@@ -11,10 +11,9 @@ export type DbUser = { user_id: string; name: string }
 export type DeskActivity = { deskId: string; manufacturer: string; lastMovedMinutesAgo: number | null }
 // One row of GET /api/presence (people who share activity only)
 export type PresenceRow = { name: string; state: 'active' | 'idle' | 'away' | 'uncertain' }
-export type Presence = 'at desk' | 'away' | 'unknown'
+export type Presence = 'at desk' | 'on a break' | 'away' | 'unknown'
 
-// THE one place that turns a signal into "At desk / Away / Unknown". Swap the body when the proper at-desk
-// signal arrives. Today: GET /api/presence matched by user name (names are not unique, so it is a best guess).
+// Turns GET /api/presence into a tile status. Matched by name, which is not unique, so it is a best guess.
 export function presenceOf(userName: string | null, rows: PresenceRow[]): Presence {
   const row = userName ? rows.find((r) => r.name === userName) : undefined
   if (!row || row.state === 'uncertain') return 'unknown'
