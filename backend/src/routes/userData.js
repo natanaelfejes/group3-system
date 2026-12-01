@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { transaction } from '../repositories/helpers.js';
+import { forgetUser } from './health.js';
 
 // ===== GET /api/users/:userId/export and DELETE /api/users/:userId/data =====
 // A person's right to a copy of their data and to have their history erased (GDPR art. 15, 17, 20).
@@ -63,6 +64,7 @@ export function userDataRouter() {
         return { health: await del('health'), reminderEvents, routines: await del('routines'), presets: await del('presets') };
       });
       if (!deleted) return res.status(404).json({ error: 'User not found' });
+      forgetUser(userId);
       res.json({ deleted });
     } catch (err) {
       console.error(`Delete data error: ${err.message || err.code}`);

@@ -17,13 +17,19 @@ import { buildStats, dayStarts, HISTORY_DAYS } from '../services/insights.js';
 // 10 min (memory only, at most 5000 users like presence).
 const LIMIT_TTL_MS = 10 * 60_000;
 const MAX_CACHED = 5000;
+const sitLimits = new Map(); // userId -> { at, sitBoutMin (null = no data yet) }
+const bouts = new Map(); // userId -> { since, arm (null = not adaptive), recorded }: one limit per sitting bout
+
+// Called when a user's data is erased, so the next poll does not reuse a limit or arm worked out from it.
+export function forgetUser(userId) {
+  sitLimits.delete(userId);
+  bouts.delete(userId);
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function healthRouter(monitor, config, { adminApi = false } = {}) {
   const router = Router();
-  const sitLimits = new Map(); // userId -> { at, sitBoutMin (null = no data yet) }
-  const bouts = new Map(); // userId -> { since, arm (null = not adaptive), recorded }: one limit per sitting bout
-
   async function personalSitMin(userId, now) {
     const hit = sitLimits.get(userId);
     if (hit && now - hit.at < LIMIT_TTL_MS) return hit.sitBoutMin;

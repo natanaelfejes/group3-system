@@ -18,6 +18,7 @@ const AUTH = 'reminderdata_test_auth';
 const U = (n) => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`;
 const [FRESH, TRAINED, ROUTINE, RESOLVE, GONE] = [U(1), U(2), U(3), U(4), U(5)];
 const NOBODY = U(9);
+const CACHED = U(6);
 const MIN = 60_000;
 
 let db;
@@ -75,7 +76,7 @@ before(async () => {
   dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
   db = new pg.Pool({ connectionString: DB_URL, options: `-c search_path=${SCHEMA}`, max: 2 });
   await db.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8').replaceAll('auth.users', `${AUTH}.users`));
-  for (const [i, id] of [FRESH, TRAINED, ROUTINE, RESOLVE, GONE].entries()) {
+  for (const [i, id] of [FRESH, TRAINED, ROUTINE, RESOLVE, GONE, CACHED].entries()) {
     await db.query(`insert into ${AUTH}.users (id) values ($1)`, [id]);
     await db.query(`insert into users (user_id, name, email, role) values ($1, $2, $3, 'worker')`, [id, `User ${i}`, `u${i}@x.io`]);
   }
@@ -183,6 +184,19 @@ dbTest('10 resolved events at a non-arm limit start adaptive: a candidate limit 
   assert.equal((await (await fetch(`${url}/api/stats/${FRESH}`)).json()).adaptive, null);
   await db.query('delete from health where user_id = $1', [FRESH]);
   await db.query('delete from reminder_events where user_id = $1', [FRESH]);
+});
+
+dbTest('deleting a user forgets the cached limit and bout: the same sitting bout starts over with the old rules', async () => {
+  await events(CACHED, 40, 12, 0);
+  const since = new Date(Date.now() - 50 * MIN).toISOString();
+  const sit = () => db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', $2)`, [CACHED, since]);
+  await sit();
+  const url = await api();
+  const source = async () => (await (await fetch(`${url}/api/health/${CACHED}`)).json()).reminder.source;
+  assert.equal(await source(), 'adaptive'); // bout and limit are now cached
+  assert.equal((await del(`${url}/api/users/${CACHED}/data`, { confirm: 'DELETE' })).status, 200);
+  await sit(); // same bout start, as if the desk kept reporting
+  assert.equal(await source(), 'default');
 });
 
 dbTest('a routine beats adaptive, and logs nothing', async () => {
