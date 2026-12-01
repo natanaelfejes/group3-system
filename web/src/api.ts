@@ -1,0 +1,37 @@
+// What GET /api/desks/:id returns (the desk simulator's data, passed on by the backend).
+export type DeskData = {
+  id: string
+  config: { name: string; manufacturer: string }
+  state: {
+    position_mm: number
+    speed_mms: number
+    status: string
+  }
+  usage: { activationsCounter: number; sitStandCounter: number }
+  // newest first
+  lastErrors?: { time_s: number; errorCode: number }[]
+}
+
+async function get<T>(path: string): Promise<T> {
+  const response = await fetch(path)
+  if (!response.ok) throw new Error(`${path} answered ${response.status}`)
+  return response.json()
+}
+
+// A desk can power off between the id list and its own request, so desks that fail to load are left out.
+export async function getDesks(): Promise<DeskData[]> {
+  const ids = await get<string[]>('/api/desks')
+  const results = await Promise.allSettled(ids.map(getDesk))
+  const desks = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+  if (ids.length > 0 && desks.length === 0) throw new Error('No desk could be loaded')
+  return desks
+}
+
+export function getDesk(id: string): Promise<DeskData> {
+  return get(`/api/desks/${encodeURIComponent(id)}`)
+}
+
+// The simulator reports status "Normal" or "Collision"; DeskStateTag styles Ok and Error.
+export function deskStatus({ state }: DeskData): string {
+  return state.status === 'Normal' ? 'Ok' : 'Error'
+}
