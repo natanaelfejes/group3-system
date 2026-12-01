@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { devLogin, fetchCurrentUser, logout, setCurrentUser, type Role, type User } from './auth.ts'
+import { devLogin, fetchCurrentUser, NoAccountError, logout, setCurrentUser, type Role, type User } from './auth.ts'
 import { Layout } from './components/Layout.tsx'
 import { pagesFor } from './navigation.ts'
 import { useActivityHeartbeat } from './presence.ts'
@@ -14,7 +14,8 @@ function App() {
   }
   // false until we know if there is a session, so a refresh doesn't flash the login page
   const [checked, setChecked] = useState(false)
-  const loginFailed = new URLSearchParams(window.location.search).has('error') // set by the backend callback
+  const [noAccount, setNoAccount] = useState(false)
+  const loginFailed = noAccount || new URLSearchParams(window.location.search).has('error') // ?error= is set by the backend callback
   const path = useLocation().pathname // follows NavLink clicks and back/forward
   useActivityHeartbeat(user?.user_id) // does nothing unless the user turned it on in Settings
 
@@ -26,7 +27,7 @@ function App() {
   useEffect(() => {
     fetchCurrentUser()
       .then(setUser)
-      .catch(() => {}) // network or 5xx: stay on the login page, "Login failed" is only for ?error= from the callback
+      .catch((err) => setNoAccount(err instanceof NoAccountError)) // network or 5xx: just stay on the login page
       .finally(() => setChecked(true))
   }, [])
 
