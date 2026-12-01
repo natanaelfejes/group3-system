@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PageHeader } from '../../components/PageHeader.tsx'
 import { Section } from '../../components/Section.tsx'
-import { getDesks } from '../../api.ts'
+import { getDesk, type DeskData } from '../../api.ts'
 import { DeskMap, DeskMapSkeleton } from './DeskMap.tsx'
 import { buildTiles, type DbDesk, type DbUser, type DeskActivity, type Tile } from './deskMapData.ts'
 
@@ -32,10 +32,22 @@ export function AdminDesksPage() {
   // The desk map: 'loading' until the first answer, 'off' when the admin routes answer 404, 'error' otherwise
   const [map, setMap] = useState<Tile[] | 'loading' | 'off' | 'error'>('loading')
 
+  // Last good answer per desk: one failed desk request keeps the old tile instead of dropping the desk
+  const lastDesks = useRef(new Map<string, DeskData>())
+
   // The one poller of this page. It pauses while the tab is hidden and reloads when the tab comes back.
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
+    async function getDeskList() {
+      const ids = await (await fetch('/api/desks', { signal })).json() as string[]
+      const results = await Promise.allSettled(ids.map(getDesk))
+      const known = lastDesks.current
+      results.forEach((r, i) => r.status === 'fulfilled' && known.set(ids[i], r.value))
+      const desks = ids.flatMap((id) => known.get(id) ?? [])
+      if (ids.length > 0 && desks.length === 0) throw new Error('No desk could be loaded')
+      return desks
+    }
     async function loadMap(presence: UserActivity[] | 'off' | null, activity: DeskActivity[] | 'off' | null) {
       try {
         const json = async <T,>(path: string) => {
@@ -44,7 +56,7 @@ export function AdminDesksPage() {
           if (!res.ok) throw new Error(path)
           return (await res.json()) as T
         }
-        const [deskList, dbDesks, users] = await Promise.all([getDesks(), json<DbDesk[]>('/api/db/desks'), json<DbUser[]>('/api/users')])
+        const [deskList, dbDesks, users] = await Promise.all([getDeskList(), json<DbDesk[]>('/api/db/desks'), json<DbUser[]>('/api/users')])
         if (signal.aborted) return
         setMap(
           dbDesks === 'off' || users === 'off' || activity === 'off'

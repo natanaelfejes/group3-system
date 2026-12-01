@@ -38,8 +38,15 @@ function DeskGlyph({ mm, standing }: { mm: number; standing: boolean }) {
   return (
     <svg width="56" height="72" viewBox="0 0 56 72" aria-hidden className="shrink-0">
       <rect x="0" y="0" width="56" height={standY} rx="4" className="fill-blue-600/10" />
-      <line x1="10" y1="10" x2="10" y2="70" strokeWidth="3" strokeLinecap="round" className="stroke-neutral-300" />
-      <line x1="46" y1="10" x2="46" y2="70" strokeWidth="3" strokeLinecap="round" className="stroke-neutral-300" />
+      <g
+        style={{ transform: `translateY(${top}px)` }}
+        strokeWidth="3"
+        className="stroke-neutral-300 transition-transform duration-700 ease-out motion-reduce:transition-none"
+      >
+        {/* legs start at the tabletop and run past the floor; the svg clips them there */}
+        <line x1="10" y1="2" x2="10" y2="80" />
+        <line x1="46" y1="2" x2="46" y2="80" />
+      </g>
       <rect
         x="2"
         y="0"
