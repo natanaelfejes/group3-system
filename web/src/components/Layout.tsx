@@ -19,7 +19,7 @@ export function Layout({ user, pages, currentPath, onLogout, children }: LayoutP
     <div className="flex min-h-screen flex-col">
       <header className="flex items-center justify-between border-b border-neutral-200 bg-white px-4 py-3 md:px-6">
         <div className="flex items-center gap-3">
-          <span className="text-lg font-bold tracking-tight">HEIGHTHUB</span>
+          <span className="text-lg font-bold tracking-tight">HeightHub</span>
           <span className="hidden rounded-full border border-neutral-900 px-2.5 py-0.5 text-xs sm:inline">
             {ROLE_LABELS[user.role]}
           </span>
@@ -51,11 +51,11 @@ export function Layout({ user, pages, currentPath, onLogout, children }: LayoutP
         <main className="h-full min-w-0 flex-1">{children}</main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 flex border-t border-neutral-200 bg-white md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 flex overflow-x-auto border-t border-neutral-200 bg-white md:hidden">
           {pages.map((page) => {
                   if(page.isTopLevel) {
                       return (<NavLink to={page.path} key={page.path}
-                                       className={page.path === currentPath ? 'nav-link nav-link-active' : 'nav-link'}>
+                                       className={page.path === currentPath ? 'tab-link tab-link-active whitespace-nowrap' : 'tab-link whitespace-nowrap'}>
                           <page.icon/>
                           {page.label}
                       </NavLink>);

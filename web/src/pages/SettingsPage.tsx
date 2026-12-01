@@ -35,7 +35,7 @@ function ActivitySettings() {
           className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-blue-600' : 'bg-neutral-300'}`}
         >
           <span
-            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : ''}`}
+            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-[#fff] shadow transition-transform ${on ? 'translate-x-5' : ''}`}
           />
         </button>
       </label>
@@ -169,7 +169,7 @@ function YourData() {
         <button type="button" className="btn" onClick={download}>
           Download my data
         </button>
-        <button type="button" className="btn" onClick={erase}>
+        <button type="button" className="btn text-red-600" onClick={erase}>
           {armed ? "Delete, can't be undone" : 'Delete my history'}
         </button>
         {message && <span className="text-sm text-neutral-600" role="status">{message}</span>}

@@ -100,8 +100,8 @@ const MOVE_GIVE_UP_MS = 10000 // stop waiting for the desk to arrive
 type DeskInfo = { name: string; mm: number }
 
 // The assigned desk's name and live height, polled like the health card. null until the first answer.
-function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo | null {
-  const [stored, setStored] = useState<{ deskId: string; info: DeskInfo } | null>(null)
+function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo | 'offline' | null {
+  const [stored, setStored] = useState<{ deskId: string; info: DeskInfo | 'offline' } | null>(null)
   useEffect(() => {
     const controller = new AbortController()
     let latest = 0
@@ -109,7 +109,10 @@ function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo |
       const mine = ++latest
       try {
         const res = await fetch(`/api/desks/${encodeURIComponent(deskId)}`, { signal: controller.signal })
-        if (!res.ok) return
+        if (!res.ok) {
+          if (mine === latest && !controller.signal.aborted) setStored({ deskId, info: 'offline' })
+          return
+        }
         const desk = await res.json()
         if (mine !== latest || controller.signal.aborted) return // a newer poll was started
         setStored({ deskId, info: { name: desk.config.name, mm: desk.state.position_mm } })
@@ -132,7 +135,8 @@ function DeskControl({ deskId }: { deskId: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [target, setTarget] = useState<number | null>(null) // where the desk was last told to go
-  const desk = useDesk(deskId, moves, target === null ? DESK_POLL_MS : MOVING_POLL_MS)
+  const found = useDesk(deskId, moves, target === null ? DESK_POLL_MS : MOVING_POLL_MS)
+  const desk = found === 'offline' ? null : found
   const shownMm = target ?? desk?.mm ?? 0
 
   // Forget the target once the desk is there, or after a while if it never gets there
@@ -162,6 +166,7 @@ function DeskControl({ deskId }: { deskId: string }) {
     }
   }
 
+  if (found === 'offline') return <p className="text-sm text-neutral-600">Your desk is offline.</p>
   if (!desk) return <div className="h-24 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
   return (
     <div className="flex flex-col gap-4 md:flex-row md:justify-between">
@@ -297,7 +302,7 @@ function HealthCard({ state }: { state: HealthState }) {
             : 'No desk height data yet'}
         </p>
         <p className="text-neutral-600">
-          {health.lastMovedMinutesAgo === null ? 'Last moved: no data' : `Last moved ${health.lastMovedMinutesAgo} min ago`}
+          {health.lastMovedMinutesAgo === null ? 'Not moved yet today' : `Last moved ${health.lastMovedMinutesAgo} min ago`}
         </p>
       </div>
       {health.deskId && chips.length > 0 && (

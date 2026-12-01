@@ -36,7 +36,7 @@ function forAllRoles(component: PageComponent): Record<Role, PageComponent> {
 const PAGES: PageConfig[] = [
   { path: '/dashboard', label: 'Dashboard', icon: DashboardIcon, views: forAllRoles(DashboardPage), isTopLevel: true, isIndex: true },
   { path: '/stats', label: 'Stats', icon: StatsIcon, views: forAllRoles(StatsPage), isTopLevel: true, isIndex: false },
-  { path: '/presets', label: 'Presets & routines', icon: PresetsRoutinesIcon, views: forAllRoles(PresetsRoutinesPage), isTopLevel: true, isIndex: false },
+  { path: '/presets', label: 'Presets', icon: PresetsRoutinesIcon, views: forAllRoles(PresetsRoutinesPage), isTopLevel: true, isIndex: false },
   { path: '/users', label: 'Users', icon: UsersIcon, views: { admin: UsersPage }, isTopLevel: true, isIndex: false },
   { path: '/desks', label: 'Desks', icon: DesksIcon, views: { admin: AdminDesksPage, maintenance_worker: MaintenanceDesksPage }, isTopLevel: true, isIndex: false},
   { path: '/desk/:id', label: 'Desk', icon: DesksIcon, views: { maintenance_worker: MaintenanceDeskPage}, isTopLevel: false, isIndex: false},

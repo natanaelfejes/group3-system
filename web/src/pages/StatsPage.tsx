@@ -27,7 +27,7 @@ export function StatsPage() {
                 days === d ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-neutral-100'
               }`}
             >
-              {d} days
+              <span className="whitespace-nowrap">{d} days</span>
             </button>
           ))}
         </div>
