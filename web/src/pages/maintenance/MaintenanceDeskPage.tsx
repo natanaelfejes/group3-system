@@ -45,8 +45,10 @@ export function MaintenanceDeskPage() {
             setBusy(false);
         }
     };
+    const shown = (desk.lastErrors ?? []).map(({ time_s, errorCode }) => ({ time_s, errorCode }));
     const openErrors = (desk.lastErrors ?? []).filter((error) => !error.fixed).length;
-    const status = deskStatus(desk);
+    // The simulator keeps reporting a collision after the errors are fixed, so only show Error while some are open
+    const status = openErrors === 0 ? "Ok" : deskStatus(desk);
     const deskErrors = (desk.lastErrors ?? []).map((error) => new DeskError(`${error.time_s} s`, error.errorCode, error.fixed ? "Fixed" : "Open"));
     const last = desk.lastErrors?.[0];
     const lastErrorText = last ? `Latest: code ${last.errorCode} at ${last.time_s} s.` : "No errors recorded.";
@@ -68,13 +70,13 @@ export function MaintenanceDeskPage() {
                 />
             )}
             <PageHeader title={desk.config.name} description={desk.id}>
-                <div className="flex justify-between align-center w-1/3 md:w-1/5" >
+                <div className="flex flex-wrap items-center justify-end gap-2" >
                     <DeskStateTag deskState={poweredOff ? "Offline" : status} />
-                    <button type="button" className="btn flex-1 md:flex-none" disabled={busy || openErrors === 0}
-                            onClick={() => void act(() => markErrorsFixed(desk.id))}>
+                    <button type="button" className="btn" disabled={busy || openErrors === 0}
+                            onClick={() => void act(() => markErrorsFixed(desk.id, shown))}>
                         {busy ? "Working..." : "Mark as fixed"}
                     </button>
-                    <button type="button" className="btn flex-1 md:flex-none" disabled={busy}
+                    <button type="button" className="btn" disabled={busy}
                             onClick={() => poweredOff ? void act(() => setDeskPower(desk.id, true)) : setOpenPopup(true)}>
                         {poweredOff ? "Power on" : "Power off"}
                     </button>
@@ -104,7 +106,7 @@ export function MaintenanceDeskPage() {
                 </div>
                 <Section title="Error History" className=" md:col-span-2 md:block md:mt-5.5" >
                     {deskErrors.length === 0 && <p className="text-sm text-neutral-500">No errors.</p>}
-                    <ListTable<DeskError> listItems={deskErrors} tableHeaders={deskErrors.length != 0 ? Object.keys(deskErrors[0]): []}
+                    <ListTable<DeskError> listItems={deskErrors} tableHeaders={deskErrors.length != 0 ? ["Time", "Code", "Status"] : []}
                     />
                 </Section>
             </div>

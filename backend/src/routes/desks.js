@@ -2,7 +2,7 @@ import { Router } from 'express';
 import * as simulator from '../services/deskSimulatorClient.js';
 import { createStuckWatch } from '../services/stuckWatch.js';
 import { pool } from '../db.js';
-import { getFixedKeys, markFixed, isPoweredOff, setPoweredOff } from '../repositories/maintenance.js';
+import { getFixedKeys, markFixed, isPoweredOff, setPoweredOff, readOr, noMaintenanceTable } from '../repositories/maintenance.js';
 
 // ===== Desk endpoints: /api/desks/... =====
 // The Pico W and the website call these.
@@ -17,21 +17,16 @@ export const desksRouter = Router();
 // Desks that did not reach their last target in time, read by GET /api/maintenance/anomalies.
 export const stuckWatch = createStuckWatch(async (mac) => (await simulator.getDeskState(mac)).position_mm);
 
-// Maintenance data (backend/sql/004-maintenance.sql) must never break the desks themselves: without a database or
-// before the SQL file was run, reads fall back to "nothing fixed, switched on". Writes answer 503 instead.
-const readOr = async (fallback, fn) => {
-  try {
-    return await fn();
-  } catch (err) {
-    console.error(`Maintenance data not available: ${err.message || err.code}`);
-    return fallback;
-  }
-};
+// Display reads fall back to "nothing fixed, switched on" so a maintenance problem never hides a desk.
 const poweredOff = (id) => readOr(false, () => isPoweredOff(id));
 const withFixed = async (id, errors) => {
   const fixed = await readOr(new Set(), () => getFixedKeys(id));
   return (errors ?? []).map((e) => ({ ...e, fixed: fixed.has(`${e.errorCode}:${Number(e.time_s)}`) }));
 };
+// The move path fails closed: only "no database" or "table missing" count as switched on.
+const switchedOffForMove = (id) => (pool ? isPoweredOff(id).catch((err) => (noMaintenanceTable(err) ? false : Promise.reject(err))) : false);
+// Write routes: no database or table missing is a 503, not a 500.
+const unavailable = (res) => res.status(503).json({ error: 'Maintenance data not available' });
 
 // List all desk ids
 desksRouter.get('/', async (_req, res, next) => {
@@ -90,15 +85,21 @@ desksRouter.get('/:deskId/errors', async (req, res, next) => {
   }
 });
 
-// Maintenance: mark every error the desk reports right now as fixed. Answers with the errors, each with fixed: true.
+// Maintenance: mark the listed errors ([{time_s, errorCode}], as shown on the page) as fixed, if the desk still reports them.
 desksRouter.post('/:deskId/errors/fixed', async (req, res, next) => {
   try {
-    if (!pool) return res.status(503).json({ error: 'Database not configured' });
+    const list = req.body;
+    const valid = (e) => Number.isFinite(e?.time_s) && Number.isInteger(e?.errorCode);
+    if (!Array.isArray(list) || list.length > 50 || !list.every(valid)) {
+      throw new RangeError('Send a list of up to 50 errors like [{"time_s": 10, "errorCode": 93}]');
+    }
+    if (!pool) return unavailable(res);
     const id = req.params.deskId;
     const errors = await simulator.getDeskErrors(id);
-    await markFixed(id, errors);
+    await markFixed(id, errors.filter((e) => list.some((l) => l.time_s === e.time_s && l.errorCode === e.errorCode)));
     res.json(await withFixed(id, errors));
   } catch (err) {
+    if (noMaintenanceTable(err)) return unavailable(res);
     next(err);
   }
 });
@@ -107,12 +108,13 @@ desksRouter.post('/:deskId/errors/fixed', async (req, res, next) => {
 desksRouter.put('/:deskId/power', async (req, res, next) => {
   try {
     if (typeof req.body?.on !== 'boolean') throw new RangeError('on must be true or false, e.g. {"on": false}');
-    if (!pool) return res.status(503).json({ error: 'Database not configured' });
+    if (!pool) return unavailable(res);
     const id = req.params.deskId;
     await simulator.getDeskState(id); // 400 for a bad id, 404 for an unknown desk
     await setPoweredOff(id, !req.body.on);
     res.json({ on: req.body.on });
   } catch (err) {
+    if (noMaintenanceTable(err)) return unavailable(res);
     next(err);
   }
 });
@@ -122,7 +124,12 @@ desksRouter.put('/:deskId/power', async (req, res, next) => {
 desksRouter.put('/:deskId/position', async (req, res, next) => {
   try {
     const id = req.params.deskId;
-    if (await poweredOff(id)) return res.status(409).json({ error: 'Desk is switched off by maintenance' });
+    try {
+      if (await switchedOffForMove(id)) return res.status(409).json({ error: 'Desk is switched off by maintenance' });
+    } catch (err) {
+      console.error(`Power state not readable, desk not moved: ${err.message || err.code}`);
+      return unavailable(res);
+    }
     const startMm = await simulator.getDeskState(id).then((s) => s.position_mm, () => null); // best effort, for the stuck check
     const accepted = await simulator.setDeskPosition(id, req.body?.position_mm);
     if (Number.isFinite(startMm)) stuckWatch.watch(id.toLowerCase(), startMm, accepted);

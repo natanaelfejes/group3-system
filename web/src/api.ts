@@ -43,8 +43,9 @@ async function send(method: string, path: string, body: unknown) {
   if (!response.ok) throw new Error(`${path} answered ${response.status}`)
 }
 
-// Maintenance: marks every error the desk reports right now as fixed.
-export const markErrorsFixed = (id: string) => send('POST', `/api/desks/${encodeURIComponent(id)}/errors/fixed`, {})
+// Maintenance: marks the given errors (the ones the page showed) as fixed.
+export const markErrorsFixed = (id: string, errors: { time_s: number; errorCode: number }[]) =>
+  send('POST', `/api/desks/${encodeURIComponent(id)}/errors/fixed`, errors)
 
 // Maintenance: switches the desk off or on. While off, moving it answers 409.
 export const setDeskPower = (id: string, on: boolean) => send('PUT', `/api/desks/${encodeURIComponent(id)}/power`, { on })

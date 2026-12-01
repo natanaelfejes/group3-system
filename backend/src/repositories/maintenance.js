@@ -31,3 +31,16 @@ export const setPoweredOff = (deskId, poweredOff, db = pool) =>
     'insert into desk_power (desk_id, powered_off) values ($1, $2) on conflict (desk_id) do update set powered_off = excluded.powered_off',
     [mac(deskId), poweredOff],
   );
+
+// True for "table does not exist": sql/004-maintenance.sql has not been run yet.
+export const noMaintenanceTable = (err) => err?.code === '42P01';
+
+// Runs fn; if it fails, logs the message and returns the fallback.
+export async function readOr(fallback, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    console.error(`Maintenance data not available: ${err.message || err.code}`);
+    return fallback;
+  }
+}

@@ -98,7 +98,7 @@ const DESK_POLL_MS = 3000
 const MOVING_POLL_MS = 500 // while a move is in progress
 const MOVE_GIVE_UP_MS = 10000 // stop waiting for the desk to arrive
 
-type DeskInfo = { name: string; mm: number }
+type DeskInfo = { name: string; mm: number; poweredOff: boolean }
 
 // The assigned desk's name and live height, polled like the health card. null until the first answer.
 function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo | 'offline' | null {
@@ -116,7 +116,7 @@ function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo |
         }
         const desk = await res.json()
         if (mine !== latest || controller.signal.aborted) return // a newer poll was started
-        setStored({ deskId, info: { name: desk.config.name, mm: desk.state.position_mm } })
+        setStored({ deskId, info: { name: desk.config.name, mm: desk.state.position_mm, poweredOff: desk.poweredOff === true } })
       } catch {
         // keep the last reading
       }
@@ -175,14 +175,15 @@ function DeskControl({ deskId }: { deskId: string }) {
         <p className="text-xs text-neutral-600">{desk.name}</p>
         <p className="my-1 text-5xl font-bold tabular-nums">{(desk.mm / 10).toFixed(1)} cm</p>
         {target !== null && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
+        {desk.poweredOff && <p className="text-sm text-neutral-600">Your desk is switched off by maintenance.</p>}
         {error && <p className="text-sm text-neutral-600">{error}</p>}
       </div>
       {/* On a phone Down is on the left and Up on the right, on a computer Up is above Down */}
       <div className="flex flex-row-reverse gap-2 md:w-32 md:flex-col">
-        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || shownMm >= MAX_MM} onClick={() => step(STEP_MM)}>
+        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || desk.poweredOff || shownMm >= MAX_MM} onClick={() => step(STEP_MM)}>
           ▲ Up
         </button>
-        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || shownMm <= MIN_MM} onClick={() => step(-STEP_MM)}>
+        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || desk.poweredOff || shownMm <= MIN_MM} onClick={() => step(-STEP_MM)}>
           ▼ Down
         </button>
       </div>

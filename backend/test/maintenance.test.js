@@ -29,6 +29,7 @@ let url;
 let admin;
 let puts = 0; // position PUTs that reached the fake simulator
 
+const ALL = [{ time_s: 10, errorCode: 93 }, { time_s: 20, errorCode: 93 }];
 const call = (path, options) => fetch(url + path, options);
 const send = (method, path, body) =>
   call(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -91,17 +92,17 @@ after(async () => {
 
 test('errors start open, POST errors/fixed marks them fixed and keeps them fixed', { skip: SKIP }, async () => {
   assert.deepEqual((await (await call(`/api/desks/${DESK}/errors`)).json()).map((e) => e.fixed), [false, false]);
-  const res = await send('POST', `/api/desks/${DESK}/errors/fixed`, {});
+  const res = await send('POST', `/api/desks/${DESK}/errors/fixed`, ALL);
   assert.equal(res.status, 200);
   assert.deepEqual((await res.json()).map((e) => e.fixed), [true, true]);
   assert.deepEqual((await (await call(`/api/desks/${DESK}/errors`)).json()).map((e) => e.fixed), [true, true]);
   assert.deepEqual((await (await call(`/api/desks/${DESK}`)).json()).lastErrors.map((e) => e.fixed), [true, true]);
-  assert.equal((await send('POST', `/api/desks/${DESK}/errors/fixed`, {})).status, 200); // twice is fine
+  assert.equal((await send('POST', `/api/desks/${DESK}/errors/fixed`, ALL)).status, 200); // twice is fine
   assert.equal((await admin.query('select 1 from error_fixes')).rowCount, 2);
 });
 
 test('errors/fixed for a desk the simulator does not know is 404', { skip: SKIP }, async () => {
-  assert.equal((await send('POST', '/api/desks/aa:bb:cc:dd:ee:ff/errors/fixed', {})).status, 404);
+  assert.equal((await send('POST', '/api/desks/aa:bb:cc:dd:ee:ff/errors/fixed', ALL)).status, 404);
 });
 
 test('power off makes PUT position answer 409 without moving the desk, power on allows it again', { skip: SKIP }, async () => {
@@ -123,4 +124,35 @@ test('PUT power needs a boolean "on" (400) and a known desk (404)', { skip: SKIP
   assert.equal((await send('PUT', `/api/desks/${DESK}/power`, { on: 'no' })).status, 400);
   assert.equal((await send('PUT', `/api/desks/${DESK}/power`, {})).status, 400);
   assert.equal((await send('PUT', '/api/desks/aa:bb:cc:dd:ee:ff/power', { on: false })).status, 404);
+});
+
+test('errors/fixed marks only the listed errors and rejects a bad body with 400', { skip: SKIP }, async () => {
+  await admin.query('truncate error_fixes');
+  for (const bad of [{}, 'x', [{ time_s: 'a', errorCode: 93 }], [{ time_s: 10 }], new Array(51).fill(ALL[0])]) {
+    assert.equal((await send('POST', `/api/desks/${DESK}/errors/fixed`, bad)).status, 400, JSON.stringify(bad).slice(0, 40));
+  }
+  assert.equal((await admin.query('select 1 from error_fixes')).rowCount, 0);
+  const res = await send('POST', `/api/desks/${DESK}/errors/fixed`, [ALL[1], { time_s: 99, errorCode: 1 }]);
+  assert.deepEqual((await res.json()).map((e) => e.fixed), [false, true]); // the unknown one is ignored
+  assert.equal((await admin.query('select 1 from error_fixes')).rowCount, 1);
+});
+
+test('moving fails closed (503, desk not moved) when the power state cannot be read; a missing table means on', { skip: SKIP }, async () => {
+  await send('PUT', `/api/desks/${DESK}/power`, { on: true });
+  puts = 0;
+  await admin.query('alter table desk_power rename column powered_off to broken');
+  try {
+    assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 503);
+    assert.equal(puts, 0);
+  } finally {
+    await admin.query('alter table desk_power rename column broken to powered_off');
+  }
+  await admin.query('drop table desk_power');
+  try {
+    assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
+    assert.equal((await send('PUT', `/api/desks/${DESK}/power`, { on: false })).status, 503);
+    assert.equal((await call(`/api/desks/${DESK}`)).status, 200);
+  } finally {
+    await admin.query(readFileSync(new URL('../sql/004-maintenance.sql', import.meta.url), 'utf8'));
+  }
 });
