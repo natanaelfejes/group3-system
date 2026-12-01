@@ -255,12 +255,12 @@ export function DashboardPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="rise [--d:120ms] order-3 grid grid-cols-2 gap-4 md:order-none md:col-span-2">
+        <div className="[--d:120ms] order-3 grid grid-cols-2 gap-4 md:order-none md:col-span-2">
           <StatTile label="At sitting height today" value={minutes(today?.sittingMinutes)} />
           <StatTile label="At standing height today" value={minutes(today?.standingMinutes)} />
         </div>
 
-        <Section title="Desk control" className="rise order-1 md:order-none">
+        <Section title="Desk control" className="order-1 md:order-none">
           {deskId ? (
             <DeskControl deskId={deskId} shared={shared} />
           ) : (
@@ -270,7 +270,7 @@ export function DashboardPage() {
           )}
         </Section>
 
-        <Section title="My health" className="rise [--d:60ms] order-2 md:order-none">
+        <Section title="My health" className="[--d:60ms] order-2 md:order-none">
           <HealthCard state={health} shared={shared} away={away} />
         </Section>
       </div>
