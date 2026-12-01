@@ -33,9 +33,13 @@ export function getDesk(id: string): Promise<DeskData> {
   return get(`/api/desks/${encodeURIComponent(id)}`)
 }
 
-// The simulator reports status "Normal" or "Collision"; DeskStateTag styles Ok and Error.
-export function deskStatus({ state }: DeskData): string {
-  return state.status === 'Normal' ? 'Ok' : 'Error'
+// The simulator reports status "Normal" or "Collision"; DeskStateTag styles Off, Ok and Error.
+// It keeps reporting a collision after the errors are fixed, so Error needs an open (unfixed) error.
+export const openErrors = ({ lastErrors }: DeskData) => (lastErrors ?? []).filter((error) => !error.fixed)
+
+export function deskStatus(desk: DeskData): string {
+  if (desk.poweredOff) return 'Off'
+  return desk.state.status === 'Normal' || openErrors(desk).length === 0 ? 'Ok' : 'Error'
 }
 
 async function send(method: string, path: string, body: unknown) {

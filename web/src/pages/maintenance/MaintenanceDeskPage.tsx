@@ -6,7 +6,7 @@ import DeskStateTag from "./components/DeskStateTag.tsx";
 import {ListTable} from "../../components/ListTable.tsx";
 import DeskError from "../../../Model/DeskError.ts"
 import {ConfirmPopup} from "./components/ConfirmPopup.tsx";
-import {deskStatus, getDesk, markErrorsFixed, setDeskPower, type DeskData} from "../../api.ts";
+import {deskStatus, openErrors, getDesk, markErrorsFixed, setDeskPower, type DeskData} from "../../api.ts";
 
 export function MaintenanceDeskPage() {
     const { id } = useParams();
@@ -46,9 +46,8 @@ export function MaintenanceDeskPage() {
         }
     };
     const shown = (desk.lastErrors ?? []).map(({ time_s, errorCode }) => ({ time_s, errorCode }));
-    const openErrors = (desk.lastErrors ?? []).filter((error) => !error.fixed).length;
-    // The simulator keeps reporting a collision after the errors are fixed, so only show Error while some are open
-    const status = openErrors === 0 ? "Ok" : deskStatus(desk);
+    const openErrorCount = openErrors(desk).length;
+    const status = deskStatus(desk);
     const deskErrors = (desk.lastErrors ?? []).map((error) => new DeskError(`${error.time_s} s`, error.errorCode, error.fixed ? "Fixed" : "Open"));
     const last = desk.lastErrors?.[0];
     const lastErrorText = last ? `Latest: code ${last.errorCode} at ${last.time_s} s.` : "No errors recorded.";
@@ -72,7 +71,7 @@ export function MaintenanceDeskPage() {
             <PageHeader title={desk.config.name} description={desk.id}>
                 <div className="flex flex-wrap items-center justify-end gap-2" >
                     <DeskStateTag deskState={poweredOff ? "Offline" : status} />
-                    <button type="button" className="btn" disabled={busy || openErrors === 0}
+                    <button type="button" className="btn" disabled={busy || openErrorCount === 0}
                             onClick={() => void act(() => markErrorsFixed(desk.id, shown))}>
                         {busy ? "Working..." : "Mark as fixed"}
                     </button>
@@ -84,7 +83,7 @@ export function MaintenanceDeskPage() {
             </PageHeader>
             {actionError && <p className="text-sm text-red-700">{actionError}</p>}
             <div className="w-full flex-col  justify-between" >
-                {status !== "Ok" && openErrors > 0 && (
+                {status !== "Ok" && openErrorCount > 0 && (
                     <div className="card py-3.5 px-2 md:w-full w-full" >
                         <p>Desk reports a fault. {lastErrorText}</p>
                     </div>
@@ -101,7 +100,7 @@ export function MaintenanceDeskPage() {
                         </div>
                     </Section>
                     <Section title={"Errors"} className="order-2 md:order-none" >
-                        <p>{openErrors} open, {(desk.lastErrors?.length ?? 0) - openErrors} fixed. {lastErrorText}</p>
+                        <p>{openErrorCount} open, {(desk.lastErrors?.length ?? 0) - openErrorCount} fixed. {lastErrorText}</p>
                     </Section>
                 </div>
                 <Section title="Error History" className=" md:col-span-2 md:block md:mt-5.5" >

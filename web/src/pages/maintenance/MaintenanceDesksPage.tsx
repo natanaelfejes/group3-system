@@ -6,7 +6,7 @@ import {ListTable} from "../../components/ListTable.tsx";
 import Desk from "../../../Model/Desk.ts"
 import {useNavigate} from "react-router";
 import {NeedsAttention} from "./components/NeedsAttention.tsx";
-import {deskStatus, getDesks} from "../../api.ts";
+import {deskStatus, getDesks, openErrors} from "../../api.ts";
 
 // This is the Desks page maintenance sees
 export function MaintenanceDesksPage() {
@@ -20,7 +20,7 @@ export function MaintenanceDesksPage() {
     useEffect(() => {
         getDesks()
             .then((desks) => setAllDesks(desks.map((desk) => {
-                const newestError = desk.lastErrors?.[0];
+                const newestError = openErrors(desk)[0];
                 return new Desk(desk.id, desk.config.name, deskStatus(desk), newestError ? String(newestError.errorCode) : "", desk.usage.activationsCounter);
             })))
             .catch(() => setLoadFailed(true));

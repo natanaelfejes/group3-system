@@ -13,6 +13,10 @@ export default function DeskStateTag({ deskState }: DeskStateTagProps) {
             tag: "bg-white text-[#292929] border border-[#292929]",
             dot: "bg-[#292929]"
         },
+        "Off": {
+            tag: "bg-white text-[#666666] border border-dashed border-[#D3D3D3]",
+            dot: "bg-[#E5E5E5]"
+        },
         "Offline": {
             tag: "bg-white text-[#666666] border border-dashed border-[#D3D3D3]",
             dot: "bg-[#E5E5E5]"
