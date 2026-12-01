@@ -105,7 +105,8 @@ export function UsersPage({ user: me }: PageProps) {
                 <option value="">All roles</option>
                 {ROLE_OPTIONS}
               </select>
-              <button type="button" className="btn-primary" onClick={() => setNewUserOpen(true)}>+ New user </button>
+              <button type="button" className="btn-primary" disabled aria-describedby="new-user-note" onClick={() => setNewUserOpen(true)}>+ New user </button>
+              <p id="new-user-note" className="basis-full text-right text-xs text-neutral-500">People get an account when they first sign in with Google.</p>
             </div>
           }
         >

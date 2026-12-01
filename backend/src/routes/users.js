@@ -98,8 +98,8 @@ usersRouter.post('/users', async (req, res, next) => {
     res.status(201).json(user);
   } catch (err) {
     // On Supabase users.user_id references auth.users, so a made-up id is refused. An account needs a Google sign-in first.
-    if (err.code === '23503' && err.constraint === 'users_user_id_fkey') {
-      return next(new HttpError(501, 'People get an account when they first sign in with Google'));
+    if (err.code === '23503') {
+      return next(new HttpError(409, 'People get an account when they first sign in with Google'));
     }
     next(err);
   }
