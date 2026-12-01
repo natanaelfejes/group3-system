@@ -67,7 +67,7 @@ export function DeskMap({ tiles }: { tiles: Tile[] }) {
   return (
     <>
       <p className="mb-4 text-sm text-neutral-600" aria-live="polite">
-        {tiles.length} {tiles.length === 1 ? 'desk' : 'desks'} · {atDesk} at desk · <span className={attention > 0 ? 'font-medium text-attention' : ''}>{attention} need attention</span>
+        {tiles.length} {tiles.length === 1 ? 'desk' : 'desks'} · {atDesk} at desk · <span className={attention > 0 ? 'font-medium text-attention' : ''}>{attention} {attention === 1 ? 'needs' : 'need'} attention</span>
       </p>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-4">
         {tiles.map((t) => (
