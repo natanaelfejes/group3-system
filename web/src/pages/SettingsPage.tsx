@@ -23,34 +23,34 @@ function ActivitySettings() {
   const on = useShareActivity(userId)
   return (
     <Section title="Activity sharing">
-      <label className="flex items-start gap-3 text-sm">
-        <input
-          type="checkbox"
-          className="mt-0.5 size-4"
-          checked={on}
+      <label className="mt-2 flex items-center justify-between gap-4">
+        <span className="text-sm">Let your admin see if you're using HeightHub</span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
           disabled={!userId}
-          onChange={(e) => saveShareActivity(userId, e.target.checked)}
-        />
-        <span>Let my admin see whether I am active in HeightHub</span>
+          onClick={() => saveShareActivity(userId, !on)}
+          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-blue-600' : 'bg-neutral-300'}`}
+        >
+          <span
+            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : ''}`}
+          />
+        </button>
       </label>
       {canDetectLock && on && <LockDetection />}
-      <ul className="mt-3 list-disc pl-5 text-sm text-neutral-600">
-        <li>Off by default. While it is off, nothing is sent.</li>
-        <li>
-          When on, HeightHub sends a short signal about every 30 seconds if you used the mouse, keyboard or scrolled
-          in this tab. Only that it happened and when. Never which keys, any text, or where the pointer was.
-        </li>
-        <li>Input is only counted in this browser tab. When your desk moves, that counts as a sign you are there too.</li>
-        <li>
-          With "Detect screen lock" on, whether this computer's screen is locked is sent too, and after a few minutes
-          your admin sees it as "Away".
-        </li>
-        <li>
-          Your admin sees "Using the app", "App open, no input", "Away (screen locked or no input)" or "Uncertain" with a
-          time. No history is kept, and nothing is saved to a database.
-        </li>
-        <li>Turning it off removes you from your admin's list right away. The choice is stored in this browser, for your account only.</li>
-      </ul>
+      <details className="mt-4 text-sm text-neutral-600">
+        <summary className="w-fit cursor-pointer rounded text-neutral-900 select-none">What is shared</summary>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          <li>Off by default. Nothing is sent while it is off, and turning it off removes you right away.</li>
+          <li>
+            Only that you used the mouse, keyboard or scrolled in this tab, and when. A desk move counts too. Never which
+            keys, any text, or where the pointer was.
+          </li>
+          <li>With screen lock detection on, your admin sees "Away" after a few minutes.</li>
+          <li>No history is stored.</li>
+        </ul>
+      </details>
     </Section>
   )
 }
@@ -59,7 +59,7 @@ function ActivitySettings() {
 function LockDetection() {
   const [result, setResult] = useState<boolean | null>(null)
   return (
-    <div className="mt-3 flex items-center gap-3 text-sm">
+    <div className="mt-4 flex items-center gap-3 border-t border-neutral-200 pt-4 text-sm">
       <button
         type="button"
         className="btn"
@@ -70,7 +70,6 @@ function LockDetection() {
         Detect screen lock
       </button>
       {result !== null && <span className="text-neutral-600">{result ? 'Allowed. Takes effect after a reload.' : 'Not allowed.'}</span>}
-      <span className="text-neutral-600">Sends whether your screen is locked. After a few minutes your admin sees it as "Away".</span>
     </div>
   )
 }
@@ -85,9 +84,7 @@ function AppearanceSettings() {
 
   return (
     <Section title="Appearance">
-      <p className="mb-3 text-sm text-neutral-600">
-        Theme. "System" follows your device's light or dark setting.
-      </p>
+      <p className="mt-2 mb-3 text-sm text-neutral-600">"System" follows your device.</p>
       <div className="inline-flex rounded-lg border border-neutral-300 p-1">
         {THEMES.map(({ value, label }) => (
           <button

@@ -68,14 +68,14 @@ export function AdminDesksPage() {
 
       <Section title="Desk activity">
         {desks === 'off' ? (
-          <p className="text-sm text-neutral-500">{OFF_TEXT}</p>
+          <p className="mt-2 text-sm text-neutral-600">{OFF_TEXT}</p>
         ) : desks === null ? (
-          <p className="text-sm text-neutral-500">Activity is not available right now.</p>
+          <p className="mt-2 text-sm text-neutral-600">Activity is not available right now.</p>
         ) : desks.length === 0 ? (
-          <p className="text-sm text-neutral-500">No desks yet.</p>
+          <p className="mt-2 text-sm text-neutral-600">No desks yet.</p>
         ) : (
-          <table className="w-full text-left text-sm">
-            <thead className="section-title bg-neutral-100">
+          <table className="mt-3 w-full text-left text-sm">
+            <thead className="section-title">
               <tr>
                 {['Desk', 'Activity'].map((heading) => (
                   <th key={heading} className="px-3 py-2 font-medium">{heading}</th>
@@ -84,9 +84,9 @@ export function AdminDesksPage() {
             </thead>
             <tbody>
               {desks.map((desk) => (
-                <tr key={desk.deskId}>
-                  <td className="px-3 py-2">{desk.manufacturer} · {desk.deskId}</td>
-                  <td className="px-3 py-2">{activityText(desk.lastMovedMinutesAgo)}</td>
+                <tr key={desk.deskId} className="border-t border-neutral-200">
+                  <td className="px-3 py-2 tabular-nums">{desk.manufacturer} · {desk.deskId}</td>
+                  <td className="px-3 py-2 tabular-nums">{activityText(desk.lastMovedMinutesAgo)}</td>
                 </tr>
               ))}
             </tbody>
@@ -95,21 +95,24 @@ export function AdminDesksPage() {
       </Section>
 
       <Section title="User activity" className="mt-4">
-        <p className="mb-3 text-sm text-neutral-600">
-          Only people who turned on activity sharing in Settings and used the app in the last 30 minutes. The status is an
-          estimate with a confidence. "Using the app" is recent input in HeightHub, "App open, no input" is the app open without
-          recent input, and "Away" means the screen is locked (only for people who allowed screen-lock detection) or there was no
-          input for a while. It says nothing about work.
-        </p>
+        <p className="mt-2 text-sm text-neutral-600">People who turned on sharing and used the app in the last 30 minutes.</p>
+        <details className="mt-1 mb-4 text-sm text-neutral-600">
+          <summary className="w-fit cursor-pointer rounded text-neutral-900 select-none">How to read this</summary>
+          <p className="mt-2">
+            The status is an estimate with a confidence. "Using the app" is recent input in HeightHub, "App open, no input"
+            is the app open without recent input, and "Away" means the screen is locked (only for people who allowed
+            screen-lock detection) or there was no input for a while. It says nothing about work.
+          </p>
+        </details>
         {users === 'off' ? (
-          <p className="text-sm text-neutral-500">{OFF_TEXT}</p>
+          <p className="mt-2 text-sm text-neutral-600">{OFF_TEXT}</p>
         ) : users === null ? (
-          <p className="text-sm text-neutral-500">User activity is not available right now.</p>
+          <p className="mt-2 text-sm text-neutral-600">User activity is not available right now.</p>
         ) : users.length === 0 ? (
-          <p className="text-sm text-neutral-500">Nobody has turned on activity sharing.</p>
+          <p className="mt-2 text-sm text-neutral-600">Nobody has turned on activity sharing.</p>
         ) : (
           <table className="w-full text-left text-sm">
-            <thead className="section-title bg-neutral-100">
+            <thead className="section-title">
               <tr>
                 {['Name', 'Status', 'Confidence', 'Last signal'].map((heading) => (
                   <th key={heading} className="px-3 py-2 font-medium">{heading}</th>
@@ -118,11 +121,18 @@ export function AdminDesksPage() {
             </thead>
             <tbody>
               {users.map((row, i) => (
-                <tr key={`${row.name}-${i}`} className={row.state === 'uncertain' ? 'text-neutral-400' : ''}>
+                <tr key={`${row.name}-${i}`} className={`border-t border-neutral-200 ${row.state === 'uncertain' ? 'text-neutral-400' : ''}`}>
                   <td className="px-3 py-2">{row.name}</td>
                   <td className="px-3 py-2">{STATE_TEXT[row.state] ?? EMPTY}</td>
-                  <td className="px-3 py-2">{Math.round(row.confidence * 100)}%</td>
-                  <td className="px-3 py-2">{row.minutesAgo === null ? EMPTY : `${row.minutesAgo} min ago`}</td>
+                  <td className="px-3 py-2">
+                    <span className="flex items-center gap-2 tabular-nums">
+                      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-neutral-200" aria-hidden>
+                        <span className="block h-full rounded-full bg-neutral-400" style={{ width: `${Math.round(row.confidence * 100)}%` }} />
+                      </span>
+                      <span className="text-neutral-600">{Math.round(row.confidence * 100)}%</span>
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 tabular-nums">{row.minutesAgo === null ? EMPTY : `${row.minutesAgo} min ago`}</td>
                 </tr>
               ))}
             </tbody>

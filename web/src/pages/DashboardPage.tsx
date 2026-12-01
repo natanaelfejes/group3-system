@@ -123,7 +123,7 @@ export function DashboardPage() {
           <div className="flex flex-col gap-4 md:flex-row md:justify-between">
             <div className="text-center md:text-left">
               <p className="text-xs text-neutral-600">Current height</p>
-              <p className="my-1 text-5xl font-bold">{EMPTY}</p>
+              <p className="my-1 text-5xl font-bold tabular-nums">{EMPTY}</p>
               <p className="hidden text-sm text-neutral-600 md:block">Range {EMPTY}</p>
             </div>
             {/* On a phone Down is on the left and Up on the right, on a computer Up is above Down */}
@@ -149,18 +149,6 @@ export function DashboardPage() {
         </Section>
 
         <Section title="My health" className="order-2 md:order-none">
-          <div className="hidden md:block">
-            {/* The chart of sitting vs standing this week goes here */}
-            <div className="h-40" />
-            <div className="mt-2 mb-4 flex gap-4 text-xs text-neutral-600">
-              <span className="flex items-center gap-1.5">
-                <span className="size-2.5 bg-neutral-800" /> Standing
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="size-2.5 bg-neutral-200" /> Sitting
-              </span>
-            </div>
-          </div>
           <HealthCard state={health} />
         </Section>
 
@@ -184,8 +172,9 @@ function HealthCard({ state }: { state: HealthState }) {
   // previousMm changes after each move, so reload the heights when the desk position changes
   const heights = useHeights(userId, state.kind === 'ok' ? state.health.position : null)
 
-  if (state.kind === 'loading') return <p className="text-sm text-neutral-500">Loading…</p>
-  if (state.kind === 'error') return <p className="text-sm text-neutral-500">{state.message}</p>
+  if (state.kind === 'loading')
+    return <div className="h-32 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
+  if (state.kind === 'error') return <p className="mt-2 text-sm text-neutral-600">{state.message}</p>
   const { health } = state
 
   async function move(mm: number) {
@@ -204,12 +193,40 @@ function HealthCard({ state }: { state: HealthState }) {
   const reminder = health.reminder
   // Hidden when a value is null
   const chips: [string, number][] = []
-  if (heights?.sit) chips.push([`Sit ${cm(heights.sit.mm)}`, heights.sit.mm])
-  if (heights?.stand) chips.push([`Stand ${cm(heights.stand.mm)}`, heights.stand.mm])
-  if (heights?.previousMm != null) chips.push([`Back to ${cm(heights.previousMm)}`, heights.previousMm])
+  if (heights?.sit) chips.push(['Sit', heights.sit.mm])
+  if (heights?.stand) chips.push(['Stand', heights.stand.mm])
+  if (heights?.previousMm != null) chips.push(['Back to', heights.previousMm])
+  // The reminder banner carries the button when a stand-up is due, otherwise it sits in the row below
+  const standNow = (primary: boolean) => (
+    <button
+      type="button"
+      className={primary ? 'btn-primary' : 'btn'}
+      disabled={busy || !health.deskId}
+      title={health.deskId ? undefined : 'No desk is assigned to you'}
+      onClick={() => move(health.standHeightMm)}
+    >
+      Stand now
+    </button>
+  )
+  const standDue = reminder?.action === 'stand'
   return (
-    <div className="flex flex-col gap-3">
-      <div className="text-sm">
+    <div className="mt-2 flex flex-col gap-4">
+      {reminder && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-600/40 bg-blue-600/10 p-4"
+        >
+          <div className="text-sm">
+            <p className="font-semibold">Time to {reminder.action === 'stand' ? 'stand up' : 'sit down'}</p>
+            <p className="text-neutral-600 tabular-nums">
+              The desk has been at {health.position} height for {reminder.minutesInPosition} min. The limit is{' '}
+              {reminder.limitMinutes} min.
+            </p>
+          </div>
+          {standDue && standNow(true)}
+        </div>
+      )}
+      <div className="text-sm tabular-nums">
         <p>
           {health.position
             ? `Desk at ${health.position} height for ${health.minutesInPosition} min`
@@ -219,37 +236,36 @@ function HealthCard({ state }: { state: HealthState }) {
           {health.lastMovedMinutesAgo === null ? 'Last moved: no data' : `Last moved ${health.lastMovedMinutesAgo} min ago`}
         </p>
       </div>
-      {reminder && (
-        <div className="rounded-lg bg-neutral-100 p-4">
-          <p className="text-sm font-medium">
-            The desk has been at {health.position} height for {reminder.minutesInPosition} min
-          </p>
-          <p className="text-sm text-neutral-600">The limit is {reminder.limitMinutes} min.</p>
+      {health.deskId && chips.length > 0 && (
+        <div
+          className="grid divide-x divide-neutral-200 overflow-hidden rounded-lg border border-neutral-300"
+          style={{ gridTemplateColumns: `repeat(${chips.length}, minmax(0, 1fr))` }}
+        >
+          {chips.map(([label, mm]) => (
+            <button
+              key={label}
+              type="button"
+              disabled={busy}
+              onClick={() => move(mm)}
+              className="px-2 py-2 text-center hover:bg-neutral-50 disabled:opacity-50"
+            >
+              <span className="block text-xs text-neutral-600">{label}</span>
+              <span className="block text-sm font-medium tabular-nums">{cm(mm)}</span>
+            </button>
+          ))}
         </div>
       )}
       {stats.kind === 'ok' && (
-        <p className="text-xs text-neutral-600">Today's goal {stats.stats.recommendation.goalMin} min standing</p>
+        <p className="text-xs text-neutral-600 tabular-nums">Today's goal {stats.stats.recommendation.goalMin} min standing</p>
       )}
       {sharing && <p className="text-xs text-neutral-600">Your admin can see whether you are active.</p>}
       {/* Always there: standing up on demand does not need a reminder */}
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className={reminder?.action === 'stand' ? 'btn-primary' : 'btn'}
-          disabled={busy || !health.deskId}
-          title={health.deskId ? undefined : 'No desk is assigned to you'}
-          onClick={() => move(health.standHeightMm)}
-        >
-          Stand now
-        </button>
-        {health.deskId &&
-          chips.map(([label, mm]) => (
-            <button key={label} type="button" className="btn" disabled={busy} onClick={() => move(mm)}>
-              {label}
-            </button>
-          ))}
-        {moveError && <p className="text-sm text-neutral-600">{moveError}</p>}
-      </div>
+      {(!standDue || moveError) && (
+        <div className="flex flex-wrap items-center gap-3">
+          {!standDue && standNow(false)}
+          {moveError && <p className="text-sm text-neutral-600">{moveError}</p>}
+        </div>
+      )}
     </div>
   )
 }
@@ -258,7 +274,7 @@ function StatTile({ label, value, className = '' }: { label: string; value?: str
   return (
     <div className={`card p-4 ${className}`}>
       <p className="text-xs text-neutral-600">{label}</p>
-      <p className="mt-1 text-xl font-semibold">{value ?? EMPTY}</p>
+      <p className="mt-1 text-xl font-semibold tabular-nums">{value ?? EMPTY}</p>
     </div>
   )
 }

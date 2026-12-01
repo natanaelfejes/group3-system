@@ -34,11 +34,11 @@ export function StatsPage() {
       </PageHeader>
 
       {state.kind === 'loading' ? (
-        <p className="text-sm text-neutral-500">Loading…</p>
+        <div className="grid gap-4 md:grid-cols-2" aria-busy="true">{[0, 1].map((i) => <div key={i} className="card h-44 animate-pulse bg-neutral-50" />)}</div>
       ) : state.kind === 'error' ? (
-        <p className="text-sm text-neutral-500">{state.message}</p>
+        <p className="card p-5 text-sm text-neutral-600">{state.message}</p>
       ) : state.stats.days.length === 0 ? (
-        <p className="text-sm text-neutral-500">No data yet.</p>
+        <p className="card p-5 text-sm text-neutral-600">No data yet. Move your desk and check back.</p>
       ) : (
         <StatsBody stats={state.stats} />
       )}
@@ -53,7 +53,7 @@ function StatsBody({ stats }: { stats: Stats }) {
       <Section title="Today's goal">
         <div className="mt-3 flex items-center gap-5">
           <GoalRing value={today.standingMin} goal={stats.goalMin} />
-          <div className="text-sm text-neutral-600">
+          <div className="text-sm text-neutral-600 tabular-nums">
             <p>
               {hhmm(today.standingMin)} standing of {hhmm(stats.goalMin)}.
               {today.goalMet ? ' Goal met.' : ''}
@@ -73,7 +73,7 @@ function StatsBody({ stats }: { stats: Stats }) {
         <DayBars stats={stats} />
         <p className="mt-2 text-xs text-neutral-600">A single sit or stand counts at most 3 h.</p>
         <div className="mt-2 flex gap-4 text-xs text-neutral-600">
-          <span className="flex items-center gap-1.5"><span className="size-2.5 bg-neutral-800" /> Standing</span>
+          <span className="flex items-center gap-1.5"><span className="size-2.5 bg-blue-600" /> Standing</span>
           <span className="flex items-center gap-1.5"><span className="size-2.5 bg-neutral-300" /> Sitting</span>
           <span className="flex items-center gap-1.5"><span className="h-0 w-3 border-t border-dashed border-neutral-600" /> Goal</span>
         </div>
@@ -96,11 +96,11 @@ function GoalRing({ value, goal }: { value: number; goal: number }) {
       <circle cx="50" cy="50" r={r} fill="none" strokeWidth="10" className="stroke-neutral-200" />
       <circle
         cx="50" cy="50" r={r} fill="none" strokeWidth="10" strokeLinecap="round"
-        className="stroke-neutral-800"
+        className="stroke-blue-600"
         strokeDasharray={`${frac * c} ${c}`}
         transform="rotate(-90 50 50)"
       />
-      <text x="50" y="55" textAnchor="middle" className="fill-neutral-900 text-[18px] font-semibold">
+      <text x="50" y="55" textAnchor="middle" className="fill-neutral-900 text-[18px] font-semibold tabular-nums">
         {Math.round(frac * 100)}%
       </text>
     </svg>
@@ -119,13 +119,13 @@ function DayBars({ stats }: { stats: Stats }) {
   const label = (day: string) => day.slice(8) + '.' + day.slice(5, 7) + '.'
   const every = n > 7 ? 7 : 1
   return (
-    <svg viewBox={`0 0 ${W} ${H + 20}`} className="mx-auto mt-3 max-h-64 w-full" role="img" aria-label="Minutes sitting and standing per day">
+    <svg viewBox={`0 0 ${W} ${H + 20}`} className="mx-auto tabular-nums mt-3 max-h-64 w-full" role="img" aria-label="Minutes sitting and standing per day">
       {stats.days.map((d, i) => {
         const x = i * slot + (slot - bar) / 2
         return (
           <g key={d.day}>
             <title>{`${d.day}: standing ${d.standingMin} min, sitting ${d.sittingMin} min`}</title>
-            <rect x={x} y={H - y(d.standingMin)} width={bar} height={y(d.standingMin)} className="fill-neutral-800" />
+            <rect x={x} y={H - y(d.standingMin)} width={bar} height={y(d.standingMin)} className="fill-blue-600" />
             <rect x={x} y={H - y(d.standingMin) - y(d.sittingMin)} width={bar} height={y(d.sittingMin)} className="fill-neutral-300" />
             {i % every === 0 && (
               <text x={x + bar / 2} y={H + 14} textAnchor="middle" className="fill-neutral-600 text-[11px]">{label(d.day)}</text>
@@ -138,21 +138,43 @@ function DayBars({ stats }: { stats: Stats }) {
   )
 }
 
-// One cell per hour, darker = more likely standing
+// One cell per hour: the more likely you stand, the stronger the blue. The two best hours are full strength.
+// Hover or focus a cell for the percentage.
 function Rhythm({ rhythm }: { rhythm: Stats['rhythm'] }) {
-  if (rhythm.length === 0) return <p className="text-sm text-neutral-500">Not enough data yet.</p>
-  const top = [...rhythm].sort((a, b) => b.p - a.p).slice(0, 2).sort((a, b) => a.hour - b.hour)
+  if (rhythm.length === 0) return <p className="mt-2 text-sm text-neutral-500">Not enough data yet.</p>
+  const topHours = [...rhythm].sort((a, b) => b.p - a.p).slice(0, 2).map((t) => t.hour).sort((a, b) => a - b)
   const at = (h: number) => `${String(h).padStart(2, '0')}:00`
+  const shade = (pct: number) => `color-mix(in oklab, var(--color-blue-600) ${pct}%, var(--color-neutral-200))`
   return (
     <>
-      <p className="mt-2 mb-3 text-sm">You usually stand around {top.map((t) => at(t.hour)).join(' and ')}.</p>
+      <p className="mt-2 mb-4 text-sm">You usually stand around {topHours.map(at).join(' and ')}.</p>
       <div className="flex gap-1">
-        {rhythm.map(({ hour, p }) => (
-          <div key={hour} className="min-w-0 flex-1 text-center" title={`${at(hour)}: ${Math.round(p * 100)}% standing`}>
-            <div className="h-8 rounded bg-neutral-800" style={{ opacity: 0.1 + 0.9 * p }} />
-            <div className="mt-1 text-[10px] text-neutral-600">{hour}</div>
-          </div>
+        {rhythm.map(({ hour, p }) => {
+          const top = topHours.includes(hour)
+          const text = `${at(hour)}: ${Math.round(p * 100)}% standing`
+          return (
+            <div key={hour} className="min-w-0 flex-1 text-center">
+              <div
+                tabIndex={0}
+                role="img"
+                aria-label={text}
+                title={text}
+                className={`h-10 rounded-md ${top ? 'ring-2 ring-blue-600 ring-offset-2 ring-offset-white' : ''}`}
+                style={{ backgroundColor: shade(top ? 100 : 15 + 65 * p) }}
+              />
+              <div className={`mt-1 text-[10px] tabular-nums ${top ? 'font-semibold text-neutral-900' : 'text-neutral-600'}`}>{hour}</div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="mt-3 flex items-center gap-2 text-xs text-neutral-600">
+        <span>Less</span>
+        {[0, 0.33, 0.66, 1].map((p) => (
+          <span key={p} className="size-3 rounded-sm" style={{ backgroundColor: shade(15 + 65 * p) }} />
         ))}
+        <span>More likely standing</span>
+        <span className="ml-3 size-3 rounded-sm bg-blue-600" />
+        <span>Top 2 hours</span>
       </div>
     </>
   )
