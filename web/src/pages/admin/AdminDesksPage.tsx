@@ -3,21 +3,10 @@ import { PageHeader } from '../../components/PageHeader.tsx'
 import { Section } from '../../components/Section.tsx'
 import { getDesks } from '../../api.ts'
 import { DeskMap, DeskMapSkeleton } from './DeskMap.tsx'
-import { buildTiles, type DbDesk, type DbUser, type Tile } from './deskMapData.ts'
+import { buildTiles, type DbDesk, type DbUser, type DeskActivity, type Tile } from './deskMapData.ts'
 
-// A desk that moved within this many minutes counts as "moved N min ago", an older one as "idle N min"
-const RECENT_MIN = 10
 const POLL_MS = 5000
 const EMPTY = '—'
-
-// One row of GET /api/health/activity: a desk and when it last moved. A desk belongs to one person, so this is
-// personal data: the backend only serves it when ENABLE_USER_ADMIN_API=1 (404 otherwise).
-type DeskActivity = { deskId: string; manufacturer: string; lastMovedMinutesAgo: number | null }
-
-function activityText(minutesAgo: number | null) {
-  if (minutesAgo === null) return 'no data'
-  return minutesAgo <= RECENT_MIN ? `moved ${minutesAgo} min ago` : `idle ${minutesAgo} min`
-}
 
 // One row of GET /api/presence: only people who turned on activity sharing in Settings, and have used the app
 // in the last 30 minutes. No history, no ranking: the list is sorted by name. There is no user id in it.
@@ -38,7 +27,6 @@ const offOrFailed = (status: number) => status === 404 || status === 503
 // This is the Desks page the admin sees. Maintenance gets a different one: pages/maintenance/MaintenanceDesksPage.tsx
 export function AdminDesksPage() {
   // null = not loaded (yet, or failed), 'off' = the backend does not serve admin data
-  const [desks, setDesks] = useState<DeskActivity[] | 'off' | null>(null)
   const [users, setUsers] = useState<UserActivity[] | 'off' | null>(null)
 
   // The desk map: 'loading' until the first answer, 'off' when the admin routes answer 404, 'error' otherwise
@@ -48,7 +36,7 @@ export function AdminDesksPage() {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    async function loadMap(presence: UserActivity[] | 'off' | null) {
+    async function loadMap(presence: UserActivity[] | 'off' | null, activity: DeskActivity[] | 'off' | null) {
       try {
         const json = async <T,>(path: string) => {
           const res = await fetch(path, { signal })
@@ -56,20 +44,25 @@ export function AdminDesksPage() {
           if (!res.ok) throw new Error(path)
           return (await res.json()) as T
         }
-        const [desks, dbDesks, users] = await Promise.all([getDesks(), json<DbDesk[]>('/api/db/desks'), json<DbUser[]>('/api/users')])
+        const [deskList, dbDesks, users] = await Promise.all([getDesks(), json<DbDesk[]>('/api/db/desks'), json<DbUser[]>('/api/users')])
         if (signal.aborted) return
-        setMap(dbDesks === 'off' || users === 'off' ? 'off' : buildTiles(desks, dbDesks, users, Array.isArray(presence) ? presence : []))
+        setMap(
+          dbDesks === 'off' || users === 'off' || activity === 'off'
+            ? 'off'
+            : buildTiles(deskList, dbDesks, users, Array.isArray(presence) ? presence : [], Array.isArray(activity) ? activity : []),
+        )
       } catch {
         if (!signal.aborted) setMap('error')
       }
     }
     async function load() {
       let presence: UserActivity[] | 'off' | null = null
+      let activity: DeskActivity[] | 'off' | null = null
       try {
-        const res = await fetch('/api/health/activity', { signal: controller.signal })
-        setDesks(res.ok ? await res.json() : offOrFailed(res.status) ? 'off' : null)
+        const res = await fetch('/api/health/activity', { signal })
+        activity = res.ok ? await res.json() : offOrFailed(res.status) ? 'off' : null
       } catch {
-        if (!controller.signal.aborted) setDesks(null)
+        activity = null
       }
       try {
         const res = await fetch('/api/presence', { signal: controller.signal })
@@ -79,7 +72,7 @@ export function AdminDesksPage() {
       }
       if (signal.aborted) return
       setUsers(presence)
-      await loadMap(presence)
+      await loadMap(presence, activity)
     }
     const tick = () => {
       if (document.visibilityState === 'visible') load()
@@ -96,7 +89,7 @@ export function AdminDesksPage() {
 
   return (
     <>
-      <PageHeader title="Desks" description="Manage all desks and who they are assigned to." />
+      <PageHeader title="Desks" description="Live status of every desk. Assign desks on the Users page." />
 
       <Section title="Desk map" className="mb-4">
         {map === 'loading' ? (
@@ -107,34 +100,6 @@ export function AdminDesksPage() {
           <p className="text-sm text-neutral-600">The desk map is not available right now.</p>
         ) : (
           <DeskMap tiles={map} />
-        )}
-      </Section>
-
-      <Section title="Desk activity">
-        {desks === 'off' ? (
-          <p className="mt-2 text-sm text-neutral-600">{OFF_TEXT}</p>
-        ) : desks === null ? (
-          <p className="mt-2 text-sm text-neutral-600">Activity is not available right now.</p>
-        ) : desks.length === 0 ? (
-          <p className="mt-2 text-sm text-neutral-600">No desks yet.</p>
-        ) : (
-          <table className="mt-3 w-full text-left text-sm">
-            <thead className="section-title">
-              <tr>
-                {['Desk', 'Activity'].map((heading) => (
-                  <th key={heading} className="px-3 py-2 font-medium">{heading}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {desks.map((desk) => (
-                <tr key={desk.deskId} className="border-t border-neutral-200">
-                  <td className="px-3 py-2 tabular-nums">{desk.manufacturer} · {desk.deskId}</td>
-                  <td className="px-3 py-2 tabular-nums">{activityText(desk.lastMovedMinutesAgo)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         )}
       </Section>
 
