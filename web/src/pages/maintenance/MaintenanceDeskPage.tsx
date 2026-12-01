@@ -26,7 +26,7 @@ export function MaintenanceDeskPage() {
     // loadedDesk can still be the previous desk right after the route changes
     const desk = loadedDesk?.id === id ? loadedDesk : null;
     if (!desk) {
-        return <p className="text-sm text-neutral-500">{failedId === id ? "Could not load this desk." : "Loading..."}</p>;
+        return <p className={`text-sm ${failedId === id ? "text-danger" : "text-neutral-500"}`}>{failedId === id ? "Could not load this desk." : "Loading..."}</p>;
     }
 
     const status = deskStatus(desk);
@@ -42,7 +42,9 @@ export function MaintenanceDeskPage() {
         <>
             {openPopup && (
                 <ConfirmPopup
-                    deskName={desk.config.name}
+                    title={`Power off ${desk.config.name}?`}
+                    body="The desk stops responding to all controls, presets and routines until maintenance turns it back on. Matous will be notified."
+                    confirmLabel="Power off"
                     onCancel={() => setOpenPopup(false)}
                     onConfirm={() => { setOpenPopup(false);}
                 }
@@ -50,15 +52,16 @@ export function MaintenanceDeskPage() {
             )}
             <PageHeader title={desk.config.name} description={desk.id}>
                 <div className="flex justify-between align-center w-1/3 md:w-1/5" >
-                    <DeskStateTag deskState={status} />
+                    {status !== "Ok" && <DeskStateTag deskState={status} />}
                     <button type="button" className="btn flex-1 md:flex-none">Mark as fixed</button>
-                    <button onClick={() => setOpenPopup(true)} type="button" className="btn flex-1 md:flex-none">Power Off</button>
+                    <button onClick={() => setOpenPopup(true)} type="button" className="btn flex-1 text-danger md:flex-none">Power off</button>
                 </div>
             </PageHeader>
             <div className="w-full flex-col  justify-between" >
                 {status !== "Ok" && (
-                    <div className="card py-3.5 px-2 md:w-full w-full" >
-                        <p> Likely needs maintenance</p>
+                    <div className="mb-3.5 flex items-center gap-3 rounded-xl border tint-attention p-4 text-sm" >
+                        <DeskStateTag deskState={status} />
+                        <p>Likely needs maintenance</p>
                     </div>
                 )}
                 <div className="grid gap-4 md:grid-cols-2 md:mt-3.5" >
@@ -66,7 +69,7 @@ export function MaintenanceDeskPage() {
                         <div className="flex flex-col" >
                             {Array.from(deskProps).map(([key, value]) => (
                                 <div key={key} className="flex flex-row justify-between align-middle">
-                                    <p className="text-s text-neutral-600">{key}</p>
+                                    <p className="text-sm text-neutral-600">{key}</p>
                                     <p>{value}</p>
                                 </div>
                             ))}

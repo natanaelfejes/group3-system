@@ -112,7 +112,7 @@ function RoutineForm() {
           </div>
         </div>
         <label className="flex items-center gap-2 text-sm">
-          <input name="is_active" type="checkbox" className="size-4 accent-neutral-900" />
+          <input name="is_active" type="checkbox" className="size-4 accent-blue-600" />
           Turn on right away
         </label>
         <FormButtons saveLabel="Save routine" noteId="routine-save-note" />

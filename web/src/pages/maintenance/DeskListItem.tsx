@@ -1,4 +1,5 @@
 import type {ReactNode} from "react";
+import DeskStateTag from "./components/DeskStateTag.tsx";
 
 type DeskListItemProps<T extends object> = {
     item: T;
@@ -7,13 +8,13 @@ type DeskListItemProps<T extends object> = {
 }
 export function DeskListItem<T extends object>({item, rowIndex, action}: DeskListItemProps<T>) {
     return(
-        <tr key={rowIndex} >
+        <tr key={rowIndex} className="border-b border-neutral-200">
             {Object.entries(item).map(([propertyName, value]) => (
-                <td key={propertyName} className="border-b max-md:sticky max-md:left-0 max-md:z-10">
-                    {String(value ?? "-")}
+                <td key={propertyName} className="px-3 py-3">
+                    {propertyName === "Status" ? <DeskStateTag deskState={String(value)} /> : String(value ?? "-")}
                 </td>
             ))}
-            <td className="border-b ">
+            <td className="px-3 py-3 text-right">
                 {action?.(item)}
             </td>
         </tr>

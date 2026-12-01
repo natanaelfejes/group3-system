@@ -11,7 +11,7 @@ export function LoginPage({ onDemoLogin, failed }: { onDemoLogin: (role: Role) =
         <button type="button" onClick={startGoogleLogin} className="btn-primary w-full py-2.5">
           Log in with Google
         </button>
-        {failed && <p className="mt-2 text-sm text-red-700">Login failed. Try again, or ask an admin if your account exists.</p>}
+        {failed && <p className="mt-2 text-sm text-danger">Login failed. Try again, or ask an admin if your account exists.</p>}
 
         {import.meta.env.DEV && (
           <div className="mt-4 border-t border-neutral-200 pt-4">

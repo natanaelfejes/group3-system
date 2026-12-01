@@ -4,13 +4,11 @@ import {StatusTile} from "../../components/StatusTile.tsx";
 import {Section} from "../../components/Section.tsx";
 import {ListTable} from "../../components/ListTable.tsx";
 import Desk from "../../../Model/Desk.ts"
-import {useNavigate} from "react-router";
+import {Link} from "react-router";
 import {deskStatus, getDesks} from "../../api.ts";
 
 // This is the Desks page maintenance sees
 export function MaintenanceDesksPage() {
-
-    const navigate = useNavigate();
 
     const [allDesks, setAllDesks] = useState<Desk[] | null>(null);
     const [loadFailed, setLoadFailed] = useState<boolean>(false);
@@ -25,7 +23,7 @@ export function MaintenanceDesksPage() {
     }, []);
 
     if (!allDesks) {
-        return <p className="text-sm text-neutral-500">{loadFailed ? "Could not load the desks." : "Loading..."}</p>;
+        return <p className={`text-sm ${loadFailed ? "text-danger" : "text-neutral-500"}`}>{loadFailed ? "Could not load the desks." : "Loading..."}</p>;
     }
 
     const allDesksCategories = new Map<string, number>([["All", allDesks.length]]);
@@ -38,9 +36,7 @@ export function MaintenanceDesksPage() {
 
         const link: string = "/desk/" + encodeURIComponent(item.Id);
         return (
-            <button onClick={() => navigate(link)} type="button" className="inline-flex h-[60px] w-[123px] items-center justify-center gap-2 rounded-[9px]  font-medium transition-colors hover:bg-[#d6d6d6] hover:text-[#1A1A1A]">
-                View <span aria-hidden="true">→</span>
-            </button>
+            <Link to={link} className="text-sm text-blue-600 hover:underline">View ›</Link>
         )
     }
 
@@ -55,11 +51,11 @@ export function MaintenanceDesksPage() {
                      "--columns": allDesksCategories.size
                  } as React.CSSProperties}>
                 {Array.from(allDesksCategories.entries()).map(([status, count]) => (
-                    <StatusTile key={status} label={status} value={count.toString()} />
+                    <StatusTile key={status} label={{Error: "Needs attention", Ok: "OK", Offline: "Off"}[status] ?? status} value={count.toString()} />
                 ))}
             </div>
 
-            <Section title="DeskList" className=" md:col-span-2 md:block md:mt-5.5" action={<input id="sit_minutes" name="sit_minutes" type="text" className="input" placeholder="Search desk" />}>
+            <Section title="All desks" className=" md:col-span-2 md:block md:mt-5.5" action={<input id="sit_minutes" name="sit_minutes" type="text" className="input" placeholder="Search desk" />}>
                 <ListTable<Desk> listItems={allDesks} tableHeaders={allDesks.length != 0 ? Object.keys(allDesks[0]): []}
                                  actionElement={toggleDeskAction} rowKey={(desk) => desk.Id}
                 />

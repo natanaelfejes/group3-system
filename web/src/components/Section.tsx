@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-// A white box with a small title in capitals, like "DESK CONTROL".
+// A white box with a small title, like "Desk control".
 // If you give it an action (like a button), it shows up on the right of the title.
 export function Section({
   title,
