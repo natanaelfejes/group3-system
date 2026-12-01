@@ -3,13 +3,12 @@ import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
 import { useShareActivity } from '../presence.ts'
-import type { HealthStatus, Heights, Preset } from '../types.ts'
+import type { HealthStatus, Heights } from '../types.ts'
 import { useStats } from '../stats.ts'
 
 // Everyone sees this page
-// There are no buttons for making presets or routines here, that's done on the Presets & routines page, no need for it here
 
-// We show this dash wherever there's no data yet
+// Shown wherever there's no data yet
 const EMPTY = '—'
 
 // How often the health card asks the backend, in ms
@@ -90,71 +89,110 @@ function useHeights(userId: string | undefined, refreshKey: unknown): Heights | 
 
 const cm = (mm: number) => `${(mm / 10).toFixed(1)} cm`
 
-// Moves the desk to a height (in cm).
-// have to send it to the backend
-function moveDesk(_heightCm: number) {}
+// The simulator's limits (backend deskSimulatorClient.js); the API does not expose them per desk
+const MIN_MM = 680
+const MAX_MM = 1320
+const STEP_MM = 50
+const DESK_POLL_MS = 3000
+
+type DeskInfo = { name: string; mm: number }
+
+// The assigned desk's name and live height, polled like the health card. null until the first answer.
+function useDesk(deskId: string, refreshKey: number): DeskInfo | null {
+  const [stored, setStored] = useState<{ deskId: string; info: DeskInfo } | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    async function load() {
+      try {
+        const res = await fetch(`/api/desks/${encodeURIComponent(deskId)}`, { signal: controller.signal })
+        if (!res.ok) return
+        const desk = await res.json()
+        setStored({ deskId, info: { name: desk.config.name, mm: desk.state.position_mm } })
+      } catch {
+        // keep the last reading
+      }
+    }
+    load()
+    const timer = setInterval(load, DESK_POLL_MS)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+    }
+  }, [deskId, refreshKey])
+  return stored?.deskId === deskId ? stored.info : null
+}
+
+function DeskControl({ deskId }: { deskId: string }) {
+  const [moves, setMoves] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const desk = useDesk(deskId, moves)
+
+  async function step(deltaMm: number) {
+    if (!desk) return
+    setBusy(true)
+    setError(null)
+    try {
+      await moveDeskMm(deskId, Math.min(MAX_MM, Math.max(MIN_MM, desk.mm + deltaMm)))
+      setMoves((n) => n + 1)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The desk did not move.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!desk) return <div className="h-24 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
+  return (
+    <div className="flex flex-col gap-4 md:flex-row md:justify-between">
+      <div className="text-center md:text-left">
+        <p className="text-xs text-neutral-600">{desk.name}</p>
+        <p className="my-1 text-5xl font-bold tabular-nums">{(desk.mm / 10).toFixed(1)} cm</p>
+        {error && <p className="text-sm text-neutral-600">{error}</p>}
+      </div>
+      {/* On a phone Down is on the left and Up on the right, on a computer Up is above Down */}
+      <div className="flex flex-row-reverse gap-2 md:w-32 md:flex-col">
+        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || desk.mm >= MAX_MM} onClick={() => step(STEP_MM)}>
+          ▲ Up
+        </button>
+        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || desk.mm <= MIN_MM} onClick={() => step(-STEP_MM)}>
+          ▼ Down
+        </button>
+      </div>
+    </div>
+  )
+}
 
 export function DashboardPage() {
-  // TODO: load this user's desk, presets, routines and health from the database (the page gets `user` for that).
-  // For now these lists are empty, so nothing shows up and the buttons have nothing to do.
-  const presets: Preset[] = []
   const health = useHealth()
   const today = health.kind === 'ok' ? health.health.today : null
+  const deskId = health.kind === 'ok' ? health.health.deskId : null
   const minutes = (n?: number) => (n === undefined ? EMPTY : `${n} min`)
 
   return (
     <>
       <div className="hidden md:block">
-        <PageHeader title="My desk" description="Here is your desk and today's activity.">
-          {/* Will show the desk name and whether it's connected */}
-          <span className="badge">{EMPTY}</span>
-        </PageHeader>
+        <PageHeader title="My desk" description="Here is your desk and today's activity." />
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="order-3 grid grid-cols-2 gap-4 md:order-none md:col-span-2 md:grid-cols-4">
-          <StatTile label="Assigned desk" className="hidden md:block" />
+        <div className="order-3 grid grid-cols-2 gap-4 md:order-none md:col-span-2">
           <StatTile label="At sitting height today" value={minutes(today?.sittingMinutes)} />
           <StatTile label="At standing height today" value={minutes(today?.standingMinutes)} />
-          <StatTile label="Next routine" className="hidden md:block" />
         </div>
 
         <Section title="Desk control" className="order-1 md:order-none">
-          <div className="flex flex-col gap-4 md:flex-row md:justify-between">
-            <div className="text-center md:text-left">
-              <p className="text-xs text-neutral-600">Current height</p>
-              <p className="my-1 text-5xl font-bold tabular-nums">{EMPTY}</p>
-              <p className="hidden text-sm text-neutral-600 md:block">Range {EMPTY}</p>
-            </div>
-            {/* On a phone Down is on the left and Up on the right, on a computer Up is above Down */}
-            <div className="flex flex-row-reverse gap-2 md:w-32 md:flex-col">
-              <button type="button" className="btn flex-1 md:flex-none">▲ Up</button>
-              <button type="button" className="btn flex-1 md:flex-none">▼ Down</button>
-            </div>
-          </div>
-          <p className="mt-4 text-xs text-neutral-600">Hold to move, release to stop</p>
-
-          <h3 className="mt-4 mb-2 text-sm font-medium">My presets</h3>
-          {presets.length === 0 ? (
-            <p className="text-sm text-neutral-500">No presets yet. Add them on the Presets & routines page.</p>
+          {deskId ? (
+            <DeskControl deskId={deskId} />
           ) : (
-            <div className="flex flex-wrap gap-2">
-              {presets.map((preset) => (
-                <button key={preset.preset_id} type="button" className="btn" onClick={() => moveDesk(preset.value)}>
-                  {preset.position_name} · {preset.value} cm
-                </button>
-              ))}
-            </div>
+            <p className="text-sm text-neutral-600">
+              {health.kind === 'loading' ? 'Loading...' : health.kind === 'error' ? health.message : 'No desk assigned yet'}
+            </p>
           )}
         </Section>
 
         <Section title="My health" className="order-2 md:order-none">
           <HealthCard state={health} />
-        </Section>
-
-        <Section title="My routines" className="hidden md:col-span-2 md:block">
-          {/* The user's routines will be listed here, one per row */}
-          <p className="text-sm text-neutral-500">No routines yet.</p>
         </Section>
       </div>
     </>
