@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Section } from '../../../components/Section.tsx'
 
-const POLL_MS = 5_000
+const POLL_MS = 30_000
 
 type Flag = { deskId: string; name: string | null; mac: string; metric: string; reason: string }
 

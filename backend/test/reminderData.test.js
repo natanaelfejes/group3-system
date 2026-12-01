@@ -61,8 +61,8 @@ const sitFor = (userId, minutes) => db.query(`insert into health (user_id, posit
 // n resolved events for one arm
 const events = (userId, arm, wins, losses) =>
   db.query(
-    `insert into reminder_events (user_id, fired_at, arm_min, stood_within_10)
-     select $1, now() - (g + 100 + $2::int * 20) * interval '1 day', $2::int, g <= $3::int from generate_series(1, $3::int + $4::int) g`,
+    `insert into reminder_events (user_id, fired_at, arm_min, stood_within_10, resolved)
+     select $1, now() - (g + 100 + $2::int * 20) * interval '1 day', $2::int, g <= $3::int, true from generate_series(1, $3::int + $4::int) g`,
     [userId, arm, wins, losses],
   );
 
@@ -146,7 +146,7 @@ dbTest('delete: 400 without the confirm body, nothing deleted; with it, counts c
 
   const { status, body } = await json(await del(target, { confirm: 'DELETE' }));
   assert.equal(status, 200);
-  assert.deepEqual(body, { deleted: { health: 1, reminderEvents: 1 } });
+  assert.deepEqual(body, { deleted: { health: 1, reminderEvents: 1, presenceIntervals: 0 } });
   for (const t of ['health', 'reminder_events'])
     assert.equal((await db.query(`select count(*)::int as n from ${t} where user_id = $1`, [GONE])).rows[0].n, 0, t);
   for (const t of ['routines', 'presets']) // settings, not history: they stay
@@ -270,5 +270,5 @@ dbTest('before the SQL is run (no reminder_events table) everything still works 
   const exported = await (await fetch(`${url}/api/users/${TRAINED}/export`)).json();
   assert.deepEqual(exported.reminderEvents, []);
   const res = await json(await del(`${url}/api/users/${TRAINED}/data`, { confirm: 'DELETE' }));
-  assert.deepEqual(res.body.deleted, { health: 1, reminderEvents: 0 });
+  assert.deepEqual(res.body.deleted, { health: 1, reminderEvents: 0, presenceIntervals: 0 });
 });

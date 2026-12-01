@@ -16,6 +16,8 @@ import { getDesk } from './services/deskSimulatorClient.js';
 import { upsertUsage } from './repositories/usage.js';
 import { presenceRouter } from './routes/presence.js';
 import { createPresence } from './services/presence.js';
+import { createAtDesk, FLUSH_MS } from './services/atDesk.js';
+import { insertIntervals, PRESENCE_KEEP_DAYS, purgeOlderThan } from './repositories/presenceIntervals.js';
 import { createMonitor, startLoop } from './services/healthMonitor.js';
 import { configFromEnv } from './services/healthLogic.js';
 import { getAllDesks } from './repositories/desks.js';
@@ -49,7 +51,8 @@ const monitor = createMonitor(
 );
 const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // same switch as the users admin routes below
 const presence = createPresence();
-app.use('/api/presence', presenceRouter({ presence, monitor, config: healthConfig, adminApi }));
+const atDesk = createAtDesk(); // the one at-desk signal: reminders, stats and the admin list all read it
+app.use('/api/presence', presenceRouter({ presence, monitor, config: healthConfig, atDesk, adminApi }));
 
 app.use(express.json()); // lets us read JSON sent in requests
 // Without SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY login is off: req.supabase stays unset and auth routes answer 503,
@@ -93,16 +96,16 @@ app.use("/api/", authRouter);
 // User admin (/api/users, /api/db/desks): no authentication yet, so it is off unless ENABLE_USER_ADMIN_API=1.
 // Enable it only when requests are authenticated (nginx exposes /api/ publicly).
 if (adminApi) {
-  app.use('/api', userDataRouter({ monitor, presence })); // export and delete a user's own data (docs/health-logic.md)
-  Object.assign(app.locals, { monitor, presence }); // usersRouter DELETE clears them
+  app.use('/api', userDataRouter({ monitor, presence, atDesk })); // export and delete a user's own data (docs/health-logic.md)
+  Object.assign(app.locals, { monitor, presence, atDesk }); // usersRouter DELETE clears them
   app.use('/api', usersRouter);
 }
 
 // Sit/stand status for the dashboard (see docs/health-logic.md). The monitor loop is started below.
-app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi }));
+app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk }));
 
 // Stats and favourite heights (see docs/health-logic.md)
-app.use('/api', insightsRouter(monitor, { adminApi }));
+app.use('/api', insightsRouter(monitor, { adminApi, atDesk }));
 
 // Desk anomaly flags for maintenance (see docs/health-logic.md)
 app.use('/api', maintenanceRouter({ adminApi, stuck: stuckWatch, deskName: async (mac) => (await getDesk(mac)).config?.name }));
@@ -153,7 +156,24 @@ app.listen(config.server.port, config.server.host, (error) => {
     const since = lastTick;
     lastTick = Date.now();
     presence.tick((userId) => (monitor.snapshot(userId)?.lastMovedAt ?? 0) > since);
+    atDesk.tick();
   }, tickMs).unref();
+  if (pool) {
+    // Every flush writes the queued intervals plus the open ones up to now (same start, later end), so a crash loses under 5 min.
+    const flush = () => {
+      const batch = atDesk.takeQueue();
+      return insertIntervals([...batch, ...atDesk.checkpoints()]).catch((err) => {
+        console.error(`Presence intervals write error: ${err.message || err.code}`);
+        atDesk.putBack(batch);
+      });
+    };
+    setInterval(flush, Number(process.env.PRESENCE_FLUSH_MS) > 0 ? Number(process.env.PRESENCE_FLUSH_MS) : FLUSH_MS).unref();
+    for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => Promise.race([flush(), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(0))); // 3 s at most: an unreachable database must not block a stop
+    // Retention: 90 days of intervals, checked at start and then daily
+    const purge = () => purgeOlderThan(PRESENCE_KEEP_DAYS).catch((err) => console.error(`Presence retention error: ${err.message || err.code}`));
+    purge();
+    setInterval(purge, 86_400_000).unref();
+  }
   // The health loop needs the database. HEALTH_LOOP=0 turns it off.
   if (pool && process.env.HEALTH_LOOP !== '0') {
     const pollMs = Number(process.env.HEALTH_POLL_MS) > 0 ? Number(process.env.HEALTH_POLL_MS) : 10_000;

@@ -53,7 +53,7 @@ export const getHealthWithPrevious = (userId, from, db = pool) =>
 
 // The user's rows with a height since `from`, for the favourite heights. Newest first.
 export const getHeightsSince = (userId, from, db = pool) =>
-  rows(db, 'select position, height_mm from health where user_id = $1 and height_mm is not null and recorded_at >= $2 order by recorded_at desc', [userId, from]);
+  rows(db, 'select position, height_mm, recorded_at from health where user_id = $1 and height_mm is not null and recorded_at >= $2 order by recorded_at desc', [userId, from]);
 
 // The user's latest rows that have a height, newest first.
 export const getRecentHeights = (userId, limit = 50, db = pool) =>

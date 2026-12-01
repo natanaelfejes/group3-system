@@ -61,3 +61,12 @@ export function sitLimit({ routine = null, adaptiveArm = null, personalMin = nul
   if (personalMin != null) return { minutes: personalMin, source: 'personal' };
   return { minutes: defaultMin, source: 'default' };
 }
+
+// The result of one reminder, for the learning. stood = a standing row within 10 min. deskMs = time at the desk in
+// those 10 min; tracked = at-desk data exists for that time. Standing is a win. Not standing is a loss only if the
+// person stayed at the desk (up to 2 min away is fine); if they left, there was nobody to stand up, so it does not
+// count (null, left out of the learning).
+export function rewardOutcome({ stood, deskMs = 0, tracked = false, windowMs = 10 * 60_000 }) {
+  if (stood) return true;
+  return tracked && deskMs < windowMs - 2 * 60_000 ? null : false;
+}

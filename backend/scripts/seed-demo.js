@@ -5,6 +5,7 @@
 // stop it, unless --replace deletes them first (the summary says how many). Seed dedicated demo accounts only.
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { UUID } from '../src/repositories/helpers.js';
 import { buildStats, dayStarts, HISTORY_DAYS } from '../src/services/insights.js';
 
 const MIN = 60_000;
@@ -14,7 +15,6 @@ export const PERSONAS = {
   stander: { sitMin: 30, standMin: 25 },
 };
 const NAMES = Object.keys(PERSONAS);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Small seeded generator (mulberry32), so a run can be repeated.
 export function rng(seed) {
