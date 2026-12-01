@@ -114,6 +114,8 @@ export function healthRouter(monitor, config, { adminApi = false } = {}) {
         since: period ? new Date(period.since).toISOString() : null,
         minutesInPosition: period ? Math.max(0, Math.floor((now - period.since) / 60_000)) : null, // not negative if the row's clock is ahead
         reminder,
+        // the sit limit in minutes while sitting (for the dashboard countdown), else null
+        limitMinutes: sitting ? (routine ? routine.sit_minutes : minutes) : null,
         today,
         // for the "stand now" button: PUT /api/desks/:deskId/position with { position_mm: standHeightMm }
         deskId: desk?.mac_address ?? null,

@@ -135,6 +135,7 @@ dbTest('the loop writes the first period and the endpoint reports it, reminder d
   const a = await (await fetch(`${url}/api/health/${USER_A}`)).json();
   assert.equal(a.position, 'sitting');
   assert.equal(a.reminder, null);
+  assert.equal(typeof a.limitMinutes, 'number'); // sit limit, for the countdown
   assert.equal(a.deskId, MAC_A);
   assert.equal(a.standHeightMm, 1100);
   assert.equal(a.lastMovedAt, null); // the desk never moved since the backend started
@@ -160,6 +161,7 @@ dbTest('the loop writes the first period and the endpoint reports it, reminder d
   );
   const withRoutine = await (await fetch(`${url}/api/health/${USER_B}`)).json();
   assert.equal(withRoutine.reminder, null);
+  assert.equal(withRoutine.limitMinutes, 90); // the routine's sit limit
   assert.equal(withRoutine.standHeightMm, 1050); // the routine's standing preset, 105 cm
   await db.query('delete from routines; delete from presets');
 

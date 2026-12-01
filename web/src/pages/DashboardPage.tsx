@@ -1,8 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
 import { useShareActivity } from '../presence.ts'
+import {
+  askNotifications,
+  beep,
+  canAskNotifications,
+  notifyStand,
+  reminderAppeared,
+  setSoundEnabled,
+  setTitleAlert,
+  soundEnabled,
+} from '../reminderAlert.ts'
 import type { HealthStatus, Heights } from '../types.ts'
 import { useStats } from '../stats.ts'
 
@@ -241,6 +251,21 @@ function HealthCard({ state }: { state: HealthState }) {
   // previousMm changes after each move, so reload the heights when the desk position changes
   const heights = useHeights(userId, state.kind === 'ok' ? state.health.position : null)
 
+  const [sound, setSound] = useState(soundEnabled)
+  const [canAsk, setCanAsk] = useState(canAskNotifications)
+  const reminderNow = state.kind === 'ok' ? state.health.reminder : null
+  const prevReminder = useRef<typeof reminderNow>(null)
+  useEffect(() => {
+    const standNow = reminderNow?.action === 'stand'
+    if (reminderAppeared(prevReminder.current, reminderNow) && standNow) {
+      notifyStand(reminderNow.minutesInPosition)
+      if (soundEnabled()) beep()
+    }
+    prevReminder.current = reminderNow
+    setTitleAlert(standNow)
+    return () => setTitleAlert(false)
+  }, [reminderNow])
+
   if (state.kind === 'loading')
     return <div className="h-32 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
   if (state.kind === 'error') return <p className="mt-2 text-sm text-neutral-600">{state.message}</p>
@@ -301,6 +326,9 @@ function HealthCard({ state }: { state: HealthState }) {
             ? `Desk at ${health.position} height for ${health.minutesInPosition} min`
             : 'No desk height data yet'}
         </p>
+        {!reminder && health.position === 'sitting' && health.limitMinutes != null && health.minutesInPosition != null && (
+          <p>Stand up in {Math.max(0, health.limitMinutes - health.minutesInPosition)} min</p>
+        )}
         <p className="text-neutral-600">
           {health.lastMovedMinutesAgo === null ? 'Not moved yet today' : `Last moved ${health.lastMovedMinutesAgo} min ago`}
         </p>
@@ -327,6 +355,31 @@ function HealthCard({ state }: { state: HealthState }) {
       {stats.kind === 'ok' && (
         <p className="text-xs text-neutral-600 tabular-nums">Today's goal {stats.stats.recommendation.goalMin} min standing</p>
       )}
+      <div className="flex flex-wrap items-center gap-3">
+        {canAsk && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              askNotifications()
+              setCanAsk(false)
+            }}
+          >
+            Turn on alerts
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn"
+          aria-pressed={sound}
+          onClick={() => {
+            setSoundEnabled(!sound)
+            setSound(!sound)
+          }}
+        >
+          Sound {sound ? 'on' : 'off'}
+        </button>
+      </div>
       {sharing && <p className="text-xs text-neutral-600">Your admin can see whether you are active.</p>}
       {/* Always there: standing up on demand does not need a reminder */}
       {(!standDue || moveError) && (
