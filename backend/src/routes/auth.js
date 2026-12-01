@@ -12,7 +12,7 @@ export const authRouter = Router();
 authRouter.use("/auth", (req, res, next) => req.supabase ? next() : res.status(503).json({ error: "Login not configured" }));
 
 authRouter.get("/auth/google", async (req, res) => {
-    const currentUrl = config.client.url ?? urlNoPath(req); // the public address; the request's own Host is the fallback
+    const currentUrl = config.client.url || urlNoPath(req); // the public address; the request's own Host is the fallback
     const supabase = req.supabase;
 
     const {data, error} = await supabase.auth.signInWithOAuth({
@@ -36,17 +36,17 @@ authRouter.get("/auth/callback", async (req, res) => {
     const code = req.query.code;
 
     if(typeof code !== 'string') {
-        return res.redirect(`${config.client.url}/login?error=oauth`); // Routes should be adjusted later to fit the application structure
+        return res.redirect(`${config.client.url ?? ''}/login?error=oauth`); // Routes should be adjusted later to fit the application structure
     }
 
     const { error } = await req.supabase.auth.exchangeCodeForSession(code);
 
     if (error) {
-        return res.redirect(`${config.client.url}/login?error=oauth`); // Routes should be adjusted later to fit the application structure
+        return res.redirect(`${config.client.url ?? ''}/login?error=oauth`); // Routes should be adjusted later to fit the application structure
     }
 
     // Session cookies have been written automatically.
-    return res.redirect(`${config.client.url}/dashboard`); // Routes should be adjusted later to fit the application structure
+    return res.redirect(`${config.client.url ?? ''}/dashboard`); // Routes should be adjusted later to fit the application structure
 })
 
 export async function requireAuth(req, res, next) {

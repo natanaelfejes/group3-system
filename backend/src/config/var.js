@@ -15,6 +15,6 @@ export const config = Object.freeze({
         publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY,
     },
     env: {
-        isProduction: process.env.PRODUCTION,
+        isProduction: process.env.PRODUCTION === 'true', // the string "false" would otherwise count as true
     }
 });
