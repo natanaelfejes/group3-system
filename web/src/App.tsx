@@ -14,7 +14,7 @@ function App() {
   }
   // false until we know if there is a session, so a refresh doesn't flash the login page
   const [checked, setChecked] = useState(false)
-  const [loginFailed, setLoginFailed] = useState(new URLSearchParams(window.location.search).has('error'))
+  const loginFailed = new URLSearchParams(window.location.search).has('error') // set by the backend callback
   const path = useLocation().pathname // follows NavLink clicks and back/forward
   useActivityHeartbeat(user?.user_id) // does nothing unless the user turned it on in Settings
 
@@ -26,7 +26,7 @@ function App() {
   useEffect(() => {
     fetchCurrentUser()
       .then(setUser)
-      .catch(() => setLoginFailed(true))
+      .catch(() => {}) // network or 5xx: stay on the login page, "Login failed" is only for ?error= from the callback
       .finally(() => setChecked(true))
   }, [])
 
