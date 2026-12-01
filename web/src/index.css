@@ -56,18 +56,17 @@
     @apply text-sm font-semibold text-neutral-600;
   }
 
-  /* Buttons. .btn is the white one with a border (like "▲ Up"), .btn-primary is the dark one (like "Save routine") */
   .btn {
     @apply rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm hover:bg-neutral-50;
   }
+  /* text-[white], not text-white: white is swapped to a dark colour in dark mode, these buttons' text must stay light */
   .btn-primary {
-    @apply rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-[#fff] hover:bg-blue-700 disabled:opacity-50;
+    @apply rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-[white] hover:bg-blue-700 disabled:opacity-50;
   }
   .btn:disabled {
     @apply opacity-50;
   }
 
-  /* text-[white], not text-white: white is swapped to a dark colour in dark mode, this button's text must stay light */
   .btn-danger {
     @apply rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-[white] transition duration-150 hover:bg-red-800 active:not-disabled:scale-[.97] disabled:opacity-50;
   }
@@ -99,7 +98,6 @@
     background-color: color-mix(in oklab, var(--color-danger) 6%, var(--color-white));
   }
 
-  /* Segmented control: the track, and the segments inside it (add .segment-active to the chosen one) */
   .segmented {
     @apply inline-flex rounded-lg bg-neutral-100 p-0.5;
   }

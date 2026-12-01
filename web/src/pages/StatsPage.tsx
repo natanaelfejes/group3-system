@@ -33,7 +33,7 @@ export function StatsPage() {
       {state.kind === 'loading' ? (
         <div className="grid gap-4 md:grid-cols-2" aria-busy="true">{[0, 1].map((i) => <div key={i} className="card h-44 animate-pulse bg-neutral-50" />)}</div>
       ) : state.kind === 'error' ? (
-        <p className="card p-5 text-sm text-danger">{state.message}</p>
+        <p role={state.isError ? 'alert' : undefined} className={state.isError ? 'rounded-xl border tint-danger p-5 text-sm text-danger' : 'card p-5 text-sm text-neutral-600'}>{state.message}</p>
       ) : state.stats.days.length === 0 ? (
         <p className="card p-5 text-sm text-neutral-600">No data yet. Move your desk and check back.</p>
       ) : (
@@ -70,7 +70,7 @@ function StatsBody({ stats }: { stats: Stats }) {
       <Section title="Sitting and standing per day" className="md:col-span-2">
         <DayBars stats={stats} />
         <p className="mt-2 text-xs text-neutral-600">A single sit or stand counts at most 3 h.</p>
-        <div className="mt-2 flex gap-4 text-xs text-neutral-600">
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-600">
           <span className="flex items-center gap-1.5"><span className="size-2.5 bg-blue-600" /> Standing</span>
           <span className="flex items-center gap-1.5"><span className="size-2.5 bg-neutral-300" /> Sitting</span>
           <span className="flex items-center gap-1.5"><span className="h-0 w-3 border-t border-dashed border-neutral-600" /> Goal</span>
@@ -167,7 +167,7 @@ function Rhythm({ rhythm }: { rhythm: Stats['rhythm'] }) {
           )
         })}
       </div>
-      <div className="mt-3 flex items-center gap-2 text-xs text-neutral-600">
+      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-600">
         <span>Less</span>
         {[0, 0.33, 0.66, 1].map((p) => (
           <span key={p} className="size-3 rounded-sm" style={{ backgroundColor: shade(15 + 65 * p) }} />
