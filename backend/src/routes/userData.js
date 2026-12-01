@@ -13,7 +13,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // The table is only there after backend/sql/003-reminder-events.sql has been run
 const hasEvents = async (db) => (await db.query(`select to_regclass('reminder_events') is not null as ok`)).rows[0].ok;
 
-export function userDataRouter() {
+export function userDataRouter({ monitor, presence } = {}) {
   const router = Router();
 
   router.get('/users/:userId/export', async (req, res) => {
@@ -65,6 +65,8 @@ export function userDataRouter() {
       });
       if (!deleted) return res.status(404).json({ error: 'User not found' });
       forgetUser(userId);
+      monitor?.forget(userId);
+      presence?.remove(userId);
       res.json({ deleted });
     } catch (err) {
       console.error(`Delete data error: ${err.message || err.code}`);

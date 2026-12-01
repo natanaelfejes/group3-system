@@ -60,6 +60,8 @@ export function createMonitor(deps, config = {}) {
 
   return {
     tick,
+    // Drops the user's tracker and any row waiting to be written (their data was erased)
+    forget: (userId) => trackers.delete(userId),
     // { position, since, lastMovedAt } for this user, or null if the loop has not seen their desk
     snapshot: (userId) => trackers.get(userId)?.tracker.snapshot() ?? null,
     // Map of desk mac -> time the desk last moved (null if not seen moving since the backend started)

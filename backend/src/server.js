@@ -70,7 +70,7 @@ app.use('/api/desks', desksRouter);
 // User admin (/api/users, /api/db/desks): no authentication yet, so it is off unless ENABLE_USER_ADMIN_API=1.
 // Enable it only when requests are authenticated (nginx exposes /api/ publicly).
 if (adminApi) {
-  app.use('/api', userDataRouter()); // export and delete a user's own data (docs/health-logic.md)
+  app.use('/api', userDataRouter({ monitor, presence })); // export and delete a user's own data (docs/health-logic.md)
   app.use('/api', usersRouter);
 }
 

@@ -291,3 +291,15 @@ test('startLoop: runs ticks one after another and stops', async () => {
   assert.equal(maxRunning, 1);
   assert.equal(ticks, seen);
 });
+
+test('monitor.forget drops the user, including a pending row', async () => {
+  const m = fakeMonitor(() => 720, { failRecord: true });
+  await m.ticks(40); // settles on sitting, the write fails and stays pending
+  assert.ok(m.monitor.snapshot('u1'));
+  m.monitor.forget('u1');
+  assert.equal(m.monitor.snapshot('u1'), null);
+  m.flags.failRecord = false;
+  m.flags.desks = [];
+  await m.ticks(1);
+  assert.equal(m.calls.record.length, 0); // the pending row was not written back
+});
