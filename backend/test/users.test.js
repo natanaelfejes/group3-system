@@ -109,7 +109,7 @@ before(async () => {
   await db.query(`
     drop table if exists routines, presets, health, desks, users cascade;
     create table users (user_id uuid primary key default gen_random_uuid(), name text, email text unique, role text, created_at timestamptz default now());
-    create table desks (desk_id uuid primary key default gen_random_uuid(), user_id uuid references users, manufacturer text, last_height integer);
+    create table desks (desk_id uuid primary key default gen_random_uuid(), user_id uuid references users, manufacturer text, mac_address text, last_height integer);
     create table presets (preset_id uuid primary key default gen_random_uuid(), user_id uuid references users, name text, height integer);
     create table routines (routine_id uuid primary key default gen_random_uuid(), user_id uuid references users, preset_id uuid references presets, name text);
     create table health (health_id uuid primary key default gen_random_uuid(), user_id uuid references users, note text);
@@ -189,8 +189,8 @@ dbTest('GET /api/db/desks: shape and owner', async () => {
   const u = await addUser('Amy', 'amy@x.dk', 'worker', D1);
   const body = await (await call('/api/db/desks')).json();
   assert.equal(body.length, 3);
-  assert.deepEqual(Object.keys(body[0]).sort(), ['desk_id', 'manufacturer', 'user_id']);
-  assert.deepEqual(body.find((d) => d.desk_id === D1), { desk_id: D1, manufacturer: 'Linak', user_id: u });
+  assert.deepEqual(Object.keys(body[0]).sort(), ['desk_id', 'mac_address', 'manufacturer', 'user_id']);
+  assert.deepEqual(body.find((d) => d.desk_id === D1), { desk_id: D1, manufacturer: 'Linak', user_id: u, mac_address: null });
   assert.equal(body.find((d) => d.desk_id === D3).user_id, null);
 });
 

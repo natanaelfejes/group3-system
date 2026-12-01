@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { PageHeader } from '../../components/PageHeader.tsx'
 import { Section } from '../../components/Section.tsx'
+import { getDesks } from '../../api.ts'
+import { DeskMap, DeskMapSkeleton } from './DeskMap.tsx'
+import { buildTiles, type DbDesk, type DbUser, type Tile } from './deskMapData.ts'
 
 // A desk that moved within this many minutes counts as "moved N min ago", an older one as "idle N min"
 const RECENT_MIN = 10
-const POLL_MS = 10000
+const POLL_MS = 5000
 const EMPTY = '—'
 
 // One row of GET /api/health/activity: a desk and when it last moved. A desk belongs to one person, so this is
@@ -38,9 +41,30 @@ export function AdminDesksPage() {
   const [desks, setDesks] = useState<DeskActivity[] | 'off' | null>(null)
   const [users, setUsers] = useState<UserActivity[] | 'off' | null>(null)
 
+  // The desk map: 'loading' until the first answer, 'off' when the admin routes answer 404, 'error' otherwise
+  const [map, setMap] = useState<Tile[] | 'loading' | 'off' | 'error'>('loading')
+
+  // The one poller of this page. It pauses while the tab is hidden and reloads when the tab comes back.
   useEffect(() => {
     const controller = new AbortController()
+    const { signal } = controller
+    async function loadMap(presence: UserActivity[] | 'off' | null) {
+      try {
+        const json = async <T,>(path: string) => {
+          const res = await fetch(path, { signal })
+          if (res.status === 404) return 'off' as const
+          if (!res.ok) throw new Error(path)
+          return (await res.json()) as T
+        }
+        const [desks, dbDesks, users] = await Promise.all([getDesks(), json<DbDesk[]>('/api/db/desks'), json<DbUser[]>('/api/users')])
+        if (signal.aborted) return
+        setMap(dbDesks === 'off' || users === 'off' ? 'off' : buildTiles(desks, dbDesks, users, Array.isArray(presence) ? presence : []))
+      } catch {
+        if (!signal.aborted) setMap('error')
+      }
+    }
     async function load() {
+      let presence: UserActivity[] | 'off' | null = null
       try {
         const res = await fetch('/api/health/activity', { signal: controller.signal })
         setDesks(res.ok ? await res.json() : offOrFailed(res.status) ? 'off' : null)
@@ -49,22 +73,42 @@ export function AdminDesksPage() {
       }
       try {
         const res = await fetch('/api/presence', { signal: controller.signal })
-        setUsers(res.ok ? await res.json() : offOrFailed(res.status) ? 'off' : null)
+        presence = res.ok ? await res.json() : offOrFailed(res.status) ? 'off' : null
       } catch {
-        if (!controller.signal.aborted) setUsers(null)
+        presence = null
       }
+      if (signal.aborted) return
+      setUsers(presence)
+      await loadMap(presence)
     }
-    load()
-    const timer = setInterval(load, POLL_MS)
+    const tick = () => {
+      if (document.visibilityState === 'visible') load()
+    }
+    tick()
+    const timer = setInterval(tick, POLL_MS)
+    document.addEventListener('visibilitychange', tick)
     return () => {
       controller.abort()
       clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
     }
   }, [])
 
   return (
     <>
       <PageHeader title="Desks" description="Manage all desks and who they are assigned to." />
+
+      <Section title="Desk map" className="mb-4">
+        {map === 'loading' ? (
+          <DeskMapSkeleton />
+        ) : map === 'off' ? (
+          <p className="text-sm text-neutral-600">Admin data is switched off on this server.</p>
+        ) : map === 'error' ? (
+          <p className="text-sm text-neutral-600">The desk map is not available right now.</p>
+        ) : (
+          <DeskMap tiles={map} />
+        )}
+      </Section>
 
       <Section title="Desk activity">
         {desks === 'off' ? (
