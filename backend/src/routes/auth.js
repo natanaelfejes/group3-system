@@ -12,7 +12,7 @@ export const authRouter = Router();
 authRouter.use("/auth", (req, res, next) => req.supabase ? next() : res.status(503).json({ error: "Login not configured" }));
 
 authRouter.get("/auth/google", async (req, res) => {
-    const currentUrl = urlNoPath(req);
+    const currentUrl = config.client.url ?? urlNoPath(req); // the public address; the request's own Host is the fallback
     const supabase = req.supabase;
 
     const {data, error} = await supabase.auth.signInWithOAuth({
@@ -84,7 +84,7 @@ authRouter.get('/auth/me', requireAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
-        const { rows } = await pool.query('select user_id, name, email, role from users where user_id = $1', [req.user.sub]);
+        const { rows } = await pool.query('select user_id, name, email, role from public.users where user_id = $1', [req.user.sub]);
         if (!rows.length) return res.status(403).json({ error: 'No HeightHub account for this login' });
         return res.json(rows[0]);
     } catch (err) {
