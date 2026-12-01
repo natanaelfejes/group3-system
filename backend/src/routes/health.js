@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
+import { UUID } from '../repositories/helpers.js';
 import { getLastHealth, getHealthWithPrevious } from '../repositories/health.js';
 import { getActiveRoutine } from '../repositories/routines.js';
 import { getAllDesks, getDeskByUser } from '../repositories/desks.js';
 import { getPresetById } from '../repositories/presets.js';
 import { atDeskSince, DEFAULTS, dueReminder, minutesBetween, noteSeen, standTargetMm } from '../services/healthLogic.js';
 import { atDeskStretch } from '../services/atDesk.js';
+import { getBounds } from '../repositories/presenceIntervals.js';
 import { loadDesk, loadIntervals } from '../services/deskData.js';
 import { chooseArm, MIN_RESOLVED, sitLimit } from '../services/adaptive.js';
 import { getArmStats, recordReminder } from '../repositories/reminderEvents.js';
@@ -30,7 +32,6 @@ export function forgetUser(userId) {
   seen.delete(userId);
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function healthRouter(monitor, config, { adminApi = false, atDesk = null } = {}) {
   const router = Router();
@@ -51,7 +52,7 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null 
   async function boutFor(userId, since) {
     const hit = bouts.get(userId);
     if (hit?.since === since) return hit;
-    const stats = await getArmStats(userId, { desk: await loadDesk(atDesk, userId, Date.now() - 3 * 86_400_000, Date.now()) });
+    const stats = await getArmStats(userId, { loadDesk: (from) => loadDesk(atDesk, userId, from, Date.now()) });
     const bout = { since, arm: stats && stats.resolved >= MIN_RESOLVED ? chooseArm(stats.arms) : null, recorded: false };
     bouts.delete(userId);
     bouts.set(userId, bout);
@@ -113,15 +114,19 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null 
       seen.set(userId, visit);
       if (seen.size > MAX_CACHED) seen.delete(seen.keys().next().value);
       let atDeskMs = null;
+      let list = null;
       if (period) {
-        const list = atDesk?.known(userId) ? await loadIntervals(atDesk, userId, period.since, now) : null;
+        list = atDesk?.known(userId) ? await loadIntervals(atDesk, userId, period.since, now) : null;
         atDeskMs = list ? atDeskStretch(list, period.since, now, breakMin * 60_000).atDeskMs : now - atDeskSince(period.since, visit.breakEndedAt);
       }
       const deskSince = period ? now - atDeskMs : null;
-      const reminder = dueReminder(period && { ...period, since: deskSince }, routine, now, limits);
+      // Sharing person, backend just restarted: wait for the first heartbeat instead of counting the gap as desk time
+      const last = atDesk && !atDesk.known(userId) ? (await getBounds(userId))?.last : null;
+      const waitingForBeat = last != null && now - last < breakMin * 60_000;
+      const reminder = waitingForBeat ? null : dueReminder(period && { ...period, since: deskSince }, routine, now, limits);
       // First poll after the reminder is due: log it (fired_at is when it became due, so a repeat is a no-op).
-      // Not for a bout past the period cap (desk left alone overnight): nobody was there to stand.
-      if (reminder && bout && !bout.recorded && (now - period.since) / 60_000 <= MAX_PERIOD_MIN) {
+      // Not for a long bout with no stored desk time: nobody was there to stand.
+      if (reminder && bout && !bout.recorded && (list || (now - period.since) / 60_000 <= MAX_PERIOD_MIN)) {
         await recordReminder(userId, new Date(deskSince + reminder.limitMinutes * 60_000), reminder.limitMinutes)
           .then(() => { bout.recorded = true; })
           .catch((err) => console.error(`Reminder log error: ${err.message || err.code}`));

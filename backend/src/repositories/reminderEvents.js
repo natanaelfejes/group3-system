@@ -25,8 +25,9 @@ const RESOLVE_AFTER = '15 minutes';
 // { resolved, arms: { [armMin]: { wins, losses } } } (resolved counts events at any limit, so the 10 are reached even while the 45 min or personal limit is in use; arms only the ARMS).
 // null when the table is missing.
 // desk = the person's at-desk intervals (atDesk.js makeDesk) or null: a reminder whose 10 min were mostly spent away
-// is left out of the learning (rewardOutcome).
-export const getArmStats = (userId, { desk = null } = {}, db = pool) =>
+// is left out of the learning (rewardOutcome). loadDesk(fromMs) gets the desk once the oldest pending event is known.
+// Every event is resolved once: a null result is final (resolved = true), not asked again.
+export const getArmStats = (userId, { desk = null, loadDesk = null } = {}, db = pool) =>
   orNull(async () => {
     const pending = await rows(
       db,
@@ -34,9 +35,10 @@ export const getArmStats = (userId, { desk = null } = {}, db = pool) =>
               exists (select 1 from health h where h.user_id = e.user_id and h.position = 'standing'
                         and h.recorded_at > e.fired_at and h.recorded_at <= e.fired_at + interval '10 minutes') as stood
          from reminder_events e
-        where e.user_id = $1 and e.stood_within_10 is null and e.fired_at < now() - interval '${RESOLVE_AFTER}'`,
+        where e.user_id = $1 and not e.resolved and e.fired_at < now() - interval '${RESOLVE_AFTER}'`,
       [userId],
     );
+    if (loadDesk && pending.length) desk = await loadDesk(Math.min(...pending.map((e) => new Date(e.fired_at).getTime())));
     for (const e of pending) {
       const from = new Date(e.fired_at).getTime();
       const result = rewardOutcome({
@@ -44,7 +46,7 @@ export const getArmStats = (userId, { desk = null } = {}, db = pool) =>
         deskMs: countedMs(from, from + 10 * 60_000, desk),
         tracked: !!desk && from >= desk.from,
       });
-      if (result !== null) await db.query('update reminder_events set stood_within_10 = $2 where id = $1', [e.id, result]);
+      await db.query('update reminder_events set stood_within_10 = $2, resolved = true where id = $1', [e.id, result]);
     }
     const found = await rows(
       db,

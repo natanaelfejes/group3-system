@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
+import { UUID } from '../repositories/helpers.js';
 import { getHealthWithPrevious, getHeightsSince, getRecentHeights } from '../repositories/health.js';
 import { bestArm, MIN_RESOLVED } from '../services/adaptive.js';
 import { getArmStats } from '../repositories/reminderEvents.js';
@@ -10,7 +11,6 @@ import { buildStats, dayStarts, favouriteHeights, HISTORY_DAYS, previousHeight }
 // Read the health table and the monitor's memory only. Stats are 28 days of personal history, so they are only served
 // when ENABLE_USER_ADMIN_API=1 (404 otherwise) until PR #13 gives them a login. Heights stay open for the dashboard.
 // See docs/health-logic.md.
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = 86_400_000;
 
 export function insightsRouter(monitor, { adminApi = false, atDesk = null } = {}) {
@@ -26,9 +26,9 @@ export function insightsRouter(monitor, { adminApi = false, atDesk = null } = {}
       const now = Date.now();
       const from = dayStarts(now, HISTORY_DAYS)[0];
       const rows = await getHealthWithPrevious(userId, new Date(from));
-      const desk = await loadDesk(atDesk, userId, from, now); // null: no at-desk data, count desk height time
+      const desk = await loadDesk(atDesk, userId, from, now);
       // adaptive: the sit limit that has worked best so far, once reminders adapt (docs/health-logic.md), else null
-      const arm = await getArmStats(userId, { desk });
+      const arm = await getArmStats(userId, { loadDesk: (from) => loadDesk(atDesk, userId, from, now) });
       const best = arm && arm.resolved >= MIN_RESOLVED ? bestArm(arm.arms) : null;
       res.json({ ...buildStats(rows, now, days, desk), adaptive: best && { bestMin: best } });
     } catch (err) {

@@ -17,7 +17,7 @@ import { upsertUsage } from './repositories/usage.js';
 import { presenceRouter } from './routes/presence.js';
 import { createPresence } from './services/presence.js';
 import { createAtDesk, FLUSH_MS } from './services/atDesk.js';
-import { insertIntervals } from './repositories/presenceIntervals.js';
+import { insertIntervals, PRESENCE_KEEP_DAYS, purgeOlderThan } from './repositories/presenceIntervals.js';
 import { createMonitor, startLoop } from './services/healthMonitor.js';
 import { configFromEnv } from './services/healthLogic.js';
 import { getAllDesks } from './repositories/desks.js';
@@ -157,15 +157,22 @@ app.listen(config.server.port, config.server.host, (error) => {
     presence.tick((userId) => (monitor.snapshot(userId)?.lastMovedAt ?? 0) > since);
     atDesk.tick();
   }, tickMs).unref();
-  // Closed at-desk intervals are written in one batch every 5 min (never per heartbeat). Lost on a crash: up to 5 min.
-  if (pool)
-    setInterval(() => {
+  if (pool) {
+    // Every flush writes the queued intervals plus the open ones up to now (same start, later end), so a crash loses under 5 min.
+    const flush = () => {
       const batch = atDesk.takeQueue();
-      insertIntervals(batch).catch((err) => {
+      return insertIntervals([...batch, ...atDesk.checkpoints()]).catch((err) => {
         console.error(`Presence intervals write error: ${err.message || err.code}`);
         atDesk.putBack(batch);
       });
-    }, Number(process.env.PRESENCE_FLUSH_MS) > 0 ? Number(process.env.PRESENCE_FLUSH_MS) : FLUSH_MS).unref();
+    };
+    setInterval(flush, Number(process.env.PRESENCE_FLUSH_MS) > 0 ? Number(process.env.PRESENCE_FLUSH_MS) : FLUSH_MS).unref();
+    for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => Promise.race([flush(), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(0))); // 3 s at most: an unreachable database must not block a stop
+    // Retention: 90 days of intervals, checked at start and then daily
+    const purge = () => purgeOlderThan(PRESENCE_KEEP_DAYS).catch((err) => console.error(`Presence retention error: ${err.message || err.code}`));
+    purge();
+    setInterval(purge, 86_400_000).unref();
+  }
   // The health loop needs the database. HEALTH_LOOP=0 turns it off.
   if (pool && process.env.HEALTH_LOOP !== '0') {
     const pollMs = Number(process.env.HEALTH_POLL_MS) > 0 ? Number(process.env.HEALTH_POLL_MS) : 10_000;

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { ROLE_LABELS, type User } from '../auth.ts'
 import type { Page } from '../navigation.ts'
 import {NavLink} from "react-router";
+import { askLockDetection, canDetectLock, DESK_NOTICE, saveShareActivity, useDeskNoticeSeen } from '../presence.ts'
 
 type LayoutProps = {
   user: User
@@ -13,6 +14,33 @@ type LayoutProps = {
 
 // The header and the menu that are around every page once you're logged in.
 // On a computer the menu is on the left, on a phone it moves to the bottom of the screen.
+// Shown once per person, on any page, before the first heartbeat is sent.
+function DeskNotice({ userId }: { userId: string }) {
+  const [seen, close] = useDeskNoticeSeen(userId)
+  if (seen) return null
+  return (
+    <div role="note" className="flex flex-wrap items-center gap-3 border-b border-neutral-200 px-4 py-3 text-sm md:px-6">
+      <span className="flex-1">{DESK_NOTICE}</span>
+      {canDetectLock && (
+        <button type="button" className="btn" onClick={() => askLockDetection()}>
+          Allow lock detection
+        </button>
+      )}
+      <button type="button" className="btn" onClick={close}>OK</button>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => {
+          saveShareActivity(userId, false)
+          close()
+        }}
+      >
+        Turn off
+      </button>
+    </div>
+  )
+}
+
 export function Layout({ user, pages, currentPath, onLogout, children }: LayoutProps) {
 
   return (
@@ -31,6 +59,7 @@ export function Layout({ user, pages, currentPath, onLogout, children }: LayoutP
           </button>
         </div>
       </header>
+      <DeskNotice userId={user.user_id} />
 
       {/* Extra space at the bottom on phones, so the bottom menu doesn't cover the page */}
       <div className="h-full flex flex-1 gap-4 p-4 pb-20 md:pb-4">

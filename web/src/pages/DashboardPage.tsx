@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
-import { DESK_NOTICE, saveShareActivity, useAway, useShareActivity } from '../presence.ts'
+import { useAway, useShareActivity } from '../presence.ts'
 import {
   askNotifications,
   beep,
@@ -17,15 +17,10 @@ import {
 import type { HealthStatus, Heights } from '../types.ts'
 import { useStats } from '../stats.ts'
 
-// Everyone sees this page
-
-// Shown wherever there's no data yet
 const EMPTY = '—'
 
-// How often the health card asks the backend, in ms
 const HEALTH_POLL_MS = 5000
 
-// What the health card knows: still loading, a quiet error line, or the answer
 type HealthState = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ok'; health: HealthStatus }
 
 // Asks GET /api/health/:userId every few seconds. The user comes from the saved login (auth.ts).
@@ -183,7 +178,7 @@ function DeskControl({ deskId }: { deskId: string }) {
     <div className="flex flex-col gap-4 md:flex-row md:justify-between">
       <div className="text-center md:text-left">
         <p className="text-xs text-neutral-600">{desk.name}</p>
-        <p className="my-1 text-5xl font-bold tabular-nums">{(desk.mm / 10).toFixed(1)} cm</p>
+        <p className="my-1 text-5xl font-bold tabular-nums">{cm(desk.mm)}</p>
         {target !== null && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
         {error && <p className="text-sm text-neutral-600">{error}</p>}
       </div>
@@ -196,44 +191,6 @@ function DeskControl({ deskId }: { deskId: string }) {
           ▼ Down
         </button>
       </div>
-    </div>
-  )
-}
-
-// Shown once, on first run: time is counted only at the desk, with the off switch right next to it.
-const NOTICE_KEY = 'heighthub.deskNoticeSeen'
-function DeskNotice() {
-  const userId = loadUser()?.user_id
-  const [seen, setSeen] = useState(() => {
-    try {
-      return localStorage.getItem(NOTICE_KEY) === '1'
-    } catch {
-      return true
-    }
-  })
-  if (seen || !userId) return null
-  const close = () => {
-    try {
-      localStorage.setItem(NOTICE_KEY, '1')
-    } catch {
-      // shown again next visit
-    }
-    setSeen(true)
-  }
-  return (
-    <div role="note" className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-200 p-3 text-sm">
-      <span className="flex-1">{DESK_NOTICE}</span>
-      <button type="button" className="btn" onClick={close}>OK</button>
-      <button
-        type="button"
-        className="btn"
-        onClick={() => {
-          saveShareActivity(userId, false)
-          close()
-        }}
-      >
-        Turn off
-      </button>
     </div>
   )
 }
@@ -253,7 +210,7 @@ export function DashboardPage() {
   return (
     <>
       <div className="hidden md:block">
-        <PageHeader title="My desk" description="Here is your desk and today's activity." />
+        <PageHeader title="My desk" description="Desk height and today's activity." />
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -425,7 +382,6 @@ function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
         </button>
       </div>
       {sharing && <p className="text-xs text-neutral-600">Your admin can see whether you are active.</p>}
-      <DeskNotice />
       {/* Always there: standing up on demand does not need a reminder */}
       {(!standDue || moveError) && (
         <div className="flex flex-wrap items-center gap-3">

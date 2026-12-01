@@ -1,20 +1,19 @@
-// ===== One "at desk" signal (pure maths + an in-memory tracker) =====
-// Present: the heartbeat says active, or idle for under 5 min, and not locked, and a beat came within 2 min.
-// Away: locked, idle for 5 min or more, or no beat for 2 min or more. A break is away for breakMin (10) or more.
-// A short absence pauses the clock, a break resets it. Intervals are { a, b } in ms. Rules: docs/health-logic.md.
+// One "at desk" signal: pure maths plus an in-memory tracker. Intervals are { a, b } in ms. Rules: docs/health-logic.md.
 
 const MIN = 60_000;
 export const SILENT_MS = 2 * MIN; // no heartbeat for this long = away
 export const IDLE_AWAY_MS = 5 * MIN; // idle for this long = away
 export const MERGE_GAP_MS = 2 * MIN; // gaps shorter than this do not split an interval
 const MAX_USERS = 5000;
-export const FLUSH_MS = 5 * MIN; // closed intervals are written to the database in one batch this often
+export const FLUSH_MS = 5 * MIN; // queued intervals and a checkpoint of the open ones are written this often
 
 // rec = { state: 'active' | 'idle' | 'locked', stateSince, lastBeatAt }. Returns { present, awaySince (ms, or null if present) }.
 export function deskStatus(rec, nowMs) {
   const stateEnd = rec.state === 'locked' ? rec.stateSince : rec.state === 'idle' ? rec.stateSince + IDLE_AWAY_MS : Infinity;
   const present = nowMs < stateEnd && nowMs - rec.lastBeatAt < SILENT_MS;
-  return { present, awaySince: present ? null : Math.min(stateEnd, rec.lastBeatAt) };
+  // away from the end of the idle (or lock) while beats still come, from the last beat once they stop
+  const silent = nowMs - rec.lastBeatAt >= SILENT_MS;
+  return { present, awaySince: present ? null : Math.min(stateEnd, silent ? rec.lastBeatAt : Infinity) };
 }
 
 // 'at_desk' | 'away' | 'break'
@@ -32,12 +31,10 @@ export function mergeIntervals(list, gapMs = MERGE_GAP_MS) {
   return out;
 }
 
-// desk = { intervals (merged), from } or null. from = the first interval start: before it nothing was tracked, so
-// the old rule (count all) applies. Null (no data, or the table is missing) counts everything.
-export const makeDesk = (list) => {
-  const intervals = mergeIntervals(list);
-  return intervals.length ? { intervals, from: intervals[0].a } : null;
-};
+// desk = { intervals (merged), from }. Before `from` (the person's earliest stored interval) nothing was tracked, so
+// it counts raw. No from (and no interval) gives null, which counts everything.
+export const makeDesk = (list, from = list.length ? Math.min(...list.map((i) => i.a)) : null) =>
+  from === null ? null : { intervals: mergeIntervals(list), from };
 
 // Milliseconds in [a, b) that count: all of it before desk.from, the overlap with the intervals after.
 export function countedMs(a, b, desk) {
@@ -47,9 +44,8 @@ export function countedMs(a, b, desk) {
   return ms;
 }
 
-// The current stretch at the desk: intervals since sinceMs, up to nowMs. A gap of breakMs or more (also the open gap
-// up to now) starts over; a shorter one only pauses the count. Returns { atDeskMs, breakEndedAt } where breakEndedAt is
-// when the person came back after the last break in the stretch (null if none).
+// The current stretch since sinceMs: a gap of breakMs or more (also the open one up to now) starts over, a shorter
+// one only pauses the count. breakEndedAt = when the person came back after the last break (null if none).
 export function atDeskStretch(list, sinceMs, nowMs, breakMs) {
   const clipped = mergeIntervals(list, 1)
     .map((i) => ({ a: Math.max(i.a, sinceMs), b: Math.min(i.b, nowMs) }))
@@ -95,7 +91,8 @@ export function createAtDesk(now = Date.now) {
   };
 
   return {
-    beat(userId, state = 'active') {
+    // idleMs: how long the browser says the person was already idle when the state changed (its detector fires late)
+    beat(userId, state = 'active', idleMs = 0) {
       const t = now();
       let rec = recs.get(userId);
       if (!rec) rec = { state, stateSince: t, lastBeatAt: t, open: null, pending: null };
@@ -103,7 +100,7 @@ export function createAtDesk(now = Date.now) {
       recs.set(userId, rec);
       if (rec.state !== state) {
         rec.state = state;
-        rec.stateSince = t;
+        rec.stateSince = state === 'idle' ? t - Math.min(Math.max(idleMs, 0), IDLE_AWAY_MS) : t;
       }
       observe(userId, rec, t); // first with the old lastBeatAt, so a long silence closes the interval where it ended
       rec.lastBeatAt = t;
@@ -132,6 +129,16 @@ export function createAtDesk(now = Date.now) {
     // The closed intervals waiting to be written (empties the queue). putBack if the write failed.
     takeQueue: () => queue.splice(0),
     putBack: (rows) => queue.push(...rows),
+    // The open and pending intervals up to now, so a crash loses at most one flush. Stored again later under the same start.
+    checkpoints() {
+      const t = now();
+      const out = [];
+      for (const [userId, rec] of recs) {
+        if (rec.pending) out.push({ userId, ...rec.pending });
+        if (rec.open !== null) out.push({ userId, a: rec.open, b: t });
+      }
+      return out;
+    },
     // Not yet stored: the queue, a pending one and the open one (up to now), as { a, b }
     memory(userId) {
       const rec = recs.get(userId);

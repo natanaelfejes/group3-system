@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
-import { transaction } from '../repositories/helpers.js';
+import { transaction, UUID } from '../repositories/helpers.js';
 import { forgetUser } from './health.js';
 
 // ===== GET /api/users/:userId/export and DELETE /api/users/:userId/data =====
@@ -8,7 +8,6 @@ import { forgetUser } from './health.js';
 // Only mounted when ENABLE_USER_ADMIN_API=1 (see server.js): no authentication yet, so anyone who can reach it can
 // read or erase any user's history. Must get a login check (own id or admin) once PR #13 is merged.
 // See docs/health-logic.md.
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // The table is only there after backend/sql/003-reminder-events.sql has been run
 const hasEvents = async (db) => (await db.query(`select to_regclass('reminder_events') is not null as ok`)).rows[0].ok;

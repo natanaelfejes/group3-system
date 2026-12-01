@@ -6,7 +6,7 @@ import { deskStatus, deskLabel, mergeIntervals, makeDesk, countedMs, atDeskStret
 import { dailySummary, periods, favouriteHeights, buildStats } from '../src/services/insights.js';
 import { rewardOutcome } from '../src/services/adaptive.js';
 import { minutesBetween, DEFAULTS } from '../src/services/healthLogic.js';
-import { getIntervals, insertIntervals } from '../src/repositories/presenceIntervals.js';
+import { getIntervals, getIntervalsMany, insertIntervals } from '../src/repositories/presenceIntervals.js';
 
 const MIN = 60_000;
 const at = (d, h, m = 0) => new Date(2026, 10, d, h, m).getTime();
@@ -120,12 +120,14 @@ test('stats: a lunch break is not counted, nor is time after the last interval; 
   const desk = makeDesk([iv(at(25, 9), at(25, 11)), iv(at(25, 13), at(25, 14, 30))]);
   const NOW = at(26, 8);
   const d = dailySummary(rows, at(25, 0), NOW, desk);
-  assert.deepEqual([d.sittingMin, d.standingMin], [120, 30]); // sitting 9-12 (the 180 cap) at the desk 9-11; standing 14-14:30
-  assert.equal(dailySummary(rows, at(25, 0), NOW, null).sittingMin, 180); // old rule: the cap only
+  assert.deepEqual([d.sittingMin, d.standingMin], [180, 30]); // sitting 9-14 at the desk 9-11 and 13-14 (no cap, the desk covers it); standing 14-14:30
+  assert.equal(dailySummary(rows, at(25, 0), NOW, null).sittingMin, 180); // old rule: the 180 cap only
   const sit = periods(rows, at(25, 0), at(26, 0), NOW, 180, desk)[0];
-  assert.equal(sit.ms / MIN, 120); // the cap (9-12) intersected with the intervals (9-11) is 120
+  assert.equal(sit.ms / MIN, 180);
+  // the desk starts at 13:00, after the period began: not covered, so the cap still stops the period at 12:00 (raw, 180)
+  assert.equal(periods(rows, at(25, 0), at(26, 0), NOW, 180, makeDesk([iv(at(25, 13), at(25, 14))]))[0].ms / MIN, 180);
   assert.deepEqual(minutesBetween(rows, at(25, 0), at(25, 15), null, desk), { sittingMinutes: 180, standingMinutes: 30 }); // today's total: no cap, lunch out
-  assert.equal(buildStats(rows, NOW, 7, desk).days.at(-2).sittingMin, 120); // the stats use the desk too
+  assert.equal(buildStats(rows, NOW, 7, desk).days.at(-2).sittingMin, 180); // the stats use the desk too
 });
 
 test('day over midnight: an interval over midnight counts on both days', () => {
@@ -172,4 +174,45 @@ test('missing table: reads return null and writes return null, with one warning 
   } finally {
     console.warn = warn;
   }
+});
+
+test('idle: the person is away exactly 5 min after the last input, not 5 min after the detector fired', () => {
+  let t = 0;
+  const d = createAtDesk(() => t);
+  d.beat('u', 'active'); // last input at 0
+  t = 90_000; // the browser notices 1 min of idle, and the next beat is 30 s later; it says the idle began 90 s ago
+  for (; t <= 8 * MIN; t += 30_000) d.beat('u', 'idle', t);
+  const [{ a, b }] = d.memory('u').length ? d.memory('u') : d.takeQueue();
+  assert.equal(b - a, 5 * MIN);
+});
+
+test('checkpoints: the open interval is written up to now at every flush, and stays the same row when it closes', () => {
+  let t = 0;
+  const d = createAtDesk(() => t);
+  for (; t < 2 * MIN; t += 30_000) d.beat('u');
+  assert.deepEqual(d.checkpoints(), [{ userId: 'u', a: 0, b: t }]);
+  d.remove('u');
+  assert.equal(d.checkpoints().length, 0);
+  assert.equal(d.takeQueue()[0].a, 0); // same start as the checkpoint, so the closing write updates it
+});
+
+test('desk from the earliest interval ever: time before it counts raw, time after it only at the desk', () => {
+  const list = [iv(at(25, 14), at(25, 15))]; // today only
+  const yesterday = at(24, 10);
+  const desk = makeDesk(list, yesterday); // the person was tracked since yesterday
+  assert.equal(countedMs(at(25, 9), at(25, 15), desk) / MIN, 60); // away until 14:00 is not counted
+  assert.equal(countedMs(at(25, 9), at(25, 15), makeDesk(list)) / MIN, 360); // the first interval as the start: 5 h raw
+  assert.equal(makeDesk([], null), null);
+  assert.equal(countedMs(at(25, 9), at(25, 10), makeDesk([], yesterday)), 0); // tracked, but no interval
+});
+
+test('getIntervalsMany: one query for all users', async () => {
+  let calls = 0;
+  const db = { query: async () => (calls++, { rows: [
+    { user_id: 'x', started_at: new Date(1000), ended_at: new Date(2000) },
+    { user_id: 'y', started_at: new Date(3000), ended_at: new Date(4000) },
+    { user_id: 'x', started_at: new Date(5000), ended_at: new Date(6000) } ] }) };
+  const m = await getIntervalsMany(['x', 'y', 'z'], 0, 9000, db);
+  assert.equal(calls, 1);
+  assert.deepEqual([m.get('x').length, m.get('y').length, m.get('z')], [2, 1, undefined]);
 });

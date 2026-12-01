@@ -60,8 +60,8 @@ const sitFor = (userId, minutes) => db.query(`insert into health (user_id, posit
 // n resolved events for one arm
 const events = (userId, arm, wins, losses) =>
   db.query(
-    `insert into reminder_events (user_id, fired_at, arm_min, stood_within_10)
-     select $1, now() - (g + 100 + $2::int * 20) * interval '1 day', $2::int, g <= $3::int from generate_series(1, $3::int + $4::int) g`,
+    `insert into reminder_events (user_id, fired_at, arm_min, stood_within_10, resolved)
+     select $1, now() - (g + 100 + $2::int * 20) * interval '1 day', $2::int, g <= $3::int, true from generate_series(1, $3::int + $4::int) g`,
     [userId, arm, wins, losses],
   );
 

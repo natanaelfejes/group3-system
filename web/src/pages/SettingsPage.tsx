@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
 import { loadUser } from '../auth.ts'
-import { canDetectLock, DESK_NOTICE, requestLockDetection, saveShareActivity, useShareActivity } from '../presence.ts'
+import { askLockDetection, canDetectLock, DESK_NOTICE, lockDetectionGranted, saveShareActivity, useShareActivity } from '../presence.ts'
 import { loadTheme, setTheme, THEMES, type Theme } from '../theme.ts'
 
 // Everyone sees this page
@@ -25,7 +25,10 @@ function ActivitySettings() {
   return (
     <Section title="Activity sharing">
       <label className="mt-2 flex items-center justify-between gap-4">
-        <span className="text-sm">{DESK_NOTICE}</span>
+        <span>
+          <span className="block text-sm">Count time only at my desk</span>
+          <span className="block text-sm text-neutral-600">{DESK_NOTICE}</span>
+        </span>
         <button
           type="button"
           role="switch"
@@ -43,14 +46,14 @@ function ActivitySettings() {
       <details className="mt-4 text-sm text-neutral-600">
         <summary className="w-fit cursor-pointer rounded text-neutral-900 select-none">What is shared</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>On by default. Nothing is sent while it is off, and turning it off removes you right away.</li>
+          <li>On by default. Nothing is sent while it is off, and turning it off removes you right away. The choice is kept in this browser.</li>
           <li>
-            Only that you used the mouse, keyboard or scrolled in this tab, and when. A desk move counts too. Never which
-            keys, any text, or where the pointer was.
+            Only that HeightHub is open, and with lock detection allowed, whether you are idle or the screen is locked.
+            Never which keys, any text, or where the pointer was.
           </li>
           <li>
-            With screen lock detection allowed (asked once, at your first click), a locked screen counts as away. Without
-            it, a hidden tab or about 5 minutes without input counts as away.
+            With "Allow lock detection" (a button, never asked by itself), a locked screen or 5 minutes without input counts
+            as away. Without it, an open browser counts as at your desk. A closed laptop or browser counts as away after 2 minutes.
           </li>
           <li>Stored: only the start and end times of the periods you were at your desk. You can download or delete them under "Your data".</li>
         </ul>
@@ -59,21 +62,18 @@ function ActivitySettings() {
   )
 }
 
-// Chromium only. Without the permission, "locked" is simply never sent.
+// Chromium only. Without the permission, "locked" is never sent.
 function LockDetection() {
   const [result, setResult] = useState<boolean | null>(null)
+  useEffect(() => {
+    lockDetectionGranted().then((granted) => granted && setResult(true))
+  }, [])
   return (
     <div className="mt-4 flex items-center gap-3 border-t border-neutral-200 pt-4 text-sm">
-      <button
-        type="button"
-        className="btn"
-        onClick={async () => {
-          setResult(await requestLockDetection())
-        }}
-      >
-        Detect screen lock
+      <button type="button" className="btn" onClick={async () => setResult(await askLockDetection())}>
+        Allow lock detection
       </button>
-      {result !== null && <span className="text-neutral-600">{result ? 'Allowed. Takes effect after a reload.' : 'Not allowed.'}</span>}
+      {result !== null && <span className="text-neutral-600">{result ? 'Allowed.' : 'Not allowed.'}</span>}
     </div>
   )
 }
@@ -108,8 +108,7 @@ function AppearanceSettings() {
   )
 }
 
-// Download or erase your own history. The routes only exist when the admin API is on, so the section only shows
-// when export answers OK (not for a demo login without a real user id). The probe is a HEAD request to the export URL (Express answers HEAD for GET routes), which changes nothing.
+// Only shown when HEAD /export answers OK, i.e. the admin API is on and the user is real.
 function YourData() {
   const userId = loadUser()?.user_id
   const [available, setAvailable] = useState(false)

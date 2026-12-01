@@ -19,7 +19,8 @@ export function periods(healthRows, fromMs, toMs, nowMs, capMin = MAX_PERIOD_MIN
     .sort((x, y) => x.t - y.t);
   const out = [];
   sorted.forEach((row, i) => {
-    const end = Math.min(sorted[i + 1]?.t ?? nowMs, nowMs, row.t + capMin * MIN);
+    // no cap when the desk data covers the period: time away is already left out
+    const end = Math.min(sorted[i + 1]?.t ?? nowMs, nowMs, desk && desk.from <= row.t ? Infinity : row.t + capMin * MIN);
     const a = Math.max(row.t, fromMs);
     const b = Math.min(end, toMs);
     if (b > a) out.push({ position: row.position, a, b, ms: countedMs(a, b, desk) });

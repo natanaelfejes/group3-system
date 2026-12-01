@@ -94,6 +94,7 @@ create table if not exists reminder_events (
   fired_at timestamp with time zone not null,
   arm_min integer not null,
   stood_within_10 boolean null,
+  resolved boolean not null default false,
   unique (user_id, fired_at)
 );
 
@@ -105,4 +106,4 @@ create table if not exists presence_intervals (
   ended_at timestamp with time zone not null,
   check (ended_at > started_at)
 );
-create index if not exists presence_intervals_user_time on presence_intervals (user_id, started_at);
+create unique index if not exists presence_intervals_user_time on presence_intervals (user_id, started_at);
