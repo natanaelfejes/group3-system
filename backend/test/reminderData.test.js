@@ -176,12 +176,13 @@ dbTest('10 or more resolved events: the best arm sets the limit, the same all bo
 
 dbTest('10 resolved events at a non-arm limit start adaptive: a candidate limit is tried, and no best limit is claimed yet', async () => {
   await events(FRESH, 45, 6, 4); // the old default, not one of the candidates
-  await sitFor(FRESH, 50);
+  await sitFor(FRESH, 70); // longer than the largest candidate, so a reminder is due whichever is sampled
   const url = await api();
+  // before the health call logs (and later resolves) an event for the sampled candidate
+  assert.equal((await (await fetch(`${url}/api/stats/${FRESH}`)).json()).adaptive, null);
   const r = (await (await fetch(`${url}/api/health/${FRESH}`)).json()).reminder;
   assert.equal(r.source, 'adaptive');
   assert.ok([30, 40, 50, 60].includes(r.limitMinutes));
-  assert.equal((await (await fetch(`${url}/api/stats/${FRESH}`)).json()).adaptive, null);
   await db.query('delete from health where user_id = $1', [FRESH]);
   await db.query('delete from reminder_events where user_id = $1', [FRESH]);
 });
