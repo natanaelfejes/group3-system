@@ -303,3 +303,17 @@ test('monitor.forget drops the user, including a pending row', async () => {
   await m.ticks(1);
   assert.equal(m.calls.record.length, 0); // the pending row was not written back
 });
+
+test('monitor.forget during a running poll: the pending row is not written', async () => {
+  let m;
+  let forgetNow = false;
+  m = fakeMonitor(() => {
+    if (forgetNow) m.monitor.forget('u1'); // the DELETE lands while getHeight is in flight
+    return 720;
+  }, { failRecord: true });
+  await m.ticks(40); // settles on sitting, the write fails and stays pending
+  m.flags.failRecord = false;
+  forgetNow = true;
+  await m.monitor.tick();
+  assert.equal(m.calls.record.length, 0);
+});

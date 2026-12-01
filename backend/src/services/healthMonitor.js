@@ -33,7 +33,8 @@ export function createMonitor(deps, config = {}) {
       if (change) entry.pending.push({ ...change, heightMm: height }); // the height that settled the change
       // A failed write stays in `pending` and is retried on the next poll with the same change,
       // so the real period start (and the tracker's lastMovedAt) are kept.
-      while (entry.pending.length) {
+      // Stop if the user was forgotten while this poll ran (their data was erased)
+      while (entry.pending.length && trackers.get(userId) === entry) {
         const next = entry.pending[0];
         await deps.record(userId, next.position, new Date(next.since), next.heightMm);
         entry.pending.shift();
@@ -61,7 +62,11 @@ export function createMonitor(deps, config = {}) {
   return {
     tick,
     // Drops the user's tracker and any row waiting to be written (their data was erased)
-    forget: (userId) => trackers.delete(userId),
+    forget: (userId) => {
+      const entry = trackers.get(userId);
+      if (entry) entry.pending.length = 0;
+      trackers.delete(userId);
+    },
     // { position, since, lastMovedAt } for this user, or null if the loop has not seen their desk
     snapshot: (userId) => trackers.get(userId)?.tracker.snapshot() ?? null,
     // Map of desk mac -> time the desk last moved (null if not seen moving since the backend started)
