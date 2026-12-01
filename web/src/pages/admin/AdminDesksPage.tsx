@@ -100,7 +100,7 @@ export function AdminDesksPage() {
         <details className="mt-1 mb-4 text-sm text-neutral-600">
           <summary className="w-fit cursor-pointer rounded text-neutral-900 select-none">How to read this</summary>
           <p className="mt-2">
-            "At desk" means the person is using the computer: active or idle for under 5 min, and the screen is not locked.
+            "At desk" means HeightHub is open and the person was active or idle for under 5 min, and (where the browser allows) the screen is unlocked.
             "Away" means locked, idle for 5 min or more, or no signal for 2 min. "On a break" is away for 10 min or more.
             "At desk today" is the total time at the desk. It says nothing about work.
           </p>

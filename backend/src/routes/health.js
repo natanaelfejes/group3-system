@@ -25,6 +25,8 @@ const sitLimits = new Map(); // userId -> { at, sitBoutMin (null = no data yet) 
 const seen = new Map(); // userId -> { lastSeenAt, breakEndedAt }: when the dashboard last polled, see noteSeen
 const bouts = new Map(); // userId -> { since, arm (null = not adaptive), recorded }: one limit per sitting bout
 
+const STARTED_AT = Date.now();
+
 // Called when a user's data is erased, so the next poll does not reuse a limit or arm worked out from it.
 export function forgetUser(userId) {
   sitLimits.delete(userId);
@@ -120,8 +122,9 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null 
         atDeskMs = list ? atDeskStretch(list, period.since, now, breakMin * 60_000).atDeskMs : now - atDeskSince(period.since, visit.breakEndedAt);
       }
       const deskSince = period ? now - atDeskMs : null;
-      // Sharing person, backend just restarted: wait for the first heartbeat instead of counting the gap as desk time
-      const last = atDesk && !atDesk.known(userId) ? (await getBounds(userId))?.last : null;
+      // Backend just restarted (first break window only, so there is no query per poll later, and people who turned
+      // sharing off get the desk-height rule): wait for the first heartbeat instead of counting the gap as desk time
+      const last = atDesk && now - STARTED_AT < breakMin * 60_000 && !atDesk.known(userId) ? (await getBounds(userId))?.last : null;
       const waitingForBeat = last != null && now - last < breakMin * 60_000;
       const reminder = waitingForBeat ? null : dueReminder(period && { ...period, since: deskSince }, routine, now, limits);
       // First poll after the reminder is due: log it (fired_at is when it became due, so a repeat is a no-op).

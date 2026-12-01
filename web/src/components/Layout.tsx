@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { ROLE_LABELS, type User } from '../auth.ts'
 import type { Page } from '../navigation.ts'
 import {NavLink} from "react-router";
-import { askLockDetection, canDetectLock, DESK_NOTICE, saveShareActivity, useDeskNoticeSeen } from '../presence.ts'
+import { askLockDetection, canDetectLock, DESK_NOTICE, saveShareActivity, useDeskNoticeSeen, useShareActivity, UUID } from '../presence.ts'
 
 type LayoutProps = {
   user: User
@@ -12,12 +12,11 @@ type LayoutProps = {
   children: ReactNode
 }
 
-// The header and the menu that are around every page once you're logged in.
-// On a computer the menu is on the left, on a phone it moves to the bottom of the screen.
-// Shown once per person, on any page, before the first heartbeat is sent.
+// Shown once per person, on any page, before the first heartbeat is sent. Not when sharing is off or the id is no uuid.
 function DeskNotice({ userId }: { userId: string }) {
   const [seen, close] = useDeskNoticeSeen(userId)
-  if (seen) return null
+  const sharing = useShareActivity(userId)
+  if (seen || !sharing || !UUID.test(userId)) return null
   return (
     <div role="note" className="flex flex-wrap items-center gap-3 border-b border-neutral-200 px-4 py-3 text-sm md:px-6">
       <span className="flex-1">{DESK_NOTICE}</span>
@@ -41,6 +40,8 @@ function DeskNotice({ userId }: { userId: string }) {
   )
 }
 
+// The header and the menu that are around every page once you're logged in.
+// On a computer the menu is on the left, on a phone it moves to the bottom of the screen.
 export function Layout({ user, pages, currentPath, onLogout, children }: LayoutProps) {
 
   return (

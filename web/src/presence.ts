@@ -7,7 +7,7 @@ const CHANGED = 'heighthub:share-activity'
 
 export const HEARTBEAT_MS = 30_000
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const memory = new Map<string, boolean>() // the choice for this page load, used when localStorage is blocked
 

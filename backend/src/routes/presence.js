@@ -9,7 +9,7 @@ import { getIntervalsMany } from '../repositories/presenceIntervals.js';
 // ===== Presence signal (docs/health-logic.md) =====
 // POST /api/presence/heartbeat { userId, state?, idleMs? }  active, idle or locked (default active); idleMs = how long it was idle already
 // DELETE /api/presence/heartbeat { userId }  the user switched sharing off: the entry is removed
-// GET  /api/presence                        one row per user who sent a heartbeat: { name, state, confidence, minutesAgo, desk, atDeskMinutes }; the admin page shows desk and atDeskMinutes
+// GET  /api/presence                        one row per user who sent a heartbeat: { name, state, confidence, minutesAgo, desk, atDeskMinutes }
 // No auth yet, so GET (a list of named people) is only mounted when ENABLE_USER_ADMIN_API=1, like the users admin
 // routes, and has no user ids. It must go behind the admin role, and POST behind the login, once auth is merged.
 // Mounted before the app-wide express.json(), so the small body limit below applies.
