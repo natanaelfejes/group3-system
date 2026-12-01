@@ -70,7 +70,7 @@ function PresetForm() {
             placeholder={`${PRESET_HEIGHT.min}–${PRESET_HEIGHT.max}`}
           />
         </div>
-        <FormButtons saveLabel="Save preset" />
+        <FormButtons saveLabel="Save preset" noteId="preset-save-note" />
       </form>
     </Section>
   )
@@ -115,20 +115,20 @@ function RoutineForm() {
           <input name="is_active" type="checkbox" className="size-4 accent-neutral-900" />
           Turn on right away
         </label>
-        <FormButtons saveLabel="Save routine" />
+        <FormButtons saveLabel="Save routine" noteId="routine-save-note" />
       </form>
     </Section>
   )
 }
 
-function FormButtons({ saveLabel }: { saveLabel: string }) {
+function FormButtons({ saveLabel, noteId }: { saveLabel: string; noteId: string }) {
   return (
     <div className="grid gap-2">
       <div className="flex justify-end gap-2">
         <button type="reset" className="btn">Cancel</button>
-        <button type="submit" className="btn-primary" disabled>{saveLabel}</button>
+        <button type="submit" className="btn-primary" disabled aria-describedby={noteId}>{saveLabel}</button>
       </div>
-      <p className="text-right text-xs text-neutral-500">Saving presets and routines is coming soon.</p>
+      <p id={noteId} className="text-right text-xs text-neutral-500">Saving presets and routines is coming soon.</p>
     </div>
   )
 }
