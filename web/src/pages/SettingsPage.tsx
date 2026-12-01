@@ -40,10 +40,10 @@ function ActivitySettings() {
           When on, HeightHub sends a short signal about every 30 seconds if you used the mouse, keyboard or scrolled
           in this tab. Only that it happened and when. Never which keys, any text, or where the pointer was.
         </li>
-        <li>It only sees this browser tab.</li>
+        <li>Input is only counted in this browser tab. When your desk moves, that counts as a sign you are there too.</li>
         <li>
-          With "Detect screen lock" on, whether this computer's screen is locked is sent too, and your admin sees it as
-          "Away".
+          With "Detect screen lock" on, whether this computer's screen is locked is sent too, and after a few minutes
+          your admin sees it as "Away".
         </li>
         <li>
           Your admin sees "Using the app", "App open, no input", "Away (screen locked or no input)" or "Uncertain" with a
@@ -70,7 +70,7 @@ function LockDetection() {
         Detect screen lock
       </button>
       {result !== null && <span className="text-neutral-600">{result ? 'Allowed. Takes effect after a reload.' : 'Not allowed.'}</span>}
-      <span className="text-neutral-600">Sends whether your screen is locked. Your admin sees it as "Away".</span>
+      <span className="text-neutral-600">Sends whether your screen is locked. After a few minutes your admin sees it as "Away".</span>
     </div>
   )
 }

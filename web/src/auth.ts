@@ -17,8 +17,9 @@ export function isRole(value: unknown): value is Role {
   return ROLES.includes(value as Role)
 }
 
-// Stopgap until Supabase Auth: take the first real user with this role from the admin list
+// Local demo stopgap until Supabase Auth: take the first real user with this role from the admin list
 // (only there with ENABLE_USER_ADMIN_API=1), so per-user pages have a real id. Otherwise a fake user.
+// Everyone who picks the same role becomes the same person, so never turn the admin API on for a shared host.
 export async function login(role: Role): Promise<User> {
   try {
     const response = await fetch('/api/users')
