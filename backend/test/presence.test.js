@@ -60,3 +60,20 @@ test('presence memory: keeps the newest time per user and caps how many users it
   assert.equal(p.all().length, 5000);
   assert.ok(!p.all().some(([id]) => id === 'a')); // the oldest were dropped
 });
+
+test('presence memory: only an active beat refreshes the last-input time, idle and locked beats do not', () => {
+  let t = 1000;
+  const p = createPresence(() => t);
+  p.beat('a', 'active');
+  t = 2000;
+  p.beat('a', 'idle');
+  t = 3000;
+  p.beat('a', 'locked');
+  assert.deepEqual(p.all(), [['a', 1000]]);
+  t = 4000;
+  p.beat('a', 'active');
+  assert.deepEqual(p.all(), [['a', 4000]]);
+  t = 5000;
+  p.beat('b', 'idle'); // first beat ever: the person just switched sharing on
+  assert.deepEqual(p.all().find(([id]) => id === 'b'), ['b', 5000]);
+});

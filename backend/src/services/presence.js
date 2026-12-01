@@ -1,6 +1,6 @@
 // ===== "Active in the app" memory =====
-// The browser sends a heartbeat when the user used their own HeightHub tab (mouse, keys, scroll). We keep one
-// timestamp per user, in memory only: nothing is written to the database and nothing but the time is kept.
+// The browser sends a heartbeat every 30 s with its state. We keep one timestamp per user (the last time the state
+// was active), in memory only: nothing is written to the database and nothing but the time is kept.
 // The status rule is presenceStatus() in healthLogic.js. The state and confidence come from an HMM filter that runs
 // once per tick (insights.js). See docs/health-logic.md.
 import { hmmStep, presenceDecision, UNIFORM } from './insights.js';
@@ -12,8 +12,11 @@ export function createPresence(now = Date.now) {
   const model = new Map(); // userId -> { app (state since the last tick, or null), belief, shown, silent, view }
   return {
     beat(userId, state = 'active') {
-      lastAppAt.delete(userId); // re-insert at the end, so the oldest entry is the first one
-      lastAppAt.set(userId, now());
+      // Only input refreshes the time (the first beat counts as one), idle and locked beats just feed the model.
+      // Re-insert at the end, so the oldest entry is the first one.
+      const prev = lastAppAt.get(userId);
+      lastAppAt.delete(userId);
+      lastAppAt.set(userId, state === 'active' || prev === undefined ? now() : prev);
       const m = model.get(userId) ?? { belief: UNIFORM, shown: null, silent: 0, view: null };
       model.set(userId, { ...m, app: state });
       if (lastAppAt.size > MAX_USERS) {
