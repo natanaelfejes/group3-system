@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { testDbProblem } from './testDb.js';
 import { generateRows, rng, PERSONAS } from '../scripts/seed-demo.js';
+import { deskAnomalies } from '../src/services/anomalies.js';
 import { buildStats } from '../src/services/insights.js';
 
 const END = new Date(2026, 10, 27, 18).getTime(); // Friday 27 Nov 2026, 18:00 local
@@ -123,4 +124,24 @@ test('seed command: writes rows with heights, refuses to run twice, --replace st
   assert.equal(replaced.status, 0, replaced.stderr);
   assert.match(replaced.stdout, new RegExp(`will delete ${rows[0].n} existing rows`));
   assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [USER])).rows[0].n, rows[0].n); // same seed, same count
+});
+
+test('seed command: writes 28 days of desk usage for the user\'s desk, only yesterday is unusual, rerun needs --replace', { skip: SKIP }, async () => {
+  const { rows: [desk] } = await db.query(`insert into desks (manufacturer, mac_address, user_id) values ('x', 'aa:bb:cc:dd:ee:09', $1) returning desk_id`, [USER]);
+  const run = seed(['--user', USER, '--seed', '3', '--replace', '--write']);
+  assert.equal(run.status, 0, run.stderr);
+  const usage = () => db.query('select desk_id, day::text as day, sit_stand_total, activations_total, error_count from desk_usage_daily order by day');
+  const { rows } = await usage();
+  assert.equal(rows.length, 28);
+  const today = new Date().toISOString().slice(0, 10);
+  assert.ok(rows.every((r) => r.day < today));
+  const flags = deskAnomalies(rows, today);
+  assert.deepEqual([...new Set(flags.map((f) => f.metric))].sort(), ['activations', 'errors', 'sit_stand']);
+  assert.ok(flags.every((f) => f.deskId === desk.desk_id && f.day === rows[27].day));
+  assert.equal(seed(['--user', USER, '--write']).status, 1); // health rows already there, nothing more written
+  assert.equal((await usage()).rows.length, 28);
+  await db.query('delete from health');
+  const again = seed(['--user', USER, '--write']);
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /desk_usage_daily rows/);
 });

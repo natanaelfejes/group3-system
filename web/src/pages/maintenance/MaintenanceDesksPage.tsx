@@ -5,6 +5,7 @@ import {Section} from "../../components/Section.tsx";
 import {ListTable} from "../../components/ListTable.tsx";
 import Desk from "../../../Model/Desk.ts"
 import {useNavigate} from "react-router";
+import {NeedsAttention} from "./components/NeedsAttention.tsx";
 
 // This is the Desks page maintenance sees
 export function MaintenanceDesksPage() {
@@ -72,6 +73,7 @@ export function MaintenanceDesksPage() {
         <div className="hidden md:block">
             <PageHeader title="Desks" description="Desk errors and which desks need maintenance." />
         </div>
+        <NeedsAttention />
         <div className="h-full flex-col justify-between">
             <div className="grid grid-cols-1 gap-4 md:col-span-2 md:grid-cols-[repeat(var(--columns),minmax(0,1fr))]"
                  style={{

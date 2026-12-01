@@ -77,3 +77,12 @@ create table routines (
 );
 
 create unique index routines_one_active_per_user on routines (user_id) where is_active;
+
+create table if not exists desk_usage_daily (
+  desk_id uuid not null references desks (desk_id) on delete cascade,
+  day date not null,
+  sit_stand_total integer null,
+  activations_total integer null,
+  error_count integer not null default 0,
+  primary key (desk_id, day)
+);
