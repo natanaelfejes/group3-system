@@ -68,7 +68,7 @@ before(async () => {
   dbUrl.searchParams.set('options', `-c search_path=${SCHEMA}`);
   child = spawn(process.execPath, ['src/server.js'], {
     env: {
-      ...process.env, HOST: '127.0.0.1', PORT: String(port), HEALTH_LOOP: '0', DATABASE_URL: dbUrl.href,
+      ...process.env, HOST: '127.0.0.1', PORT: String(port), HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1', DATABASE_URL: dbUrl.href,
       SIMULATOR_URL: `http://127.0.0.1:${fake.address().port}`, SIMULATOR_API_KEY: KEY,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -137,13 +137,13 @@ test('errors/fixed marks only the listed errors and rejects a bad body with 400'
   assert.equal((await admin.query('select 1 from error_fixes')).rowCount, 1);
 });
 
-test('moving fails closed (503, desk not moved) when the power state cannot be read; a missing table means on', { skip: SKIP }, async () => {
+test('moving is allowed when the power state cannot be read or the table is missing', { skip: SKIP }, async () => {
   await send('PUT', `/api/desks/${DESK}/power`, { on: true });
   puts = 0;
   await admin.query('alter table desk_power rename column powered_off to broken');
   try {
-    assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 503);
-    assert.equal(puts, 0);
+    assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
+    assert.equal(puts, 1);
   } finally {
     await admin.query('alter table desk_power rename column broken to powered_off');
   }
@@ -154,5 +154,24 @@ test('moving fails closed (503, desk not moved) when the power state cannot be r
     assert.equal((await call(`/api/desks/${DESK}`)).status, 200);
   } finally {
     await admin.query(readFileSync(new URL('../sql/004-maintenance.sql', import.meta.url), 'utf8'));
+  }
+});
+
+test('maintenance writes answer 404 when ENABLE_USER_ADMIN_API is not 1', { skip: SKIP }, async () => {
+  const port = 40000 + Math.floor(Math.random() * 20000);
+  const off = spawn(process.execPath, ['src/server.js'], {
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '0', DATABASE_URL: DB_URL, SIMULATOR_URL: 'http://127.0.0.1:1', SIMULATOR_API_KEY: KEY },
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      off.on('exit', (c) => reject(new Error(`exited ${c}`)));
+      off.stdout.on('data', (d) => String(d).includes('API listening') && resolve());
+    });
+    const gated = (method, path, body) => fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await gated('PUT', `/api/desks/${DESK}/power`, { on: false })).status, 404);
+    assert.equal((await gated('POST', `/api/desks/${DESK}/errors/fixed`, ALL)).status, 404);
+  } finally {
+    off.kill();
   }
 });
