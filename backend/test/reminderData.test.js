@@ -19,6 +19,7 @@ const U = (n) => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).rep
 const [FRESH, TRAINED, ROUTINE, RESOLVE, GONE] = [U(1), U(2), U(3), U(4), U(5)];
 const NOBODY = U(9);
 const CACHED = U(6);
+const DROPPED = U(8);
 const OVERNIGHT = U(7);
 const MIN = 60_000;
 
@@ -60,8 +61,8 @@ const sitFor = (userId, minutes) => db.query(`insert into health (user_id, posit
 // n resolved events for one arm
 const events = (userId, arm, wins, losses) =>
   db.query(
-    `insert into reminder_events (user_id, fired_at, arm_min, stood_within_10)
-     select $1, now() - (g + 100 + $2::int * 20) * interval '1 day', $2::int, g <= $3::int from generate_series(1, $3::int + $4::int) g`,
+    `insert into reminder_events (user_id, fired_at, arm_min, stood_within_10, resolved)
+     select $1, now() - (g + 100 + $2::int * 20) * interval '1 day', $2::int, g <= $3::int, true from generate_series(1, $3::int + $4::int) g`,
     [userId, arm, wins, losses],
   );
 
@@ -145,7 +146,7 @@ dbTest('delete: 400 without the confirm body, nothing deleted; with it, counts c
 
   const { status, body } = await json(await del(target, { confirm: 'DELETE' }));
   assert.equal(status, 200);
-  assert.deepEqual(body, { deleted: { health: 1, reminderEvents: 1 } });
+  assert.deepEqual(body, { deleted: { health: 1, reminderEvents: 1, presenceIntervals: 0 } });
   for (const t of ['health', 'reminder_events'])
     assert.equal((await db.query(`select count(*)::int as n from ${t} where user_id = $1`, [GONE])).rows[0].n, 0, t);
   for (const t of ['routines', 'presets']) // settings, not history: they stay
@@ -211,6 +212,26 @@ dbTest('deleting a user forgets the cached limit and bout: the same sitting bout
   assert.equal(await source(), 'default');
 });
 
+dbTest('DELETE /api/users/:id also forgets the cached limit and bout', async () => {
+  const makeUser = async () => {
+    await db.query(`insert into ${AUTH}.users (id) values ($1) on conflict do nothing`, [DROPPED]);
+    await db.query(`insert into users (user_id, name, email, role) values ($1, 'x', 'dropped@x.io', 'worker') on conflict do nothing`, [DROPPED]);
+  };
+  await makeUser();
+  await events(DROPPED, 40, 12, 0);
+  const since = new Date(Date.now() - 50 * MIN).toISOString();
+  const sit = () => db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', $2)`, [DROPPED, since]);
+  await sit();
+  const url = await api();
+  const source = async () => (await (await fetch(`${url}/api/health/${DROPPED}`)).json()).reminder.source;
+  assert.equal(await source(), 'adaptive');
+  assert.equal((await del(`${url}/api/users/${DROPPED}`)).status, 204);
+  await db.query(`delete from reminder_events where user_id = $1`, [DROPPED]);
+  await makeUser(); // same id comes back, as if the desk kept reporting
+  await sit();
+  assert.equal(await source(), 'default');
+});
+
 dbTest('a bout longer than 180 min logs no reminder', async () => {
   await events(OVERNIGHT, 40, 12, 0);
   await sitFor(OVERNIGHT, 400);
@@ -249,5 +270,5 @@ dbTest('before the SQL is run (no reminder_events table) everything still works 
   const exported = await (await fetch(`${url}/api/users/${TRAINED}/export`)).json();
   assert.deepEqual(exported.reminderEvents, []);
   const res = await json(await del(`${url}/api/users/${TRAINED}/data`, { confirm: 'DELETE' }));
-  assert.deepEqual(res.body.deleted, { health: 1, reminderEvents: 0 });
+  assert.deepEqual(res.body.deleted, { health: 1, reminderEvents: 0, presenceIntervals: 0 });
 });

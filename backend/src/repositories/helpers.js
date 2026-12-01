@@ -5,6 +5,9 @@
 // (23505 duplicate, 23503 missing foreign key, 23514 check failed). Routes turn those into HTTP answers.
 import pg from 'pg';
 
+// A uuid in text form, any case.
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // Runs one query and returns its rows.
 export async function rows(db, text, params) {
   if (!db) throw new Error('Database not configured');

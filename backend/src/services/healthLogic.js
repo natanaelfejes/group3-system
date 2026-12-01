@@ -2,12 +2,16 @@
 // Rules and chosen numbers: docs/health-logic.md.
 // Times are milliseconds since the epoch. The clock is passed in, so tests can fake it.
 
+import { countedMs } from './atDesk.js';
+
 export const DEFAULTS = {
   thresholdMm: 900,
   bufferMm: 30,
   settleMs: 120_000,
   moveEpsMm: 5,
   defaultSitMin: 45,
+  defaultStandMin: 45, // no routine: how long standing before "sit down"
+  breakMin: 10, // no dashboard poll for this long = the person was away: the sit/stand clock restarts
   activeWindowMin: 5, // presence: input in the app or a desk move this recently counts as "active"
   presenceStaleMin: 30, // presence: an app heartbeat older than this is forgotten (not listed, status unknown)
 };
@@ -23,6 +27,8 @@ export function configFromEnv(env = process.env) {
     bufferMm: num('HEALTH_BUFFER_MM', DEFAULTS.bufferMm),
     settleMs: num('HEALTH_SETTLE_S', DEFAULTS.settleMs, 1000),
     defaultSitMin: num('HEALTH_DEFAULT_SIT_MIN', DEFAULTS.defaultSitMin),
+    defaultStandMin: num('HEALTH_DEFAULT_STAND_MIN', DEFAULTS.defaultStandMin),
+    breakMin: num('HEALTH_BREAK_MIN', DEFAULTS.breakMin),
     activeWindowMin: num('HEALTH_ACTIVE_WINDOW_MIN', DEFAULTS.activeWindowMin),
     presenceStaleMin: num('HEALTH_PRESENCE_STALE_MIN', DEFAULTS.presenceStaleMin),
     moveEpsMm: DEFAULTS.moveEpsMm,
@@ -79,9 +85,9 @@ export function createTracker(config = {}, seed = null) {
 // config.sitSource names what set config.defaultSitMin (see services/adaptive.js sitLimit); no routine and no sitSource is 'default'.
 export function dueReminder(period, routine, nowMs, config = {}) {
   if (!period?.position || period.since == null) return null;
-  const { defaultSitMin } = { ...DEFAULTS, ...config };
+  const { defaultSitMin, defaultStandMin } = { ...DEFAULTS, ...config };
   const sitting = period.position === 'sitting';
-  const limitMinutes = routine ? (sitting ? routine.sit_minutes : routine.stand_minutes) : sitting ? defaultSitMin : null;
+  const limitMinutes = routine ? (sitting ? routine.sit_minutes : routine.stand_minutes) : sitting ? defaultSitMin : defaultStandMin;
   if (!limitMinutes) return null;
   const minutesInPosition = Math.floor((nowMs - period.since) / 60_000);
   if (minutesInPosition < limitMinutes) return null;
@@ -89,15 +95,28 @@ export function dueReminder(period, routine, nowMs, config = {}) {
     action: sitting ? 'stand' : 'sit',
     limitMinutes,
     minutesInPosition,
-    source: routine ? 'routine' : config.sitSource ?? 'default',
+    source: routine ? 'routine' : sitting ? config.sitSource ?? 'default' : 'default', // sitSource only names the sit limit
   };
 }
+
+// ===== Time at the desk =====
+// The route notes every dashboard poll. A gap of breakMin or more means the person was away (lunch, home, laptop
+// closed), so the clock for the reminder restarts when they come back. entry = { lastSeenAt, breakEndedAt } or undefined
+// (first poll since the backend started: no break is assumed). Returns the new entry. Memory only.
+export function noteSeen(entry, nowMs, breakMin = DEFAULTS.breakMin) {
+  const gap = entry ? nowMs - entry.lastSeenAt : 0;
+  return { lastSeenAt: nowMs, breakEndedAt: gap >= breakMin * 60_000 ? nowMs : entry?.breakEndedAt ?? null };
+}
+
+// When the current stretch at the desk began: the later of the position change and the end of the last break.
+export const atDeskSince = (sinceMs, breakEndedAt) => Math.max(sinceMs, breakEndedAt ?? 0);
 
 // Minutes at sitting height and at standing height between startMs (midnight) and nowMs, from health rows.
 // Counting starts at the first row recorded today. With no row today, it starts when the backend first saw
 // the desk (trackedSinceMs), if that was today; otherwise there is nothing to count. Without this, a desk left
 // low overnight would show hours of "sitting" at 09:00. The row before startMs only supplies the position.
-export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null) {
+// desk = the person's at-desk intervals (atDesk.js makeDesk) or null: then only time at the desk counts.
+export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null, desk = null) {
   const sorted = healthRows
     .map((r) => ({ position: r.position, t: new Date(r.recorded_at).getTime() }))
     .sort((a, b) => a.t - b.t);
@@ -108,7 +127,7 @@ export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null
     sorted.forEach((row, i) => {
       const from = Math.max(row.t, countFrom);
       const to = Math.min(sorted[i + 1]?.t ?? nowMs, nowMs);
-      if (to > from) ms[row.position] += to - from;
+      if (to > from) ms[row.position] += countedMs(from, to, desk);
     });
   return { sittingMinutes: Math.floor(ms.sitting / 60_000), standingMinutes: Math.floor(ms.standing / 60_000) };
 }

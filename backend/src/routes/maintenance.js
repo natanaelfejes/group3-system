@@ -39,7 +39,7 @@ export function maintenanceRouter({ adminApi = false, stuck, db = pool, deskName
         });
       // Simulator names, best effort and in parallel: a failed lookup gives null, never a failed response
       const names = new Map(await Promise.all([...new Set(flags.map((f) => f.mac))].map(
-        async (mac) => [mac, await (async () => deskName(mac))().catch(() => null) ?? null])));
+        async (mac) => [mac, await Promise.resolve().then(() => deskName(mac)).catch(() => null)])));
       res.json(flags.map((f) => ({ ...f, name: names.get(f.mac) })));
     } catch (err) {
       console.error(`Anomalies error: ${err.message || err.code}`);

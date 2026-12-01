@@ -16,16 +16,13 @@ export function StatsPage() {
   return (
     <>
       <PageHeader title="Stats" description="How much you sat and stood at your desk.">
-        <div className="inline-flex rounded-lg border border-neutral-300 p-1">
+        <div className="segmented">
           {([7, 28] as const).map((d) => (
             <button
               key={d}
               type="button"
               aria-pressed={days === d}
               onClick={() => setDays(d)}
-              className={`rounded-md px-3 py-1 text-sm ${
-                days === d ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-neutral-100'
-              }`}
             >
               <span className="whitespace-nowrap">{d} days</span>
             </button>
@@ -36,7 +33,7 @@ export function StatsPage() {
       {state.kind === 'loading' ? (
         <div className="grid gap-4 md:grid-cols-2" aria-busy="true">{[0, 1].map((i) => <div key={i} className="card h-44 animate-pulse bg-neutral-50" />)}</div>
       ) : state.kind === 'error' ? (
-        <p className="card p-5 text-sm text-neutral-600">{state.message}</p>
+        <p className="card p-5 text-sm text-danger">{state.message}</p>
       ) : state.stats.days.length === 0 ? (
         <p className="card p-5 text-sm text-neutral-600">No data yet. Move your desk and check back.</p>
       ) : (
@@ -101,6 +98,7 @@ function GoalRing({ value, goal }: { value: number; goal: number }) {
         strokeDasharray={`${frac * c} ${c}`}
         transform="rotate(-90 50 50)"
       />
+      {/* SVG text: sizes follow the chart's own coordinates, not the type scale */}
       <text x="50" y="55" textAnchor="middle" className="fill-neutral-900 text-[18px] font-semibold tabular-nums">
         {Math.round(frac * 100)}%
       </text>
@@ -130,6 +128,7 @@ function DayBars({ stats }: { stats: Stats }) {
               <rect x={x} y={H - y(d.standingMin)} width={bar} height={y(d.standingMin)} className="fill-blue-600" />
               <rect x={x} y={H - y(d.standingMin) - y(d.sittingMin)} width={bar} height={y(d.sittingMin)} className="fill-neutral-300" />
             </g>
+            {/* SVG text, sized in chart units like the 18px one above */}
             {i % every === 0 && (
               <text x={x + bar / 2} y={H + 14} textAnchor="middle" className="fill-neutral-600 text-[11px]">{label(d.day)}</text>
             )}
@@ -165,7 +164,7 @@ function Rhythm({ rhythm }: { rhythm: Stats['rhythm'] }) {
                 className={`fade-in h-10 rounded-md ${top ? 'ring-2 ring-blue-600 ring-offset-2 ring-offset-white' : ''}`}
                 style={{ backgroundColor: shade(top ? 100 : 15 + 65 * p), '--d': `${hour * 15}ms` } as CSSProperties}
               />
-              <div className={`mt-1 text-[10px] tabular-nums ${top ? 'font-semibold text-neutral-900' : 'text-neutral-600'}`}>{hour}</div>
+              <div className={`mt-1 text-xs tabular-nums ${top ? 'font-semibold text-neutral-900' : 'text-neutral-600'}`}>{hour}</div>
             </div>
           )
         })}
