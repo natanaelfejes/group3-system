@@ -20,12 +20,12 @@ export function robustZ(x, history) {
   return mad === 0 ? null : (0.6745 * (x - med)) / mad;
 }
 
-// Is the value unusual against its history? Needs 7 earlier days. A history with MAD 0 flags only x > median + 2.
+// Is the value unusual against its history? Needs 7 earlier days. A history with MAD 0 flags a difference of more than 2 from the median.
 function check(x, history) {
   if (history.length < MIN_HISTORY) return null;
   const med = median(history);
   const z = robustZ(x, history);
-  const flagged = z === null ? x > med + 2 : Math.abs(z) > Z_LIMIT;
+  const flagged = z === null ? Math.abs(x - med) > 2 : Math.abs(z) > Z_LIMIT;
   return flagged ? { median: med, z } : null;
 }
 

@@ -38,11 +38,14 @@ test('deskAnomalies: a spike in errors is flagged with a plain reason', () => {
   assert.equal(out[0].reason, '23 errors yesterday, usually 1');
 });
 
-test('deskAnomalies: MAD 0 flags only above median + 2', () => {
+test('deskAnomalies: MAD 0 flags a move of more than 2 either way', () => {
   const same = Array(13).fill(1);
   assert.equal(deskAnomalies(history('d1', calm(14), [...same, 3]), TODAY).length, 0); // 3 is not > 1 + 2
   const out = deskAnomalies(history('d1', calm(14), [...same, 4]), TODAY);
   assert.deepEqual(out.map((o) => [o.metric, o.z]), [['errors', null]]);
+  const five = Array(13).fill(5);
+  assert.equal(deskAnomalies(history('d1', calm(14), [...five, 3]), TODAY).length, 0); // 3 is not < 5 - 2
+  assert.equal(deskAnomalies(history('d1', calm(14), [...five, 2]), TODAY).length, 1);
 });
 
 test('deskAnomalies: fewer than 7 prior days gives no flag', () => {
