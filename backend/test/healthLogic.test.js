@@ -2,7 +2,7 @@
 // Run with: npm test (in backend/)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTracker, dueReminder, standTargetMm, minutesBetween, configFromEnv, DEFAULTS } from '../src/services/healthLogic.js';
+import { atDeskSince, noteSeen, createTracker, dueReminder, standTargetMm, minutesBetween, configFromEnv, DEFAULTS } from '../src/services/healthLogic.js';
 import { createMonitor, startLoop } from '../src/services/healthMonitor.js';
 
 const POLL_S = 10; // the default poll interval
@@ -97,7 +97,7 @@ test('lastMovedAt is the time of the last poll that saw movement', () => {
   assert.equal(tracker.snapshot().lastMovedAt, T0 + 100_000);
 });
 
-test('reminder: default is 45 min sitting, nothing for standing', () => {
+test('reminder: default is 45 min sitting and 45 min standing', () => {
   const sitting = { position: 'sitting', since: T0 };
   assert.equal(dueReminder(sitting, null, T0 + 44 * MIN), null);
   assert.deepEqual(dueReminder(sitting, null, T0 + 45 * MIN), {
@@ -106,7 +106,13 @@ test('reminder: default is 45 min sitting, nothing for standing', () => {
     minutesInPosition: 45,
     source: 'default',
   });
-  assert.equal(dueReminder({ position: 'standing', since: T0 }, null, T0 + 600 * MIN), null);
+  const stand = { position: 'standing', since: T0 };
+  assert.equal(dueReminder(stand, null, T0 + 44 * MIN), null);
+  assert.deepEqual(dueReminder(stand, null, T0 + 45 * MIN), { action: 'sit', limitMinutes: 45, minutesInPosition: 45, source: 'default' });
+  // sitSource names the sit limit only
+  assert.equal(dueReminder(stand, null, T0 + 45 * MIN, { sitSource: 'adaptive' }).source, 'default');
+  assert.equal(dueReminder(stand, null, T0 + 20 * MIN, { defaultStandMin: 20 }).limitMinutes, 20);
+  assert.equal(configFromEnv({ HEALTH_DEFAULT_STAND_MIN: '30' }).defaultStandMin, 30);
   assert.equal(dueReminder({ position: null, since: null }, null, T0), null);
 });
 
@@ -316,4 +322,33 @@ test('monitor.forget during a running poll: the pending row is not written', asy
   forgetNow = true;
   await m.monitor.tick();
   assert.equal(m.calls.record.length, 0);
+});
+
+test('breaks: a gap of breakMin or more restarts the clock, a shorter one does not', () => {
+  let e = noteSeen(undefined, T0); // first poll: no break assumed
+  assert.equal(e.breakEndedAt, null);
+  e = noteSeen(e, T0 + 9 * MIN); // 9 min gap with the default 10
+  assert.equal(e.breakEndedAt, null);
+  e = noteSeen(e, T0 + 19 * MIN); // 10 min gap
+  assert.equal(e.breakEndedAt, T0 + 19 * MIN);
+  e = noteSeen(e, T0 + 20 * MIN); // short gap keeps the earlier break
+  assert.equal(e.breakEndedAt, T0 + 19 * MIN);
+  assert.equal(noteSeen({ lastSeenAt: T0, breakEndedAt: null }, T0 + 3 * MIN, 3).breakEndedAt, T0 + 3 * MIN); // HEALTH_BREAK_MIN
+  assert.equal(configFromEnv({ HEALTH_BREAK_MIN: '15' }).breakMin, 15);
+});
+
+test('breaks: the reminder counts from the later of the position change and the break; a routine still overrides', () => {
+  const sitting = { position: 'sitting', since: T0 };
+  const breakAt = T0 + 60 * MIN;
+  const since = atDeskSince(sitting.since, breakAt);
+  assert.equal(since, breakAt);
+  assert.equal(atDeskSince(T0, null), T0);
+  assert.equal(atDeskSince(T0 + 90 * MIN, breakAt), T0 + 90 * MIN); // position changed after the break
+  // sat 60 min by the desk height, but a break just ended: nothing due
+  assert.equal(dueReminder({ ...sitting, since }, null, breakAt + MIN), null);
+  assert.equal(dueReminder({ ...sitting, since }, null, breakAt + 45 * MIN).minutesInPosition, 45);
+  // the routine's limit applies to the at-desk time
+  const routine = { sit_minutes: 30, stand_minutes: 10 };
+  assert.equal(dueReminder({ ...sitting, since }, routine, breakAt + 29 * MIN), null);
+  assert.equal(dueReminder({ ...sitting, since }, routine, breakAt + 30 * MIN).source, 'routine');
 });

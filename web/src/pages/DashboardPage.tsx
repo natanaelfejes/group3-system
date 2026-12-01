@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
-import { useShareActivity } from '../presence.ts'
+import { useAway, useShareActivity } from '../presence.ts'
 import {
   askNotifications,
   beep,
@@ -32,12 +32,12 @@ type HealthState = { kind: 'loading' } | { kind: 'error'; message: string } | { 
 // A 400 (the demo user is not a real uuid) or 503 (no database) is not a crash, just a line of text.
 // Answers that arrive late (an older request, or one for a user who is no longer logged in) are ignored,
 // and an answer stored for another user is never shown.
-function useHealth(): HealthState {
+function useHealth(paused: boolean): HealthState {
   const userId = loadUser()?.user_id
   const [stored, setStored] = useState<{ userId: string; state: HealthState } | null>(null)
 
   useEffect(() => {
-    if (!userId) return
+    if (!userId || paused) return // paused: the server sees the gap and starts a break
     const controller = new AbortController()
     let latest = 0
     async function load() {
@@ -65,7 +65,7 @@ function useHealth(): HealthState {
       controller.abort()
       clearInterval(timer)
     }
-  }, [userId])
+  }, [userId, paused])
 
   if (!userId) return { kind: 'error', message: 'Log in to see health data.' }
   return stored?.userId === userId ? stored.state : { kind: 'loading' }
@@ -201,7 +201,8 @@ function DeskControl({ deskId }: { deskId: string }) {
 }
 
 export function DashboardPage() {
-  const health = useHealth()
+  const away = useAway()
+  const health = useHealth(away)
   const today = health.kind === 'ok' ? health.health.today : null
   // Keep the last known desk for this user, so one failed poll does not hide the control
   const userId = loadUser()?.user_id
@@ -234,7 +235,7 @@ export function DashboardPage() {
         </Section>
 
         <Section title="My health" className="order-2 md:order-none">
-          <HealthCard state={health} />
+          <HealthCard state={health} away={away} />
         </Section>
       </div>
     </>
@@ -243,7 +244,7 @@ export function DashboardPage() {
 
 // The desk's activity and, only when one is due, the reminder. We only know the desk height and when it last
 // moved, so the text never says that the person is sitting or at the desk.
-function HealthCard({ state }: { state: HealthState }) {
+function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
   const [busy, setBusy] = useState(false)
   const [moveError, setMoveError] = useState<string | null>(null)
   const userId = loadUser()?.user_id
@@ -256,7 +257,7 @@ function HealthCard({ state }: { state: HealthState }) {
   const [canAsk, setCanAsk] = useState(canAskNotifications)
   const prevAction = useRef<'stand' | 'sit' | null>(null)
   useEffect(() => {
-    if (state.kind !== 'ok') return // a failed or loading poll must not reset the transition check
+    if (state.kind !== 'ok' || away) return // no alerts while the screen is locked or idle; a failed or loading poll must not reset the transition check
     const reminder = state.health.reminder
     const action = reminder?.action ?? null
     // A page load with a reminder already active alerts once on purpose: a returning user should be told.
@@ -264,9 +265,9 @@ function HealthCard({ state }: { state: HealthState }) {
       notifyReminder(reminder.action, reminder.minutesInPosition)
       if (soundEnabled()) beep()
     }
-    if (action !== prevAction.current) setTitleAlert(action)
+    setTitleAlert(action)
     prevAction.current = action
-  }, [state])
+  }, [state, away])
   useEffect(() => () => setTitleAlert(null), [])
 
   if (state.kind === 'loading')
@@ -329,8 +330,8 @@ function HealthCard({ state }: { state: HealthState }) {
             ? `Desk at ${health.position} height for ${health.minutesInPosition} min`
             : 'No desk height data yet'}
         </p>
-        {!reminder && health.position === 'sitting' && health.limitMinutes != null && health.minutesInPosition != null && (
-          <p>Stand up in {Math.max(0, health.limitMinutes - health.minutesInPosition)} min</p>
+        {!reminder && health.position === 'sitting' && health.limitMinutes != null && health.atDeskMinutes != null && (
+          <p>Stand up in {Math.max(0, health.limitMinutes - health.atDeskMinutes)} min</p>
         )}
         <p className="text-neutral-600">
           {health.lastMovedMinutesAgo === null ? 'Not moved yet today' : `Last moved ${health.lastMovedMinutesAgo} min ago`}

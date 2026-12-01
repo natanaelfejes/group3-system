@@ -40,12 +40,16 @@ A height is at or above threshold + buffer: standing; at or below threshold - bu
 | Poll interval | 10 s | `HEALTH_POLL_MS` | The desk moves 32 mm/s, so a full travel (640 mm) takes 20 s: every movement is seen, and settling is 12 polls. |
 | Movement tolerance | 5 mm | fixed | Above rounding noise, below any deliberate adjustment. |
 | Default sit limit | 45 min | `HEALTH_DEFAULT_SIT_MIN` | Common advice for breaking up sitting. |
+| Default stand limit | 45 min | `HEALTH_DEFAULT_STAND_MIN` | Without a routine, standing this long gives a "sit down" reminder. |
+| Break gap | 10 min | `HEALTH_BREAK_MIN` | No dashboard poll for this long counts as a break (see Reminder). |
 
 For manual tests shorten the loop, for example `HEALTH_SETTLE_S=5` and `HEALTH_POLL_MS=2000`, in `.env` (see `.env.example`; docker-compose passes both through). `HEALTH_LOOP=0` turns the loop off. The loop needs `DATABASE_URL`. Empty, zero or non-numeric values fall back to the defaults.
 
 ## Reminder
 
-Due when the current period reaches its limit: the active routine's `sit_minutes` or `stand_minutes`, or 45 min of sitting height when there is no active routine (no default stand limit). It is computed from the period start, so it survives restarts and needs no extra table.
+Due when the current period reaches its limit: the active routine's `sit_minutes` or `stand_minutes`, or, with no active routine, the sit limit below (45 min default) while sitting and `HEALTH_DEFAULT_STAND_MIN` (45 min) while standing.
+
+**Time at the desk.** The clock for the reminder and the dashboard's "Stand up in N min" counts from the later of the position change and the end of the last break. The route remembers per user (memory only, at most 5000, lost on restart) when the dashboard last polled; a gap of `HEALTH_BREAK_MIN` (10) or more means the person was away, and the clock restarts at the next poll, so the reminder is `null` right after a break. The first poll after a restart assumes no break. The response has `atDeskMinutes` for this clock; `minutesInPosition` stays the desk-height time. With "Detect screen lock" allowed, the dashboard also stops polling and alerting while the screen is locked or idle for 5 min, so a locked screen starts a break too. Stats (today and week minutes) still count by desk height: leaving breaks out there needs stored intervals, next sprint. The poll only comes from the dashboard page, so staying on another page for 10 min also counts as a break.
 
 ### Adaptive limit
 
@@ -60,7 +64,7 @@ Every non-routine sit reminder is logged in `reminder_events` (`backend/sql/003-
 `GET /api/health/:userId` (400 bad uuid, 503 without a database):
 
 ```json
-{ "userId": "uuid", "position": "sitting", "since": "2026-11-30T08:00:00.000Z", "minutesInPosition": 52,
+{ "userId": "uuid", "position": "sitting", "since": "2026-11-30T08:00:00.000Z", "minutesInPosition": 52, "atDeskMinutes": 52,
   "reminder": { "action": "stand", "limitMinutes": 45, "minutesInPosition": 52, "source": "default" },
   "today": { "sittingMinutes": 40, "standingMinutes": 20 },
   "deskId": "cd:fb:1a:53:fb:e6", "standHeightMm": 1100,
@@ -152,7 +156,7 @@ Opt-in: nothing is sent until the person switches it on, and they can switch it 
 
 ## Not built
 
-Reminder escalation levels, a daily stand goal percentage, a daily streak, snooze/repeat (needs stored state and a POST), detecting whether a person is at the desk (the presence signal above is app input and desk movement only), a demo-timings badge.
+Reminder escalation levels, a daily stand goal percentage, a daily streak, snooze/repeat (needs stored state and a POST), detecting whether a person is at the desk beyond the poll gap and the optional screen-lock signal (the presence signal above is app input and desk movement only), a demo-timings badge.
 
 ## My data (export and delete)
 

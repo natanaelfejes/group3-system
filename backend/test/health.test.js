@@ -339,3 +339,26 @@ dbTest('health reminder: with no routine the sit limit follows the person own si
   assert.equal((await (await get(url, `/api/health/${D}`)).json()).reminder?.limitMinutes, 20);
   await db.query('delete from users where user_id = $1', [D]);
 });
+
+dbTest('health reminder: a gap in polling is a break, the at-desk clock restarts and the reminder goes quiet', async () => {
+  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
+  // 0.02 min = 1.2 s stands in for the 10 min break
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', HEALTH_BREAK_MIN: '0.02' });
+  const E = '55555555-5555-4555-8555-555555555555';
+  await db.query(`insert into ${AUTH}.users (id) values ($1)`, [E]);
+  await db.query(`insert into users (user_id, name, email, role) values ($1, 'Eve', 'e@x.io', 'worker')`, [E]);
+  await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '60 minutes')`, [E]);
+  const poll = async () => (await get(url, `/api/health/${E}`)).json();
+  const first = await poll(); // first poll since start: no break assumed
+  assert.equal(first.reminder?.action, 'stand');
+  assert.ok(first.atDeskMinutes >= 60);
+  await new Promise((r) => setTimeout(r, 600));
+  assert.ok((await poll()).reminder, 'a short gap is not a break');
+  await new Promise((r) => setTimeout(r, 1500));
+  const after = await poll(); // the person was away
+  assert.equal(after.reminder, null);
+  assert.equal(after.atDeskMinutes, 0);
+  assert.ok(after.minutesInPosition >= 60); // desk height history is unchanged
+  assert.equal(after.limitMinutes, 45);
+  await db.query('delete from users where user_id = $1', [E]);
+});

@@ -4,7 +4,7 @@ import { getLastHealth, getHealthWithPrevious } from '../repositories/health.js'
 import { getActiveRoutine } from '../repositories/routines.js';
 import { getAllDesks, getDeskByUser } from '../repositories/desks.js';
 import { getPresetById } from '../repositories/presets.js';
-import { dueReminder, minutesBetween, standTargetMm } from '../services/healthLogic.js';
+import { atDeskSince, dueReminder, minutesBetween, noteSeen, standTargetMm } from '../services/healthLogic.js';
 import { chooseArm, MIN_RESOLVED, sitLimit } from '../services/adaptive.js';
 import { getArmStats, recordReminder } from '../repositories/reminderEvents.js';
 import { buildStats, dayStarts, HISTORY_DAYS, MAX_PERIOD_MIN } from '../services/insights.js';
@@ -18,12 +18,14 @@ import { buildStats, dayStarts, HISTORY_DAYS, MAX_PERIOD_MIN } from '../services
 const LIMIT_TTL_MS = 10 * 60_000;
 const MAX_CACHED = 5000;
 const sitLimits = new Map(); // userId -> { at, sitBoutMin (null = no data yet) }
+const seen = new Map(); // userId -> { lastSeenAt, breakEndedAt }: when the dashboard last polled, see noteSeen
 const bouts = new Map(); // userId -> { since, arm (null = not adaptive), recorded }: one limit per sitting bout
 
 // Called when a user's data is erased, so the next poll does not reuse a limit or arm worked out from it.
 export function forgetUser(userId) {
   sitLimits.delete(userId);
   bouts.delete(userId);
+  seen.delete(userId);
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -100,11 +102,17 @@ export function healthRouter(monitor, config, { adminApi = false } = {}) {
       const desk = await getDeskByUser(userId);
       const standing = routine?.standing_preset_id ? await getPresetById(routine.standing_preset_id) : null;
       const lastMovedAt = live?.lastMovedAt ?? null;
-      const reminder = dueReminder(period, routine, now, limits);
+      // The clock only counts time at the desk: it restarts after a gap in polling (lunch, home)
+      const visit = noteSeen(seen.get(userId), now, config.breakMin);
+      seen.delete(userId);
+      seen.set(userId, visit);
+      if (seen.size > MAX_CACHED) seen.delete(seen.keys().next().value);
+      const deskSince = period ? atDeskSince(period.since, visit.breakEndedAt) : null;
+      const reminder = dueReminder(period && { ...period, since: deskSince }, routine, now, limits);
       // First poll after the reminder is due: log it (fired_at is when it became due, so a repeat is a no-op).
       // Not for a bout past the period cap (desk left alone overnight): nobody was there to stand.
       if (reminder && bout && !bout.recorded && (now - period.since) / 60_000 <= MAX_PERIOD_MIN) {
-        await recordReminder(userId, new Date(period.since + reminder.limitMinutes * 60_000), reminder.limitMinutes)
+        await recordReminder(userId, new Date(deskSince + reminder.limitMinutes * 60_000), reminder.limitMinutes)
           .then(() => { bout.recorded = true; })
           .catch((err) => console.error(`Reminder log error: ${err.message || err.code}`));
       }
@@ -113,6 +121,7 @@ export function healthRouter(monitor, config, { adminApi = false } = {}) {
         position: period?.position ?? null,
         since: period ? new Date(period.since).toISOString() : null,
         minutesInPosition: period ? Math.max(0, Math.floor((now - period.since) / 60_000)) : null, // not negative if the row's clock is ahead
+        atDeskMinutes: period ? Math.max(0, Math.floor((now - deskSince) / 60_000)) : null, // since the position changed or the last break
         reminder,
         // the sit limit in minutes while sitting (for the dashboard countdown), else null
         limitMinutes: (sitting && (routine ? routine.sit_minutes : minutes)) || null,

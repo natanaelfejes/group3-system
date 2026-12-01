@@ -65,6 +65,8 @@ export type HealthStatus = {
   reminder: { action: 'stand' | 'sit'; limitMinutes: number; minutesInPosition: number; source: 'routine' | 'adaptive' | 'personal' | 'default' } | null
   // sit limit while sitting (countdown), else null
   limitMinutes: number | null
+  // minutes since the position changed or the last break (what the reminder counts)
+  atDeskMinutes: number | null
   today: { sittingMinutes: number; standingMinutes: number }
   // The desk's id (MAC address) and the height in mm for "Stand now"
   deskId: string | null

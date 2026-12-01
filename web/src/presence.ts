@@ -61,7 +61,12 @@ export function useShareActivity(userId: string | undefined): boolean {
 
 // Screen-lock detection (Chromium only). It is used only when the permission was already granted
 // (Settings has the button), so the heartbeat never opens a prompt by itself.
-type Detector = { userState: 'active' | 'idle'; screenState: 'locked' | 'unlocked'; start(o: object): Promise<void> }
+type Detector = {
+  userState: 'active' | 'idle'
+  screenState: 'locked' | 'unlocked'
+  start(o: object): Promise<void>
+  addEventListener(type: 'change', fn: () => void): void
+}
 type DetectorCtor = { new (): Detector; requestPermission(): Promise<string> }
 const IdleDetectorApi = (window as unknown as { IdleDetector?: DetectorCtor }).IdleDetector
 
@@ -75,13 +80,13 @@ export async function requestLockDetection(): Promise<boolean> {
   }
 }
 
-async function startLockDetector(signal: AbortSignal): Promise<Detector | null> {
+async function startLockDetector(signal: AbortSignal, thresholdMs = 60_000): Promise<Detector | null> {
   if (!IdleDetectorApi) return null
   try {
     const status = await navigator.permissions.query({ name: 'idle-detection' as PermissionName })
     if (status.state !== 'granted') return null
     const detector = new IdleDetectorApi()
-    await detector.start({ threshold: 60_000, signal })
+    await detector.start({ threshold: thresholdMs, signal })
     return detector
   } catch {
     return null
@@ -136,4 +141,21 @@ export function useActivityHeartbeat(userId: string | undefined) {
       abort.abort() // stops the IdleDetector too
     }
   }, [on, userId])
+}
+
+// True while the screen is locked or the person has had no input for 5 min, when "Detect screen lock" is allowed.
+// Without the permission it is always false. The dashboard stops polling and alerting meanwhile.
+export function useAway(): boolean {
+  const [away, setAway] = useState(false)
+  useEffect(() => {
+    const abort = new AbortController()
+    startLockDetector(abort.signal, 5 * 60_000).then((d) => {
+      if (!d || abort.signal.aborted) return
+      const update = () => setAway(d.screenState === 'locked' || d.userState === 'idle')
+      d.addEventListener('change', update)
+      update()
+    })
+    return () => abort.abort()
+  }, [])
+  return away
 }
