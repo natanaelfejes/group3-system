@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ago } from '../format.ts'
 import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
@@ -329,7 +330,7 @@ function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
           <p>Stand up in {Math.max(0, health.limitMinutes - health.atDeskMinutes)} min</p>
         )}
         <p className="text-neutral-600">
-          {health.lastMovedMinutesAgo === null ? 'Not moved yet today' : `Last moved ${health.lastMovedMinutesAgo} min ago`}
+          {health.lastMovedMinutesAgo === null ? 'Not moved yet today' : `Last moved ${ago(health.lastMovedMinutesAgo)}`}
         </p>
       </div>
       {health.deskId && chips.length > 0 && (

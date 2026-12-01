@@ -78,7 +78,7 @@ usersRouter.get('/users', async (_req, res, next) => {
 
 usersRouter.get('/db/desks', async (_req, res, next) => {
   try {
-    res.json((await pool.query('select desk_id, manufacturer, user_id from desks order by manufacturer, desk_id')).rows);
+    res.json((await pool.query('select desk_id, manufacturer, user_id, mac_address from desks order by manufacturer, desk_id')).rows);
   } catch (err) {
     next(err);
   }

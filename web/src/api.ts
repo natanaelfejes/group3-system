@@ -9,7 +9,7 @@ export type DeskData = {
   }
   usage: { activationsCounter: number; sitStandCounter: number }
   // newest first
-  lastErrors?: { time_s: number; errorCode: number }[]
+  lastErrors?: { time_s: number; errorCode: number; fixed?: boolean }[]
 }
 
 async function get<T>(path: string): Promise<T> {
