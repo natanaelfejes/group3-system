@@ -82,7 +82,7 @@ Answers one question for an admin: did this person use HeightHub recently? Only 
 
 ## Insights
 
-Migration, run by hand in Supabase: `backend/sql/001-health-height.sql` (adds `health.height_mm`, 600-1400 or null). The monitor writes the settled desk height on every row it inserts; old rows have null.
+Migration, run by hand in Supabase **before deploying** the code: `backend/sql/001-health-height.sql` (adds `health.height_mm` if missing, 600-1400 or null; safe to run twice). The monitor writes the settled desk height on every row it inserts; old rows have null.
 
 **`GET /api/stats/:userId?days=7|28`** (default 7, other values 400; 400 bad uuid, 503 no database). It is 28 days of personal history, so it is **only served when `ENABLE_USER_ADMIN_API=1`** (404 otherwise) until PR #13 gives it a login. `GET /api/heights/:userId` stays open. Returns `goalMin`, `recommendation`, `days` (oldest first, today last, local server day: `{day, sittingMin, standingMin, transitions, goalMet}`), `streak` and `rhythm` (P(standing) per hour 08-18 over 28 days, Beta-Binomial, prior mean = overall stand ratio, strength 60 min).
 - A single period counts at most 180 min (`dailySummary`): a desk left alone overnight or over a weekend does not add hours. The open last period of a day therefore counts up to 3 h after the last change.
@@ -113,7 +113,10 @@ Opt-in: nothing is sent until the person switches it on, and they can switch it 
 - After a restart the loop continues from the last `health` row; downtime counts as one continuous period.
 - Only desks with both a `mac_address` and a `user_id` are tracked. One poll per desk per interval, not load-tested.
 - No auth yet: while there is none, anyone can forge or erase presence for any user id (POST/DELETE with a uuid), and `GET /api/health/:userId` is open.
-- About 5000 random uuids evict real entries from the memory (the nginx rate limit makes that slow).
+- About 5000 random uuids evict real entries from the memory (the nginx rate limit makes that slow). Spraying uuids therefore also removes real people from the admin list.
+- A forged heartbeat with `state: locked` for someone else's uuid shows that colleague as "Away". There is no auth, so never enable the admin API on a real deployment before login lands.
+- The screen-lock permission (IdleDetector) belongs to the browser profile, not to the person: someone else using the same profile has it too, and it is not tied to the Settings switch of a given account.
+- Run `backend/sql/001-health-height.sql` before deploying the code. Until then the monitor still records positions (without heights, with one warning in the log), and heights and favourite heights stay empty.
 - Consent is scoped to the browser until the server flag exists: another browser or a script is not bound by it.
 - Heights are as open as `/api/health/:userId`: anyone who knows a user id can read them. Stats are off unless the admin API is on, and then open to anyone who knows a user id.
 - "Active" can be wrong: mouse movement over an unfocused window, or just revisiting the tab, counts as input.
