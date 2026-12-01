@@ -156,6 +156,7 @@ function YourData() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirm: 'DELETE' }),
       })
+      if (res.ok) saveShareActivity(userId, false) // otherwise the next heartbeat shows them again
       setMessage(res.ok ? 'Your history is deleted.' : 'Could not delete your history.')
     } catch {
       setMessage('Could not delete your history.')
