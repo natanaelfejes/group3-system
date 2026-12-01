@@ -75,13 +75,13 @@ export async function requestLockDetection(): Promise<boolean> {
   }
 }
 
-async function startLockDetector(): Promise<Detector | null> {
+async function startLockDetector(signal: AbortSignal): Promise<Detector | null> {
   if (!IdleDetectorApi) return null
   try {
     const status = await navigator.permissions.query({ name: 'idle-detection' as PermissionName })
     if (status.state !== 'granted') return null
     const detector = new IdleDetectorApi()
-    await detector.start({ threshold: 60_000 })
+    await detector.start({ threshold: 60_000, signal })
     return detector
   } catch {
     return null
@@ -95,7 +95,7 @@ export function useActivityHeartbeat(userId: string | undefined) {
   const on = useShareActivity(userId)
   useEffect(() => {
     if (!on || !userId || !UUID.test(userId)) return // the demo login ids are not uuids
-    let lastInput = Date.now()
+    let lastInput = 0 // no input seen yet: the first beat is idle until the person does something
     let lastNoted = 0
     const note = () => {
       const now = Date.now()
@@ -112,10 +112,9 @@ export function useActivityHeartbeat(userId: string | undefined) {
 
     // "active" if there was input in the last 60 s, else "idle"; "locked" only from the detector
     let detector: Detector | null = null
-    let stopped = false
-    startLockDetector().then((d) => {
-      if (stopped) return
-      detector = d
+    const abort = new AbortController()
+    startLockDetector(abort.signal).then((d) => {
+      if (!abort.signal.aborted) detector = d
     })
 
     const timer = setInterval(() => {
@@ -134,7 +133,7 @@ export function useActivityHeartbeat(userId: string | undefined) {
       for (const name of events) window.removeEventListener(name, note, { capture: true })
       document.removeEventListener('visibilitychange', onVisible)
       clearInterval(timer)
-      stopped = true
+      abort.abort() // stops the IdleDetector too
     }
   }, [on, userId])
 }

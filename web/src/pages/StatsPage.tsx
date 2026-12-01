@@ -71,6 +71,7 @@ function StatsBody({ stats }: { stats: Stats }) {
 
       <Section title="Sitting and standing per day" className="md:col-span-2">
         <DayBars stats={stats} />
+        <p className="mt-2 text-xs text-neutral-600">A single sit or stand counts at most 3 h.</p>
         <div className="mt-2 flex gap-4 text-xs text-neutral-600">
           <span className="flex items-center gap-1.5"><span className="size-2.5 bg-neutral-800" /> Standing</span>
           <span className="flex items-center gap-1.5"><span className="size-2.5 bg-neutral-300" /> Sitting</span>

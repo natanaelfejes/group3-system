@@ -85,7 +85,7 @@ export type Stats = {
   goalMin: number
   days: StatsDay[]
   streak: number
-  recommendation: { goalMin: number; sitBoutMin: number; baselineMin: number; reason: string }
+  recommendation: { goalMin: number; sitBoutMin: number; baselineMin: number | null; reason: string }
   rhythm: { hour: number; p: number }[]
 }
 

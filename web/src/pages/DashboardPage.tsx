@@ -73,18 +73,19 @@ async function moveDeskMm(deskId: string, positionMm: number) {
 }
 
 // The user's usual sit and stand heights (backend: most common height per position over 30 days)
+// A failed reload keeps the last chips (for the same person); another person never sees them.
 function useHeights(userId: string | undefined, refreshKey: unknown): Heights | null {
-  const [heights, setHeights] = useState<Heights | null>(null)
+  const [stored, setStored] = useState<{ userId: string; heights: Heights } | null>(null)
   useEffect(() => {
     if (!userId) return
     const controller = new AbortController()
     fetch(`/api/heights/${encodeURIComponent(userId)}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
-      .then((h) => setHeights(h))
+      .then((heights) => heights && setStored({ userId, heights }))
       .catch(() => {}) // no chips is fine
     return () => controller.abort()
   }, [userId, refreshKey])
-  return heights
+  return stored && stored.userId === userId ? stored.heights : null
 }
 
 const cm = (mm: number) => `${(mm / 10).toFixed(1)} cm`
@@ -241,15 +242,12 @@ function HealthCard({ state }: { state: HealthState }) {
         >
           Stand now
         </button>
-        {health.deskId && (
-          <>
-            {chips.map(([label, mm]) => (
-              <button key={label} type="button" className="btn" disabled={busy} onClick={() => move(mm)}>
-                {label}
-              </button>
-            ))}
-          </>
-        )}
+        {health.deskId &&
+          chips.map(([label, mm]) => (
+            <button key={label} type="button" className="btn" disabled={busy} onClick={() => move(mm)}>
+              {label}
+            </button>
+          ))}
         {moveError && <p className="text-sm text-neutral-600">{moveError}</p>}
       </div>
     </div>
