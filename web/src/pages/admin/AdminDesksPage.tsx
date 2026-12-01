@@ -26,7 +26,7 @@ type UserActivity = {
 }
 
 // "Idle" means at the desk without using it. It is never described as not working.
-const STATE_TEXT = { active: 'Active', idle: 'At desk, idle', away: 'Away', uncertain: 'Uncertain' }
+const STATE_TEXT = { active: 'Using the app', idle: 'App open, no input', away: 'Away (screen locked or no input)', uncertain: 'Uncertain' }
 
 // The backend answers 404 (switch off) or 503 (no database) when the admin data is not served
 const OFF_TEXT = 'Admin data is switched off.'
@@ -97,8 +97,9 @@ export function AdminDesksPage() {
       <Section title="User activity" className="mt-4">
         <p className="mb-3 text-sm text-neutral-600">
           Only people who turned on activity sharing in Settings and used the app in the last 30 minutes. The status is an
-          estimate with a confidence. "At desk, idle" means the person is probably there but not using the app. It does not
-          show where anyone is, and it says nothing about work.
+          estimate with a confidence. "Using the app" is recent input in HeightHub, "App open, no input" is the app open without
+          recent input, and "Away" means the screen is locked (only for people who allowed screen-lock detection) or there was no
+          input for a while. It says nothing about work.
         </p>
         {users === 'off' ? (
           <p className="text-sm text-neutral-500">{OFF_TEXT}</p>
