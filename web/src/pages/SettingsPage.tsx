@@ -156,7 +156,6 @@ function YourData() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirm: 'DELETE' }),
       })
-      if (res.ok) saveShareActivity(userId, false) // otherwise the next heartbeat shows them again
       setMessage(res.ok ? 'Your history is deleted.' : 'Could not delete your history.')
     } catch {
       setMessage('Could not delete your history.')
@@ -165,7 +164,7 @@ function YourData() {
 
   return (
     <Section title="Your data">
-      <p className="mb-3 text-sm text-neutral-600">Deletes your height history, reminders, presets and routines. Your account and desk stay.</p>
+      <p className="mb-3 text-sm text-neutral-600">Deletes your height history and reminder history. Your stats and adapted reminder start over. Presets, routines, account and desk stay.</p>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn" onClick={download}>
           Download my data
