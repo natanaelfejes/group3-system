@@ -4,7 +4,7 @@ import { PageHeader } from '../../components/PageHeader.tsx'
 export function AdminDesksPage() {
   return (
     <>
-      <PageHeader title="Desks" description="Manage all desks and who they are assigned to." />
+      <PageHeader title="Desks" description="How each desk is used. Assign desks on the Users page." />
     </>
   )
 }
