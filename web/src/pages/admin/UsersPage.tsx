@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, createUser, deleteUser, getDesks, getUsers, updateUser, type DbDesk, type UserWithDesk } from '../../api/users.ts'
 import { ROLES, ROLE_LABELS, type Role } from '../../auth.ts'
 import { Modal } from '../../components/Modal.tsx'
+import { StatusTile } from '../../components/StatusTile.tsx'
 import { PageHeader } from '../../components/PageHeader.tsx'
 import { Section } from '../../components/Section.tsx'
 import type { PageProps } from '../../navigation.ts'
@@ -26,6 +27,7 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something w
 export function UsersPage({ user: me }: PageProps) {
   // Whether the "New user" popup is open
   const [newUserOpen, setNewUserOpen] = useState(false)
+  const [toDelete, setToDelete] = useState<UserWithDesk | null>(null) // the user the Delete popup asks about
   const [users, setUsers] = useState<UserWithDesk[] | null>(null) // null until the first load works
   const [desks, setDesks] = useState<DbDesk[]>([])
   const [unavailable, setUnavailable] = useState(false) // the admin API is off (404/503) or the backend is down
@@ -90,10 +92,7 @@ export function UsersPage({ user: me }: PageProps) {
         {error && <p role="alert" className="rounded-lg bg-neutral-100 p-3 text-sm">{error}</p>}
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {['Users', 'Desks', 'Assigned desks', 'Free desks'].map((label, i) => (
-            <div key={label} className="card p-4">
-              <p className="text-xs text-neutral-600">{label}</p>
-              <p className="mt-1 text-xl font-semibold">{counts ? counts[i] : '--'}</p>
-            </div>
+            <StatusTile key={label} label={label} value={counts ? String(counts[i]) : undefined} />
           ))}
         </div>
 
@@ -156,9 +155,7 @@ export function UsersPage({ user: me }: PageProps) {
                       className="btn"
                       aria-label={`Delete ${user.name}`}
                       disabled={busy.includes(user.user_id)}
-                      onClick={() => {
-                        if (confirm(`Delete ${user.name}? Their presets, routines and health history are deleted too.`)) change(user.user_id, () => deleteUser(user.user_id))
-                      }}
+                      onClick={() => setToDelete(user)}
                     >
                       Delete
                     </button>
@@ -173,6 +170,26 @@ export function UsersPage({ user: me }: PageProps) {
           )}
         </Section>
       </div>
+      )}
+
+      {toDelete && (
+        <Modal title={`Delete ${toDelete.name}?`} onClose={() => setToDelete(null)}>
+          <p className="text-sm">Their presets, routines and health history are deleted too.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" className="btn" onClick={() => setToDelete(null)}>Cancel</button>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                const { user_id } = toDelete
+                setToDelete(null)
+                change(user_id, () => deleteUser(user_id))
+              }}
+            >
+              Delete
+            </button>
+          </div>
+        </Modal>
       )}
 
       {newUserOpen && (
