@@ -73,6 +73,25 @@ export function generateRows({ persona, days, endMs, random }) {
   return rows;
 }
 
+// Daily usage rows [{ day, sit_stand_total, activations_total, error_count }] for one desk, the `days` days before today
+// (UTC, 'YYYY-MM-DD'), oldest first. With anomaly the last day (yesterday) is clearly off: many errors and a burst of moves.
+export function generateUsage({ days, endMs, random, anomaly = false }) {
+  let sitStand = 200 + Math.floor(random() * 100);
+  let activations = 2 * sitStand;
+  return Array.from({ length: days }, (_, i) => {
+    const bad = anomaly && i === days - 1;
+    const moves = bad ? 90 : 14 + Math.floor(random() * 9);
+    sitStand += moves;
+    activations += 2 * moves + Math.floor(random() * 4);
+    return {
+      day: new Date(endMs - (days - i) * 86_400_000).toISOString().slice(0, 10),
+      sit_stand_total: sitStand,
+      activations_total: activations,
+      error_count: bad ? 23 : Math.floor(random() * 3),
+    };
+  });
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -103,6 +122,9 @@ async function main() {
     return { userId: userId.toLowerCase(), persona, rows, rec };
   });
   for (const p of plan) console.log(`${p.userId}  ${p.persona.padEnd(9)}  ${String(p.rows.length).padStart(4)} rows  goal ${p.rec.goalMin} min, sit limit ${p.rec.sitBoutMin} min, baseline ${p.rec.baselineMin ?? '-'} min`);
+  // One anomalous day yesterday, on the first user's desk. The desk is found at write time (users without a desk get none).
+  const usage = (i) => generateUsage({ days: Math.min(days, 28), endMs: now, random: rng(seed * 1000 + 500 + i), anomaly: i === 0 });
+  console.log(`desk usage: ${Math.min(days, 28)} days per user's desk, the first user's desk gets an unusual day yesterday`);
   const from = new Date(dayStarts(now, days)[0]);
   const { pool } = values.write || values.replace ? await import('../src/db.js') : { pool: null };
   if (values.write && !pool) fail('DATABASE_URL is not set');
@@ -123,6 +145,23 @@ async function main() {
       const { rows: found } = await client.query('select count(*)::int as n from health where user_id = $1 and recorded_at >= $2', [p.userId, from]);
       if (found[0].n && !values.replace) throw new Error(`${p.userId} already has ${found[0].n} health rows since ${from.toISOString()}; use --replace to delete them first`);
       if (found[0].n) await client.query('delete from health where user_id = $1 and recorded_at >= $2', [p.userId, from]);
+    }
+    for (const [i, p] of plan.entries()) {
+      const desk = (await client.query('select desk_id from desks where user_id = $1', [p.userId])).rows[0];
+      if (!desk) {
+        console.log(`${p.userId}  no desk assigned, no usage rows`);
+        continue;
+      }
+      const rows = usage(i);
+      const { rows: have } = await client.query('select count(*)::int as n from desk_usage_daily where desk_id = $1 and day >= $2', [desk.desk_id, rows[0].day]);
+      if (have[0].n && !values.replace) throw new Error(`${p.userId} already has ${have[0].n} desk_usage_daily rows; use --replace to delete them first`);
+      await client.query('delete from desk_usage_daily where desk_id = $1 and day >= $2', [desk.desk_id, rows[0].day]);
+      await client.query(
+        'insert into desk_usage_daily select $1, * from unnest($2::date[], $3::int[], $4::int[], $5::int[])',
+        [desk.desk_id, rows.map((r) => r.day), rows.map((r) => r.sit_stand_total), rows.map((r) => r.activations_total), rows.map((r) => r.error_count)],
+      );
+    }
+    for (const p of plan) {
       await client.query(
         'insert into health (user_id, position, recorded_at, height_mm) select $1, * from unnest($2::text[], $3::timestamptz[], $4::int[])',
         [p.userId, p.rows.map((r) => r.position), p.rows.map((r) => r.recorded_at), p.rows.map((r) => r.height_mm)],

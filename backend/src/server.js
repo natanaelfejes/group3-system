@@ -1,10 +1,14 @@
 import express from 'express';
-import { desksRouter } from './routes/desks.js';
+import { desksRouter, stuckWatch } from './routes/desks.js';
 import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
 import { usersRouter } from './routes/users.js';
 import { checkDb, pool } from './db.js';
 import { healthRouter } from './routes/health.js';
 import { insightsRouter } from './routes/insights.js';
+import { maintenanceRouter } from './routes/maintenance.js';
+import { snapshotUsage } from './services/usageSnapshot.js';
+import { getDesk } from './services/deskSimulatorClient.js';
+import { upsertUsage } from './repositories/usage.js';
 import { presenceRouter } from './routes/presence.js';
 import { createPresence } from './services/presence.js';
 import { createMonitor, startLoop } from './services/healthMonitor.js';
@@ -72,6 +76,9 @@ app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi }));
 // Stats and favourite heights (see docs/health-logic.md)
 app.use('/api', insightsRouter(monitor, { adminApi }));
 
+// Desk anomaly flags for maintenance (see docs/health-logic.md)
+app.use('/api', maintenanceRouter({ adminApi, stuck: stuckWatch }));
+
 // Any other URL gets a 404
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });
@@ -123,5 +130,9 @@ app.listen(PORT, HOST, (error) => {
   if (pool && process.env.HEALTH_LOOP !== '0') {
     const pollMs = Number(process.env.HEALTH_POLL_MS) > 0 ? Number(process.env.HEALTH_POLL_MS) : 10_000;
     startLoop(monitor, pollMs);
+    // Usage snapshot for the anomaly flags: at start, then every 6 h (each run overwrites today's row, so the last one wins)
+    const snapshot = () => snapshotUsage({ listDesks: getAllDesks, getDesk, save: upsertUsage });
+    snapshot();
+    setInterval(snapshot, 6 * 3_600_000).unref();
   }
 });
