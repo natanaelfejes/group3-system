@@ -84,13 +84,13 @@ export function UsersPage({ user: me }: PageProps) {
 
   return (
     <>
-      <PageHeader title="Users" description="Create accounts, set roles and assign desks." />
+      <PageHeader title="Users" description="Set roles and assign desks. Accounts appear after Google sign-in." />
 
       {unavailable && !users ? (
         <p className="card p-5 text-sm text-neutral-600">User management is not available right now ({error})</p>
       ) : (
       <div className="grid gap-4">
-        {error && <p role="alert" className="rounded-lg bg-neutral-100 p-3 text-sm">{error}</p>}
+        {error && <p role="alert" className="rounded-lg border tint-danger p-3 text-sm text-danger">{error}</p>}
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {['Users', 'Desks', 'Assigned desks', 'Free desks'].map((label, i) => (
             <StatusTile key={label} label={label} value={counts ? String(counts[i]) : undefined} />
@@ -111,6 +111,7 @@ export function UsersPage({ user: me }: PageProps) {
             </div>
           }
         >
+          <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-neutral-200 text-xs font-medium text-neutral-600">
@@ -168,6 +169,7 @@ export function UsersPage({ user: me }: PageProps) {
               ))}
             </tbody>
           </table>
+          </div>
           {users && shown.length === 0 && (
             <p className="py-6 text-center text-sm text-neutral-500">{users.length === 0 ? 'No users yet.' : 'No users match your search.'}</p>
           )}
@@ -252,7 +254,7 @@ function NewUserModal({ desks, onClose, onCreated }: { desks: DbDesk[]; onClose:
             {deskOptions(desks, null)}
           </select>
         </div>
-        {error && <p role="alert" className="rounded-lg bg-neutral-100 p-3 text-sm">{error}</p>}
+        {error && <p role="alert" className="rounded-lg border tint-danger p-3 text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn-primary" disabled={saving}>Create user</button>
