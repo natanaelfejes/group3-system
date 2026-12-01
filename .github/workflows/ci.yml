@@ -39,6 +39,18 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # Throwaway database for the DB route tests (they drop and re-create tables, so the name must end in _test)
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci0throwaway
+          POSTGRES_DB: ci_test
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:ci0throwaway@127.0.0.1:5432/ci_test
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

@@ -36,8 +36,19 @@ export async function logout() {
   await fetch('/api/auth/logout', { method: 'POST' })
 }
 
-// Only for local development (npm run dev): sign in as a fake user without Google. Not in the production build.
-export function demoUser(role: Role): User {
+// Only for local development (npm run dev): sign in without Google. Not in the production build.
+// Takes the first real user with this role from the admin list (only there with ENABLE_USER_ADMIN_API=1),
+// so per-user pages have a real id. Otherwise a fake user.
+export async function devLogin(role: Role): Promise<User> {
+  try {
+    const response = await fetch('/api/users')
+    if (response.ok) {
+      const match = ((await response.json()) as User[]).find((user) => user.role === role)
+      if (match) return match
+    }
+  } catch {
+    // no backend: fall through to the fake user
+  }
   return {
     user_id: `demo-${role}`,
     name: '(username)',
@@ -45,4 +56,15 @@ export function demoUser(role: Role): User {
     role,
     created_at: new Date().toISOString(),
   }
+}
+
+// The logged-in user, set by App. Pages read it with loadUser() (the session itself is the backend cookie).
+let currentUser: User | null = null
+
+export function setCurrentUser(user: User | null) {
+  currentUser = user
+}
+
+export function loadUser(): User | null {
+  return currentUser
 }

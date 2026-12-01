@@ -15,7 +15,7 @@ export function ConfirmPopup({ deskName, onCancel, onConfirm }: ConfirmationPopu
 
                 <p className="mt-3 text-[12px] leading-relaxed text-neutral-500">
                     The desk stops responding to all controls, presets and routines
-                    until maintenance turns it back on. Matous will be notified.
+                    until maintenance turns it back on.
                 </p>
 
                 <div className="mt-4 flex justify-end gap-2">
