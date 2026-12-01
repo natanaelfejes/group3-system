@@ -6,7 +6,7 @@ import { StatusTile } from '../components/StatusTile.tsx'
 import { useStats } from '../stats.ts'
 import type { Stats } from '../types.ts'
 
-const hhmm = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`)
+const hhmm = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`)
 
 export function StatsPage() {
   const userId = loadUser()?.user_id

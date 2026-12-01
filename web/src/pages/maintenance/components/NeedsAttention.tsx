@@ -16,13 +16,20 @@ export function NeedsAttention() {
     return () => controller.abort()
   }, [])
   if (!flags.length) return null
+  // one row per desk, its reasons joined
+  const byDesk = new Map<string, { name: string; reasons: string[] }>()
+  for (const f of flags) {
+    const row = byDesk.get(f.deskId) ?? { name: f.name, reasons: [] }
+    row.reasons.push(f.reason)
+    byDesk.set(f.deskId, row)
+  }
   return (
     <Section title="Needs attention" className="mb-4">
       <ul className="mt-2 divide-y divide-neutral-200 text-sm">
-        {flags.map((f) => (
-          <li key={`${f.deskId}-${f.metric}`} className="flex justify-between gap-4 py-2">
-            <span className="font-medium">{f.name}</span>
-            <span className="text-neutral-600">{f.reason}</span>
+        {[...byDesk].map(([deskId, d]) => (
+          <li key={deskId} className="flex justify-between gap-4 py-2">
+            <span className="font-medium">{d.name}</span>
+            <span className="text-neutral-600">{d.reasons.join(' · ')}</span>
           </li>
         ))}
       </ul>

@@ -106,7 +106,7 @@ function AppearanceSettings() {
 }
 
 // Download or erase your own history. The routes only exist when the admin API is on, so the section stays hidden
-// when they answer 404. The probe is a DELETE without the confirm body: the server answers 400 before it deletes anything.
+// when they answer 404. The probe is a HEAD request to the export URL (Express answers HEAD for GET routes), which changes nothing.
 function YourData() {
   const userId = loadUser()?.user_id
   const [available, setAvailable] = useState(false)
@@ -118,7 +118,7 @@ function YourData() {
   useEffect(() => {
     if (!url) return
     const controller = new AbortController()
-    fetch(`${url}/data`, { method: 'DELETE', signal: controller.signal })
+    fetch(`${url}/export`, { method: 'HEAD', signal: controller.signal })
       .then((res) => setAvailable(res.status !== 404))
       .catch(() => {})
     return () => controller.abort()
@@ -128,14 +128,18 @@ function YourData() {
   if (!available) return null
 
   async function download() {
-    const res = await fetch(`${url}/export`)
-    if (!res.ok) return setMessage('Could not download your data.')
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(await res.blob())
-    link.download = 'heighthub-data.json'
-    link.click()
-    URL.revokeObjectURL(link.href)
-    setMessage('')
+    try {
+      const res = await fetch(`${url}/export`)
+      if (!res.ok) throw new Error()
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(await res.blob())
+      link.download = 'heighthub-data.json'
+      link.click()
+      URL.revokeObjectURL(link.href)
+      setMessage('')
+    } catch {
+      setMessage('Could not download your data.')
+    }
   }
 
   async function erase() {
@@ -146,17 +150,21 @@ function YourData() {
     }
     window.clearTimeout(timer.current)
     setArmed(false)
-    const res = await fetch(`${url}/data`, {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirm: 'DELETE' }),
-    })
-    setMessage(res.ok ? 'Your history is deleted.' : 'Could not delete your history.')
+    try {
+      const res = await fetch(`${url}/data`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: 'DELETE' }),
+      })
+      setMessage(res.ok ? 'Your history is deleted.' : 'Could not delete your history.')
+    } catch {
+      setMessage('Could not delete your history.')
+    }
   }
 
   return (
     <Section title="Your data">
-      <p className="mb-3 text-sm text-neutral-600">Your account and desk stay. Presets, routines and history can go.</p>
+      <p className="mb-3 text-sm text-neutral-600">Deletes your height history, reminders, presets and routines. Your account and desk stay.</p>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn" onClick={download}>
           Download my data
