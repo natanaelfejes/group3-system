@@ -16,6 +16,9 @@ const hasEvents = async (db) => (await db.query(`select to_regclass('reminder_ev
 export function userDataRouter({ monitor, presence } = {}) {
   const router = Router();
 
+  // The Settings page probes with HEAD to see whether the routes exist. Without this Express would run the whole GET.
+  router.head('/users/:userId/export', (req, res) => res.sendStatus(UUID.test(req.params.userId) ? 204 : 400));
+
   router.get('/users/:userId/export', async (req, res) => {
     const { userId } = req.params;
     if (!UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });

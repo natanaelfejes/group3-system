@@ -107,6 +107,14 @@ test('switched on without a database: bad uuid 400, missing confirm 400, otherwi
   assert.equal((await del(`${url}/api/users/${U(1)}/data`, { confirm: 'DELETE' })).status, 503);
 });
 
+test('HEAD export answers 204 without a database, 400 for a bad uuid, 404 when gated off', async () => {
+  const url = await startApi({ ENABLE_USER_ADMIN_API: '1' });
+  const head = (u, id) => fetch(`${u}/api/users/${id}/export`, { method: 'HEAD' });
+  assert.equal((await head(url, U(1))).status, 204);
+  assert.equal((await head(url, 'nope')).status, 400);
+  assert.equal((await head(await startApi({}), U(1))).status, 404);
+});
+
 // ===== my data: export and delete =====
 dbTest('export is an attachment with the user, presets, routines, health rows and reminder events', async () => {
   const { rows } = await db.query(`insert into presets (user_id, position_name, value) values ($1, 'Stand', 105) returning preset_id`, [GONE]);
