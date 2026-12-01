@@ -5,10 +5,11 @@ type ListTableProps<T extends object> = {
     listItems: T[]
     tableHeaders: string[]
     actionElement?: (item: T) => ReactNode;
+    rowKey?: (item: T) => string;
 
 }
 
-export function ListTable<T extends object>({listItems, tableHeaders, actionElement}: ListTableProps<T>)  {
+export function ListTable<T extends object>({listItems, tableHeaders, actionElement, rowKey}: ListTableProps<T>)  {
 
     return (
         <>
@@ -43,7 +44,7 @@ export function ListTable<T extends object>({listItems, tableHeaders, actionElem
                 <tbody>
 
                 {listItems.map((item: T, rowindex: number) => (
-                    <DeskListItem<T> item={item} rowIndex={rowindex} action={actionElement} />
+                    <DeskListItem<T> key={rowKey ? rowKey(item) : rowindex} item={item} rowIndex={rowindex} action={actionElement} />
                 ))}
                 </tbody>
             </table>

@@ -123,9 +123,12 @@ function RoutineForm() {
 
 function FormButtons({ saveLabel }: { saveLabel: string }) {
   return (
-    <div className="flex justify-end gap-2">
-      <button type="reset" className="btn">Cancel</button>
-      <button type="submit" className="btn-primary">{saveLabel}</button>
+    <div className="grid gap-2">
+      <div className="flex justify-end gap-2">
+        <button type="reset" className="btn">Cancel</button>
+        <button type="submit" className="btn-primary" disabled>{saveLabel}</button>
+      </div>
+      <p className="text-right text-xs text-neutral-500">Saving presets and routines is coming soon.</p>
     </div>
   )
 }
