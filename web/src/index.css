@@ -4,6 +4,11 @@
    setting and ignore the light/dark switch in Settings. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* One calm easing for all motion (utility: ease-soft) */
+@theme {
+  --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 @layer base {
   body {
     @apply bg-neutral-100 text-neutral-900 antialiased;
@@ -57,10 +62,10 @@
 
   /* Buttons. .btn is the white one with a border (like "▲ Up"), .btn-primary is the dark one (like "Save routine") */
   .btn {
-    @apply rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm hover:bg-neutral-50;
+    @apply rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm transition duration-150 ease-soft hover:bg-neutral-50 active:not-disabled:scale-[.97];
   }
   .btn-primary {
-    @apply rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-[#fff] hover:bg-blue-700 disabled:opacity-50;
+    @apply rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-[#fff] transition duration-150 ease-soft hover:bg-blue-700 active:not-disabled:scale-[.97] disabled:opacity-50;
   }
   .btn:disabled {
     @apply opacity-50;
@@ -88,5 +93,36 @@
   }
   .tab-link-active {
     @apply font-semibold text-neutral-900;
+  }
+}
+
+/* Motion. Each class plays once when the element appears (mount), so a re-render or a poll never restarts it.
+   --d is an optional delay, used to stagger neighbours. */
+@keyframes rise {
+  from { opacity: 0; translate: 0 8px; }
+}
+@keyframes fade {
+  from { opacity: 0; }
+}
+@keyframes grow-y {
+  from { transform: scaleY(0); }
+}
+@keyframes draw-ring {
+  from { stroke-dasharray: 0 999; }
+}
+@layer utilities {
+  .rise { animation: rise 300ms var(--ease-soft) var(--d, 0ms) backwards; }
+  .fade-in { animation: fade 300ms var(--ease-soft) var(--d, 0ms) backwards; }
+  .page-fade { animation: fade 200ms var(--ease-soft); }
+  .grow-y { transform-box: fill-box; transform-origin: bottom; animation: grow-y 400ms var(--ease-soft) var(--d, 0ms) backwards; }
+  .draw-ring { animation: draw-ring 600ms var(--ease-soft) 100ms backwards; }
+}
+
+/* Switch all motion off for people who ask for less of it */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
@@ -87,6 +87,31 @@ function useHeights(userId: string | undefined, refreshKey: unknown): Heights | 
   return stored && stored.userId === userId ? stored.heights : null
 }
 
+// Eases a shown number towards its latest value (~300 ms). Starts at the first value, so there is no count-up on mount.
+// Only a changed value starts a tween; polls that return the same number do nothing.
+function useTween(value: number, ms = 300) {
+  const [shown, setShown] = useState(value)
+  const from = useRef(value)
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches // no tween, show the value as is
+  useEffect(() => {
+    const start = from.current
+    if (start === value || reduced) return
+    const t0 = performance.now()
+    let raf = requestAnimationFrame(function tick(now) {
+      const k = Math.min(1, (now - t0) / ms)
+      from.current = start + (value - start) * (1 - (1 - k) ** 3) // ease-out
+      setShown(from.current)
+      if (k < 1) raf = requestAnimationFrame(tick)
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [value, ms, reduced])
+  return reduced ? value : shown
+}
+
+function AnimatedCm({ mm }: { mm: number }) {
+  return <>{(useTween(mm) / 10).toFixed(1)} cm</>
+}
+
 const cm = (mm: number) => `${(mm / 10).toFixed(1)} cm`
 
 // The simulator's limits (backend deskSimulatorClient.js); the API does not expose them per desk
@@ -172,7 +197,7 @@ function DeskControl({ deskId }: { deskId: string }) {
     <div className="flex flex-col gap-4 md:flex-row md:justify-between">
       <div className="text-center md:text-left">
         <p className="text-xs text-neutral-600">{desk.name}</p>
-        <p className="my-1 text-5xl font-bold tabular-nums">{(desk.mm / 10).toFixed(1)} cm</p>
+        <p className="my-1 text-5xl font-bold tabular-nums"><AnimatedCm mm={desk.mm} /></p>
         {target !== null && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
         {error && <p className="text-sm text-neutral-600">{error}</p>}
       </div>
@@ -207,12 +232,12 @@ export function DashboardPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="order-3 grid grid-cols-2 gap-4 md:order-none md:col-span-2">
+        <div className="rise [--d:120ms] order-3 grid grid-cols-2 gap-4 md:order-none md:col-span-2">
           <StatTile label="At sitting height today" value={minutes(today?.sittingMinutes)} />
           <StatTile label="At standing height today" value={minutes(today?.standingMinutes)} />
         </div>
 
-        <Section title="Desk control" className="order-1 md:order-none">
+        <Section title="Desk control" className="rise order-1 md:order-none">
           {deskId ? (
             <DeskControl deskId={deskId} />
           ) : (
@@ -222,7 +247,7 @@ export function DashboardPage() {
           )}
         </Section>
 
-        <Section title="My health" className="order-2 md:order-none">
+        <Section title="My health" className="rise [--d:60ms] order-2 md:order-none">
           <HealthCard state={health} />
         </Section>
       </div>
@@ -316,7 +341,7 @@ function HealthCard({ state }: { state: HealthState }) {
               type="button"
               disabled={busy}
               onClick={() => move(mm)}
-              className="px-2 py-2 text-center hover:bg-neutral-50 disabled:opacity-50"
+              className="px-2 py-2 text-center transition duration-150 ease-soft hover:bg-neutral-50 active:not-disabled:scale-[.97] disabled:opacity-50"
             >
               <span className="block text-xs text-neutral-600">{label}</span>
               <span className="block text-sm font-medium tabular-nums">{cm(mm)}</span>

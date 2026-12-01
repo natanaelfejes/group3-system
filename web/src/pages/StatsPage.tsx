@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
@@ -97,7 +97,7 @@ function GoalRing({ value, goal }: { value: number; goal: number }) {
       <circle cx="50" cy="50" r={r} fill="none" strokeWidth="10" className="stroke-neutral-200" />
       <circle
         cx="50" cy="50" r={r} fill="none" strokeWidth="10" strokeLinecap="round"
-        className="stroke-blue-600"
+        className="draw-ring stroke-blue-600"
         strokeDasharray={`${frac * c} ${c}`}
         transform="rotate(-90 50 50)"
       />
@@ -126,8 +126,10 @@ function DayBars({ stats }: { stats: Stats }) {
         return (
           <g key={d.day}>
             <title>{`${d.day}: standing ${d.standingMin} min, sitting ${d.sittingMin} min`}</title>
-            <rect x={x} y={H - y(d.standingMin)} width={bar} height={y(d.standingMin)} className="fill-blue-600" />
-            <rect x={x} y={H - y(d.standingMin) - y(d.sittingMin)} width={bar} height={y(d.sittingMin)} className="fill-neutral-300" />
+            <g className="grow-y" style={{ '--d': `${Math.min(i, 14) * 30}ms` } as CSSProperties}>
+              <rect x={x} y={H - y(d.standingMin)} width={bar} height={y(d.standingMin)} className="fill-blue-600" />
+              <rect x={x} y={H - y(d.standingMin) - y(d.sittingMin)} width={bar} height={y(d.sittingMin)} className="fill-neutral-300" />
+            </g>
             {i % every === 0 && (
               <text x={x + bar / 2} y={H + 14} textAnchor="middle" className="fill-neutral-600 text-[11px]">{label(d.day)}</text>
             )}
@@ -160,8 +162,8 @@ function Rhythm({ rhythm }: { rhythm: Stats['rhythm'] }) {
                 role="img"
                 aria-label={text}
                 title={text}
-                className={`h-10 rounded-md ${top ? 'ring-2 ring-blue-600 ring-offset-2 ring-offset-white' : ''}`}
-                style={{ backgroundColor: shade(top ? 100 : 15 + 65 * p) }}
+                className={`fade-in h-10 rounded-md ${top ? 'ring-2 ring-blue-600 ring-offset-2 ring-offset-white' : ''}`}
+                style={{ backgroundColor: shade(top ? 100 : 15 + 65 * p), '--d': `${hour * 15}ms` } as CSSProperties}
               />
               <div className={`mt-1 text-[10px] tabular-nums ${top ? 'font-semibold text-neutral-900' : 'text-neutral-600'}`}>{hour}</div>
             </div>
