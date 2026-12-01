@@ -94,31 +94,36 @@ const MIN_MM = 680
 const MAX_MM = 1320
 const STEP_MM = 50
 const DESK_POLL_MS = 3000
+const MOVING_POLL_MS = 500 // while a move is in progress
+const MOVE_GIVE_UP_MS = 10000 // stop waiting for the desk to arrive
 
 type DeskInfo = { name: string; mm: number }
 
 // The assigned desk's name and live height, polled like the health card. null until the first answer.
-function useDesk(deskId: string, refreshKey: number): DeskInfo | null {
+function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo | null {
   const [stored, setStored] = useState<{ deskId: string; info: DeskInfo } | null>(null)
   useEffect(() => {
     const controller = new AbortController()
+    let latest = 0
     async function load() {
+      const mine = ++latest
       try {
         const res = await fetch(`/api/desks/${encodeURIComponent(deskId)}`, { signal: controller.signal })
         if (!res.ok) return
         const desk = await res.json()
+        if (mine !== latest || controller.signal.aborted) return // a newer poll was started
         setStored({ deskId, info: { name: desk.config.name, mm: desk.state.position_mm } })
       } catch {
         // keep the last reading
       }
     }
     load()
-    const timer = setInterval(load, DESK_POLL_MS)
+    const timer = setInterval(load, pollMs)
     return () => {
       controller.abort()
       clearInterval(timer)
     }
-  }, [deskId, refreshKey])
+  }, [deskId, refreshKey, pollMs])
   return stored?.deskId === deskId ? stored.info : null
 }
 
@@ -126,14 +131,29 @@ function DeskControl({ deskId }: { deskId: string }) {
   const [moves, setMoves] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const desk = useDesk(deskId, moves)
+  const [target, setTarget] = useState<number | null>(null) // where the desk was last told to go
+  const desk = useDesk(deskId, moves, target === null ? DESK_POLL_MS : MOVING_POLL_MS)
+  const shownMm = target ?? desk?.mm ?? 0
+
+  // Forget the target once the desk is there, or after a while if it never gets there
+  useEffect(() => {
+    if (target === null) return
+    if (desk && Math.abs(desk.mm - target) <= 2) {
+      setTarget(null)
+      return
+    }
+    const timer = setTimeout(() => setTarget(null), MOVE_GIVE_UP_MS)
+    return () => clearTimeout(timer)
+  }, [target, desk])
 
   async function step(deltaMm: number) {
     if (!desk) return
     setBusy(true)
     setError(null)
     try {
-      await moveDeskMm(deskId, Math.min(MAX_MM, Math.max(MIN_MM, desk.mm + deltaMm)))
+      const next = Math.min(MAX_MM, Math.max(MIN_MM, shownMm + deltaMm))
+      await moveDeskMm(deskId, next)
+      setTarget(next)
       setMoves((n) => n + 1)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The desk did not move.')
@@ -148,14 +168,15 @@ function DeskControl({ deskId }: { deskId: string }) {
       <div className="text-center md:text-left">
         <p className="text-xs text-neutral-600">{desk.name}</p>
         <p className="my-1 text-5xl font-bold tabular-nums">{(desk.mm / 10).toFixed(1)} cm</p>
+        {target !== null && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
         {error && <p className="text-sm text-neutral-600">{error}</p>}
       </div>
       {/* On a phone Down is on the left and Up on the right, on a computer Up is above Down */}
       <div className="flex flex-row-reverse gap-2 md:w-32 md:flex-col">
-        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || desk.mm >= MAX_MM} onClick={() => step(STEP_MM)}>
+        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || shownMm >= MAX_MM} onClick={() => step(STEP_MM)}>
           ▲ Up
         </button>
-        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || desk.mm <= MIN_MM} onClick={() => step(-STEP_MM)}>
+        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || shownMm <= MIN_MM} onClick={() => step(-STEP_MM)}>
           ▼ Down
         </button>
       </div>
@@ -166,7 +187,12 @@ function DeskControl({ deskId }: { deskId: string }) {
 export function DashboardPage() {
   const health = useHealth()
   const today = health.kind === 'ok' ? health.health.today : null
-  const deskId = health.kind === 'ok' ? health.health.deskId : null
+  // Keep the last known desk for this user, so one failed poll does not hide the control
+  const userId = loadUser()?.user_id
+  const [lastDesk, setLastDesk] = useState<{ userId?: string; deskId: string } | null>(null)
+  const freshDesk = health.kind === 'ok' ? health.health.deskId : null
+  if (freshDesk && (lastDesk?.userId !== userId || lastDesk?.deskId !== freshDesk)) setLastDesk({ userId, deskId: freshDesk })
+  const deskId = freshDesk ?? (lastDesk?.userId === userId ? lastDesk?.deskId : null) ?? null
   const minutes = (n?: number) => (n === undefined ? EMPTY : `${n} min`)
 
   return (
