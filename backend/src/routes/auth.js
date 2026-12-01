@@ -2,6 +2,7 @@ import { urlNoPath, fullUrl} from "../helpers/urlHelper.js";
 import {Router} from "express";
 import {config} from "../config/var.js";
 import { pool } from "../db.js";
+import { pickUserRow } from "../helpers/pickUserRow.js";
 
 
 
@@ -84,13 +85,14 @@ authRouter.get('/auth/me', requireAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
-        // An admin-created row has its own id, so fall back to the Google email. The row keeps its id (the other tables point at it).
+        // An admin-created row has its own id, so Google logins may also match by email (see pickUserRow). The row keeps its id (the other tables point at it).
         const { rows } = await pool.query(
-            'select user_id, name, email, role from public.users where user_id = $1 or lower(email) = lower($2) order by (user_id = $1) desc limit 1',
+            'select user_id, name, email, role from public.users where user_id = $1 or lower(email) = lower($2) order by created_at, user_id',
             [req.user.sub, req.user.email ?? ''],
         );
-        if (!rows.length) return res.status(403).json({ error: 'No HeightHub account for this login' });
-        return res.json(rows[0]);
+        const row = pickUserRow(rows, req.user);
+        if (!row) return res.status(403).json({ error: 'No HeightHub account for this login' });
+        return res.json(row);
     } catch (err) {
         console.error(`auth/me error: ${err.message || err.code}`);
         return res.status(503).json({ error: 'Database not reachable' });
