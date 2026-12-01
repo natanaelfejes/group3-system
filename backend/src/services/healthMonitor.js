@@ -4,7 +4,7 @@
 //   listAssignedDesks() -> [{ user_id, mac_address }]
 //   getHeight(mac)      -> height in mm
 //   getLast(userId)     -> the user's newest health row or null
-//   record(userId, position, at)
+//   record(userId, position, at, heightMm)
 import { createTracker } from './healthLogic.js';
 
 export function createMonitor(deps, config = {}) {
@@ -30,12 +30,12 @@ export function createMonitor(deps, config = {}) {
       const height = await deps.getHeight(mac);
       if (!Number.isFinite(height)) throw new Error('desk gave no height');
       const change = entry.tracker.observe(height);
-      if (change) entry.pending.push(change);
+      if (change) entry.pending.push({ ...change, heightMm: height }); // the height that settled the change
       // A failed write stays in `pending` and is retried on the next poll with the same change,
       // so the real period start (and the tracker's lastMovedAt) are kept.
       while (entry.pending.length) {
         const next = entry.pending[0];
-        await deps.record(userId, next.position, new Date(next.since));
+        await deps.record(userId, next.position, new Date(next.since), next.heightMm);
         entry.pending.shift();
       }
       report(mac, null);

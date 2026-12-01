@@ -195,10 +195,10 @@ function fakeMonitor(heightOf, { last = null, failRecord = false } = {}) {
   };
 }
 
-test('monitor: writes one row per confirmed change, stamped with the arrival time', async () => {
+test('monitor: writes one row per confirmed change, stamped with the arrival time and the settled height', async () => {
   const m = fakeMonitor(() => 720);
   await m.ticks(40);
-  assert.deepEqual(m.calls.record, [['u1', 'sitting', new Date(T0)]]);
+  assert.deepEqual(m.calls.record, [['u1', 'sitting', new Date(T0), 720]]); // with the height that settled it
   assert.equal(m.monitor.snapshot('u1').position, 'sitting');
 });
 

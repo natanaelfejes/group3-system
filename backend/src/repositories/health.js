@@ -20,9 +20,15 @@ export const getHealthByUser = (userId, { from = null, to = null } = {}, db = po
 export const recordPosition = (userId, position, db = pool) =>
   first(db, 'insert into health (user_id, position) values ($1, $2) returning *', [userId, position]);
 
-// Same, but with the time the change really happened (Date or ISO string).
-export const recordPositionAt = (userId, position, at, db = pool) =>
-  first(db, 'insert into health (user_id, position, recorded_at) values ($1, $2, $3) returning *', [userId, position, at]);
+// Same, but with the time the change really happened (Date or ISO string) and the settled desk height in mm
+// (null if unknown or outside 600-1400, which the column would refuse).
+export const recordPositionAt = (userId, position, at, heightMm = null, db = pool) =>
+  first(db, 'insert into health (user_id, position, recorded_at, height_mm) values ($1, $2, $3, $4) returning *', [
+    userId,
+    position,
+    at,
+    heightMm >= 600 && heightMm <= 1400 ? Math.round(heightMm) : null,
+  ]);
 
 // The user's newest row, or null.
 export const getLastHealth = (userId, db = pool) =>
@@ -37,3 +43,11 @@ export const getHealthWithPrevious = (userId, from, db = pool) =>
      order by recorded_at`,
     [userId, from],
   );
+
+// The user's rows with a height since `from`, for the favourite heights. Newest first.
+export const getHeightsSince = (userId, from, db = pool) =>
+  rows(db, 'select position, height_mm from health where user_id = $1 and height_mm is not null and recorded_at >= $2 order by recorded_at desc', [userId, from]);
+
+// The user's latest rows that have a height, newest first.
+export const getRecentHeights = (userId, limit = 50, db = pool) =>
+  rows(db, 'select position, height_mm, recorded_at from health where user_id = $1 and height_mm is not null order by recorded_at desc limit $2', [userId, limit]);

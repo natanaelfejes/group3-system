@@ -70,7 +70,7 @@ export function createTracker(config = {}, seed = null) {
       candidate = null;
       return { position, since };
     },
-    snapshot: () => ({ position, since, lastMovedAt, firstSeenAt }),
+    snapshot: () => ({ position, since, lastMovedAt, firstSeenAt, lastHeight }),
   };
 }
 

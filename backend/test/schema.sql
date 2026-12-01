@@ -41,6 +41,7 @@ create table health (
   user_id uuid not null,
   "position" text not null,
   recorded_at timestamp with time zone not null default now(),
+  height_mm integer null check (height_mm between 600 and 1400),
   constraint health_pkey primary key (health_id),
   constraint health_user_id_fkey foreign key (user_id) references users (user_id) on delete cascade,
   constraint health_position_check check ("position" = any (array['sitting'::text, 'standing'::text]))
