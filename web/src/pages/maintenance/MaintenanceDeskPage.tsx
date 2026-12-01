@@ -5,14 +5,12 @@ import {useParams} from "react-router";
 import DeskStateTag from "./components/DeskStateTag.tsx";
 import {ListTable} from "../../components/ListTable.tsx";
 import DeskError from "../../../Model/DeskError.ts"
-import {ConfirmPopup} from "./components/ConfirmPopup.tsx";
 import {deskStatus, getDesk, type DeskData} from "../../api.ts";
 
 export function MaintenanceDeskPage() {
     const { id } = useParams();
     const [loadedDesk, setLoadedDesk] = useState<DeskData | null>(null);
     const [failedId, setFailedId] = useState<string | undefined>();
-    const [openPopup, setOpenPopup] = useState<boolean>(false);
 
     useEffect(() => {
         if (!id) return;
@@ -31,6 +29,8 @@ export function MaintenanceDeskPage() {
 
     const status = deskStatus(desk);
     const deskErrors = (desk.lastErrors ?? []).map((error) => new DeskError(`${error.time_s} s`, error.errorCode));
+    const last = desk.lastErrors?.[0];
+    const lastErrorText = last ? `Latest: code ${last.errorCode} at ${last.time_s} s.` : "No errors recorded.";
     const deskProps = new Map<string, string>([
         ["Manufacturer", desk.config.manufacturer],
         ["Current Height", `${desk.state.position_mm / 10} cm`],
@@ -40,25 +40,13 @@ export function MaintenanceDeskPage() {
 
     return (
         <>
-            {openPopup && (
-                <ConfirmPopup
-                    deskName={desk.config.name}
-                    onCancel={() => setOpenPopup(false)}
-                    onConfirm={() => { setOpenPopup(false);}
-                }
-                />
-            )}
             <PageHeader title={desk.config.name} description={desk.id}>
-                <div className="flex justify-between align-center w-1/3 md:w-1/5" >
-                    <DeskStateTag deskState={status} />
-                    <button type="button" className="btn flex-1 md:flex-none">Mark as fixed</button>
-                    <button onClick={() => setOpenPopup(true)} type="button" className="btn flex-1 md:flex-none">Power Off</button>
-                </div>
+                <DeskStateTag deskState={status} />
             </PageHeader>
             <div className="w-full flex-col  justify-between" >
                 {status !== "Ok" && (
                     <div className="card py-3.5 px-2 md:w-full w-full" >
-                        <p> Likely needs maintenance</p>
+                        <p>Desk reports a fault. {lastErrorText}</p>
                     </div>
                 )}
                 <div className="grid gap-4 md:grid-cols-2 md:mt-3.5" >
@@ -72,8 +60,8 @@ export function MaintenanceDeskPage() {
                             ))}
                         </div>
                     </Section>
-                    <Section title={"Usage - last 14 Days"} className="order-2 md:order-none" >
-                        <p> Likely needs maintenance</p>
+                    <Section title={"Errors"} className="order-2 md:order-none" >
+                        <p>{desk.lastErrors?.length ?? 0} on record. {lastErrorText}</p>
                     </Section>
                 </div>
                 <Section title="Error History" className=" md:col-span-2 md:block md:mt-5.5" >
