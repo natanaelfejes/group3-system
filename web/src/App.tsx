@@ -4,7 +4,7 @@ import { Layout } from './components/Layout.tsx'
 import { pagesFor } from './navigation.ts'
 import { useActivityHeartbeat } from './presence.ts'
 import { LoginPage } from './pages/LoginPage.tsx'
-import {Navigate, Route, Routes} from "react-router";
+import {Navigate, Route, Routes, useLocation} from "react-router";
 
 function App() {
   const [user, setUserState] = useState<User | null>(null)
@@ -15,15 +15,8 @@ function App() {
   // false until we know if there is a session, so a refresh doesn't flash the login page
   const [checked, setChecked] = useState(false)
   const [loginFailed, setLoginFailed] = useState(new URLSearchParams(window.location.search).has('error'))
-  const [path, setPath] = useState(window.location.pathname)
+  const path = useLocation().pathname // follows NavLink clicks and back/forward
   useActivityHeartbeat(user?.user_id) // does nothing unless the user turned it on in Settings
-
-  // Makes the browser's back and forward buttons work
-  useEffect(() => {
-    const onPopState = () => setPath(window.location.pathname)
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
-  }, [])
 
   const pages = user ? pagesFor(user.role) : []
   // If the URL doesn't exist, or this role isn't allowed on that page, we just show the dashboard instead

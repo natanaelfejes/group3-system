@@ -1,32 +1,39 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ago } from '../format.ts'
 import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
-import { useShareActivity } from '../presence.ts'
+import { useAway, useShareActivity } from '../presence.ts'
+import {
+  askNotifications,
+  beep,
+  canAskNotifications,
+  notifyReminder,
+  primeAudio,
+  reminderAppeared,
+  setSoundEnabled,
+  setTitleAlert,
+  soundEnabled,
+} from '../reminderAlert.ts'
 import type { HealthStatus, Heights } from '../types.ts'
 import { useStats } from '../stats.ts'
 
-// Everyone sees this page
-
-// Shown wherever there's no data yet
 const EMPTY = '—'
 
-// How often the health card asks the backend, in ms
 const HEALTH_POLL_MS = 5000
 
-// What the health card knows: still loading, a quiet error line, or the answer
-type HealthState = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ok'; health: HealthStatus }
+type HealthState = { kind: 'loading' } | { kind: 'error'; message: string; isError: boolean } | { kind: 'ok'; health: HealthStatus }
 
 // Asks GET /api/health/:userId every few seconds. The user comes from the saved login (auth.ts).
 // A 400 (the demo user is not a real uuid) or 503 (no database) is not a crash, just a line of text.
 // Answers that arrive late (an older request, or one for a user who is no longer logged in) are ignored,
 // and an answer stored for another user is never shown.
-function useHealth(): HealthState {
+function useHealth(paused: boolean): HealthState {
   const userId = loadUser()?.user_id
   const [stored, setStored] = useState<{ userId: string; state: HealthState } | null>(null)
 
   useEffect(() => {
-    if (!userId) return
+    if (!userId || paused) return // paused: the server sees the gap and starts a break
     const controller = new AbortController()
     let latest = 0
     async function load() {
@@ -43,9 +50,9 @@ function useHealth(): HealthState {
             : res.status === 503
               ? 'Health data is not available right now.'
               : 'Health data could not be loaded.'
-        show({ kind: 'error', message })
+        show({ kind: 'error', message, isError: res.status !== 400 && res.status !== 503 })
       } catch {
-        show({ kind: 'error', message: 'Health data could not be loaded.' })
+        show({ kind: 'error', message: 'Health data could not be loaded.', isError: true })
       }
     }
     load()
@@ -54,9 +61,9 @@ function useHealth(): HealthState {
       controller.abort()
       clearInterval(timer)
     }
-  }, [userId])
+  }, [userId, paused])
 
-  if (!userId) return { kind: 'error', message: 'Log in to see health data.' }
+  if (!userId) return { kind: 'error', message: 'Log in to see health data.', isError: false }
   return stored?.userId === userId ? stored.state : { kind: 'loading' }
 }
 
@@ -166,15 +173,15 @@ function DeskControl({ deskId, shared }: { deskId: string; shared: DeskShared })
     }
   }
 
-  if (found === 'offline') return <p className="text-sm text-neutral-600">Your desk is offline.</p>
+  if (found === 'offline') return <p className="text-sm text-neutral-600"><span className="status status-off mr-1.5">Off</span>Your desk is offline.</p>
   if (!desk) return <div className="h-24 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
   return (
     <div className="flex flex-col gap-4 md:flex-row md:justify-between">
       <div className="text-center md:text-left">
         <p className="text-xs text-neutral-600">{desk.name}</p>
-        <p className="my-1 text-5xl font-bold tabular-nums">{(desk.mm / 10).toFixed(1)} cm</p>
+        <p className="my-1 text-5xl font-bold tabular-nums">{cm(desk.mm)}</p>
         {target !== null && !error && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
-        {error && <p className="text-sm text-neutral-600">{error}</p>}
+        {error && <p className="text-sm text-danger">{error}</p>}
       </div>
       {/* On a phone Down is on the left and Up on the right, on a computer Up is above Down */}
       <div className="flex flex-row-reverse gap-2 md:w-32 md:flex-col">
@@ -190,7 +197,8 @@ function DeskControl({ deskId, shared }: { deskId: string; shared: DeskShared })
 }
 
 export function DashboardPage() {
-  const health = useHealth()
+  const away = useAway()
+  const health = useHealth(away)
   const today = health.kind === 'ok' ? health.health.today : null
   // Keep the last known desk for this user, so one failed poll does not hide the control
   const userId = loadUser()?.user_id
@@ -218,7 +226,7 @@ export function DashboardPage() {
   return (
     <>
       <div className="hidden md:block">
-        <PageHeader title="My desk" description="Here is your desk and today's activity." />
+        <PageHeader title="My desk" description="Desk height and today's activity." />
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -231,14 +239,14 @@ export function DashboardPage() {
           {deskId ? (
             <DeskControl deskId={deskId} shared={shared} />
           ) : (
-            <p className="text-sm text-neutral-600">
+            <p className={`text-sm ${health.kind === 'error' && health.isError ? 'text-danger' : 'text-neutral-600'}`}>
               {health.kind === 'loading' ? 'Loading...' : health.kind === 'error' ? health.message : 'No desk assigned yet'}
             </p>
           )}
         </Section>
 
         <Section title="My health" className="order-2 md:order-none">
-          <HealthCard state={health} shared={shared} />
+          <HealthCard state={health} shared={shared} away={away} />
         </Section>
       </div>
     </>
@@ -247,7 +255,7 @@ export function DashboardPage() {
 
 // The desk's activity and, only when one is due, the reminder. We only know the desk height and when it last
 // moved, so the text never says that the person is sitting or at the desk.
-function HealthCard({ state, shared }: { state: HealthState; shared: DeskShared }) {
+function HealthCard({ state, shared, away }: { state: HealthState; shared: DeskShared; away: boolean }) {
   const [busy, setBusy] = useState(false)
   const [moveError, setMoveError] = useState<string | null>(null)
   const userId = loadUser()?.user_id
@@ -258,9 +266,26 @@ function HealthCard({ state, shared }: { state: HealthState; shared: DeskShared 
   const { found } = shared
   const poweredOff = found !== null && found !== 'offline' && found.poweredOff
 
+  const [sound, setSound] = useState(soundEnabled)
+  const [canAsk, setCanAsk] = useState(canAskNotifications)
+  const prevAction = useRef<'stand' | 'sit' | null>(null)
+  useEffect(() => {
+    if (state.kind !== 'ok' || away) return // no alerts while the screen is locked or idle; a failed or loading poll must not reset the transition check
+    const reminder = state.health.reminder
+    const action = reminder?.action ?? null
+    // A page load with a reminder already active alerts once on purpose: a returning user should be told.
+    if (reminder && reminderAppeared(prevAction.current, action)) {
+      notifyReminder(reminder.action, reminder.minutesInPosition)
+      if (soundEnabled()) beep()
+    }
+    setTitleAlert(action)
+    prevAction.current = action
+  }, [state, away])
+  useEffect(() => () => setTitleAlert(null), [])
+
   if (state.kind === 'loading')
     return <div className="h-32 animate-pulse rounded-lg bg-neutral-50" aria-busy="true" />
-  if (state.kind === 'error') return <p className="mt-2 text-sm text-neutral-600">{state.message}</p>
+  if (state.kind === 'error') return <p className={`mt-2 text-sm ${state.isError ? 'text-danger' : 'text-neutral-600'}`}>{state.message}</p>
   const { health } = state
 
   async function move(mm: number) {
@@ -298,7 +323,7 @@ function HealthCard({ state, shared }: { state: HealthState; shared: DeskShared 
   )
   const standDue = reminder?.action === 'stand'
   return (
-    <div className="mt-2 flex flex-col gap-4">
+    <div className="mt-2 flex flex-col gap-4" onClick={primeAudio}>
       {reminder && (
         <div
           role="status"
@@ -320,8 +345,11 @@ function HealthCard({ state, shared }: { state: HealthState; shared: DeskShared 
             ? `Desk at ${health.position} height for ${health.minutesInPosition} min`
             : 'No desk height data yet'}
         </p>
+        {!reminder && health.position === 'sitting' && health.limitMinutes != null && health.atDeskMinutes != null && (
+          <p>Stand up in {Math.max(0, health.limitMinutes - health.atDeskMinutes)} min</p>
+        )}
         <p className="text-neutral-600">
-          {health.lastMovedMinutesAgo === null ? 'Not moved yet today' : `Last moved ${health.lastMovedMinutesAgo} min ago`}
+          {health.lastMovedMinutesAgo === null ? 'Not moved yet today' : `Last moved ${ago(health.lastMovedMinutesAgo)}`}
         </p>
       </div>
       {health.deskId && chips.length > 0 && (
@@ -347,13 +375,40 @@ function HealthCard({ state, shared }: { state: HealthState; shared: DeskShared 
       {stats.kind === 'ok' && (
         <p className="text-xs text-neutral-600 tabular-nums">Today's goal {stats.stats.recommendation.goalMin} min standing</p>
       )}
+      <div className="flex flex-wrap items-center gap-3">
+        {canAsk && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              primeAudio()
+              askNotifications()
+              setCanAsk(false)
+            }}
+          >
+            Turn on alerts
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn"
+          aria-pressed={sound}
+          onClick={() => {
+            primeAudio()
+            setSoundEnabled(!sound)
+            setSound(!sound)
+          }}
+        >
+          Sound {sound ? 'on' : 'off'}
+        </button>
+      </div>
       {sharing && <p className="text-xs text-neutral-600">Your admin can see whether you are active.</p>}
       {/* Always there: standing up on demand does not need a reminder */}
       {(!standDue || moveError || poweredOff) && (
         <div className="flex flex-wrap items-center gap-3">
           {!standDue && standNow(false)}
           {poweredOff && <p className="text-sm text-neutral-600">{OFF_TEXT}</p>}
-          {moveError && <p className="text-sm text-neutral-600">{moveError}</p>}
+          {moveError && <p className="text-sm text-danger">{moveError}</p>}
         </div>
       )}
     </div>

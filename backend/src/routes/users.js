@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
+import { forgetUser } from './health.js';
+import { UUID } from '../repositories/helpers.js';
 
 // ===== User admin endpoints: /api/users and /api/db/desks =====
 // Only mounted when ENABLE_USER_ADMIN_API=1 (see server.js). There is no authentication yet.
@@ -8,7 +10,6 @@ import { pool } from '../db.js';
 export const usersRouter = Router();
 
 const ROLES = ['admin', 'worker', 'maintenance_worker'];
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 class HttpError extends Error {
@@ -77,7 +78,7 @@ usersRouter.get('/users', async (_req, res, next) => {
 
 usersRouter.get('/db/desks', async (_req, res, next) => {
   try {
-    res.json((await pool.query('select desk_id, manufacturer, user_id from desks order by manufacturer, desk_id')).rows);
+    res.json((await pool.query('select desk_id, manufacturer, user_id, mac_address from desks order by manufacturer, desk_id')).rows);
   } catch (err) {
     next(err);
   }
@@ -159,6 +160,12 @@ usersRouter.delete('/users/:user_id', async (req, res, next) => {
       }
       await client.query('delete from users where user_id = $1', [userId]);
     });
+    // same in-memory cleanup as DELETE /users/:id/data (userData.js); monitor/presence are set in server.js
+    const { monitor, presence, atDesk } = req.app.locals;
+    forgetUser(userId);
+    monitor?.forget(userId);
+    presence?.remove(userId);
+    atDesk?.forget(userId);
     res.status(204).end();
   } catch (err) {
     next(err);

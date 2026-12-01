@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
 import { loadUser } from '../auth.ts'
-import { canDetectLock, requestLockDetection, saveShareActivity, useShareActivity } from '../presence.ts'
+import { askLockDetection, canDetectLock, DESK_NOTICE, lockDetectionGranted, saveShareActivity, useShareActivity } from '../presence.ts'
 import { loadTheme, setTheme, THEMES, type Theme } from '../theme.ts'
 
 // Everyone sees this page
@@ -25,7 +25,10 @@ function ActivitySettings() {
   return (
     <Section title="Activity sharing">
       <label className="mt-2 flex items-center justify-between gap-4">
-        <span className="text-sm">Let your admin see if you're using HeightHub</span>
+        <span>
+          <span className="block text-sm">Count time only at my desk</span>
+          <span className="block text-sm text-neutral-600">{DESK_NOTICE}</span>
+        </span>
         <button
           type="button"
           role="switch"
@@ -35,7 +38,7 @@ function ActivitySettings() {
           className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-blue-600' : 'bg-neutral-300'}`}
         >
           <span
-            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-[#fff] shadow transition-transform ${on ? 'translate-x-5' : ''}`}
+            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-[white] shadow transition-transform ${on ? 'translate-x-5' : ''}`}
           />
         </button>
       </label>
@@ -43,34 +46,34 @@ function ActivitySettings() {
       <details className="mt-4 text-sm text-neutral-600">
         <summary className="w-fit cursor-pointer rounded text-neutral-900 select-none">What is shared</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>Off by default. Nothing is sent while it is off, and turning it off removes you right away.</li>
+          <li>On by default. Nothing is sent while it is off, and turning it off removes you right away. The choice is kept in this browser.</li>
           <li>
-            Only that you used the mouse, keyboard or scrolled in this tab, and when. A desk move counts too. Never which
-            keys, any text, or where the pointer was.
+            Only that HeightHub is open, and with lock detection allowed, whether you are idle or the screen is locked.
+            Never which keys, any text, or where the pointer was.
           </li>
-          <li>With screen lock detection on, your admin sees "Away" after a few minutes.</li>
-          <li>No history is stored.</li>
+          <li>
+            With "Allow lock detection" (a button, never asked by itself), a locked screen or 5 minutes without input counts
+            as away. Without it, an open browser counts as at your desk. A closed laptop or browser counts as away after 2 minutes.
+          </li>
+          <li>Stored: only the start and end times of the periods you were at your desk. You can download or delete them under "Your data".</li>
         </ul>
       </details>
     </Section>
   )
 }
 
-// Chromium only. Without the permission, "locked" is simply never sent.
+// Chromium only. Without the permission, "locked" is never sent.
 function LockDetection() {
   const [result, setResult] = useState<boolean | null>(null)
+  useEffect(() => {
+    lockDetectionGranted().then((granted) => granted && setResult(true))
+  }, [])
   return (
     <div className="mt-4 flex items-center gap-3 border-t border-neutral-200 pt-4 text-sm">
-      <button
-        type="button"
-        className="btn"
-        onClick={async () => {
-          setResult(await requestLockDetection())
-        }}
-      >
-        Detect screen lock
+      <button type="button" className="btn" onClick={async () => setResult(await askLockDetection())}>
+        Allow lock detection
       </button>
-      {result !== null && <span className="text-neutral-600">{result ? 'Allowed. Takes effect after a reload.' : 'Not allowed.'}</span>}
+      {result !== null && <span className="text-neutral-600">{result ? 'Allowed.' : 'Not allowed.'}</span>}
     </div>
   )
 }
@@ -86,16 +89,13 @@ function AppearanceSettings() {
   return (
     <Section title="Appearance">
       <p className="mt-2 mb-3 text-sm text-neutral-600">"System" follows your device.</p>
-      <div className="inline-flex rounded-lg border border-neutral-300 p-1">
+      <div className="segmented">
         {THEMES.map(({ value, label }) => (
           <button
             key={value}
             type="button"
             onClick={() => choose(value)}
             aria-pressed={theme === value}
-            className={`rounded-md px-4 py-1.5 text-sm ${
-              theme === value ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-neutral-100'
-            }`}
           >
             {label}
           </button>
@@ -105,13 +105,12 @@ function AppearanceSettings() {
   )
 }
 
-// Download or erase your own history. The routes only exist when the admin API is on, so the section only shows
-// when export answers OK (not for a demo login without a real user id). The probe is a HEAD request to the export URL (Express answers HEAD for GET routes), which changes nothing.
+// Only shown when HEAD /export answers OK, i.e. the admin API is on and the user is real.
 function YourData() {
   const userId = loadUser()?.user_id
   const [available, setAvailable] = useState(false)
   const [armed, setArmed] = useState(false)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<{ text: string; isError?: boolean } | null>(null)
   const timer = useRef<number>(undefined)
   const url = userId ? `/api/users/${encodeURIComponent(userId)}` : ''
 
@@ -136,9 +135,9 @@ function YourData() {
       link.download = 'heighthub-data.json'
       link.click()
       URL.revokeObjectURL(link.href)
-      setMessage('')
+      setMessage(null)
     } catch {
-      setMessage('Could not download your data.')
+      setMessage({ text: 'Could not download your data.', isError: true })
     }
   }
 
@@ -156,9 +155,9 @@ function YourData() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirm: 'DELETE' }),
       })
-      setMessage(res.ok ? 'Your history is deleted.' : 'Could not delete your history.')
+      setMessage(res.ok ? { text: 'Your history is deleted.' } : { text: 'Could not delete your history.', isError: true })
     } catch {
-      setMessage('Could not delete your history.')
+      setMessage({ text: 'Could not delete your history.', isError: true })
     }
   }
 
@@ -169,10 +168,10 @@ function YourData() {
         <button type="button" className="btn" onClick={download}>
           Download my data
         </button>
-        <button type="button" className="btn text-red-600" onClick={erase}>
+        <button type="button" className={armed ? 'btn-danger' : 'btn text-danger'} onClick={erase}>
           {armed ? "Delete, can't be undone" : 'Delete my history'}
         </button>
-        {message && <span className="text-sm text-neutral-600" role="status">{message}</span>}
+        {message && <span className={`text-sm ${message.isError ? 'text-danger' : 'text-neutral-600'}`} role="status">{message.text}</span>}
       </div>
     </Section>
   )

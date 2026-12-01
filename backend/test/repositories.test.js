@@ -329,7 +329,7 @@ dbTest('health: height_mm is stored, an out-of-range height is stored as null, h
   assert.deepEqual((await health.getHealthByUser(amy.user_id, {}, db)).map((r) => r.height_mm), [null, null, 1105, 742]);
   assert.deepEqual(await health.getRecentHeights(amy.user_id, 50, db).then((r) => r.map((x) => x.height_mm)), [1105, 742]);
   assert.equal((await health.getRecentHeights(amy.user_id, 1, db)).length, 1);
-  assert.deepEqual(await health.getHeightsSince(amy.user_id, '2026-11-01T08:30Z', db), [{ position: 'standing', height_mm: 1105 }]);
+  assert.deepEqual((await health.getHeightsSince(amy.user_id, '2026-11-01T08:30Z', db)).map(({ position, height_mm }) => ({ position, height_mm })), [{ position: 'standing', height_mm: 1105 }]);
   await assert.rejects(db.query(`insert into health (user_id, position, height_mm) values ($1, 'sitting', 1500)`, [amy.user_id]), CHECK_FAILED);
 });
 

@@ -9,7 +9,7 @@ export type DeskData = {
   }
   usage: { activationsCounter: number; sitStandCounter: number }
   // newest first
-  lastErrors?: { time_s: number; errorCode: number; fixed: boolean }[]
+  lastErrors?: { time_s: number; errorCode: number; fixed?: boolean }[]
   // switched off by maintenance
   poweredOff?: boolean
 }
