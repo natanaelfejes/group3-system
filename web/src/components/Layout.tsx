@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react'
 import { ROLE_LABELS, type User } from '../auth.ts'
 import type { Page } from '../navigation.ts'
-import {NavLink} from "react-router";
+import {NavLink, useLocation} from "react-router";
 
 type LayoutProps = {
   user: User
   pages: Page[]
-  currentPath: string
   onLogout: () => void
   children: ReactNode
 }
@@ -16,7 +15,11 @@ const SHORT_LABELS: Record<string, string> = { 'Presets & routines': 'Presets' }
 
 // The header and the menu that are around every page once you're logged in.
 // On a computer the menu is on the left, on a phone it moves to the bottom of the screen.
-export function Layout({ user, pages, currentPath, onLogout, children }: LayoutProps) {
+export function Layout({ user, pages, onLogout, children }: LayoutProps) {
+  const { pathname } = useLocation()
+  // A page is current on its own path and below it. A single desk (/desk/:id) belongs to Desks, and "/" is the index page.
+  const isCurrent = (page: Page) =>
+    pathname === page.path || pathname.startsWith(page.path + '/') || (page.path === '/desks' && pathname.startsWith('/desk/')) || (page.isIndex && pathname === '/')
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -41,9 +44,7 @@ export function Layout({ user, pages, currentPath, onLogout, children }: LayoutP
           {pages.map((page) => {
               if(page.isTopLevel) {
                   return (<NavLink to={page.path} key={page.path}
-                                   className={({ isActive, isPending }) =>
-                                       isPending ? "nav-link pending" : isActive ? "nav-link nav-link-active" : "nav-link"
-                                   }>
+                                   className={isCurrent(page) ? "nav-link nav-link-active" : "nav-link"}>
                       <page.icon/>
                       {page.label}
                   </NavLink>);
@@ -58,7 +59,7 @@ export function Layout({ user, pages, currentPath, onLogout, children }: LayoutP
           {pages.map((page) => {
                   if(page.isTopLevel) {
                       return (<NavLink to={page.path} key={page.path}
-                                       className={page.path === currentPath ? 'tab-link tab-link-active' : 'tab-link'}>
+                                       className={isCurrent(page) ? 'tab-link tab-link-active' : 'tab-link'}>
                           <page.icon/>
                           <span className="whitespace-nowrap">{SHORT_LABELS[page.label] ?? page.label}</span>
                       </NavLink>);

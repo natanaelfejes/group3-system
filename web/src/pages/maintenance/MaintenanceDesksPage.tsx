@@ -46,18 +46,18 @@ export function MaintenanceDesksPage() {
             <PageHeader title="Desks" description="Desk errors and which desks need maintenance." />
         </div>
         <div className="h-full flex-col justify-between">
-            <div className="grid grid-cols-1 gap-4 md:col-span-2 md:grid-cols-[repeat(var(--columns),minmax(0,1fr))]"
+            <div className="grid grid-cols-[repeat(var(--columns),minmax(0,1fr))] gap-2 md:col-span-2 md:gap-4"
                  style={{
                      "--columns": allDesksCategories.size
                  } as React.CSSProperties}>
                 {Array.from(allDesksCategories.entries()).map(([status, count]) => (
-                    <StatusTile key={status} label={{Error: "Needs attention", Ok: "OK", Offline: "Off"}[status] ?? status} value={count.toString()} />
+                    <StatusTile className="max-md:p-3" key={status} label={{Error: "Needs attention", Ok: "OK", Offline: "Off"}[status] ?? status} value={count.toString()} />
                 ))}
             </div>
 
-            <Section title="All desks" className=" md:col-span-2 md:block md:mt-5.5" action={<input id="sit_minutes" name="sit_minutes" type="text" className="input" placeholder="Search desk" />}>
+            <Section title="All desks" className="mt-4 md:col-span-2 md:block md:mt-5.5" action={<input id="sit_minutes" name="sit_minutes" type="text" className="input" placeholder="Search desk" />}>
                 <ListTable<Desk> listItems={allDesks} tableHeaders={allDesks.length != 0 ? Object.keys(allDesks[0]): []}
-                                 headerLabels={{Id: "ID", LastError: "Last error"}} numericColumns={["Activations"]}
+                                 headerLabels={{Id: "ID", LastError: "Last error"}} numericColumns={["Activations"]} hideOnMobile={["Id", "LastError", "Activations"]}
                                  actionElement={toggleDeskAction} rowKey={(desk) => desk.Id}
                 />
             </Section>

@@ -47,7 +47,7 @@ function App() {
   return (
       <>
 
-    <Layout user={user} pages={pages} currentPath={page.path} onLogout={handleLogout}>
+    <Layout user={user} pages={pages} onLogout={handleLogout}>
       <Routes>
         {pages.length != 0 ? pages.map((page) => {
           if(page.isIndex) {
