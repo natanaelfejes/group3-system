@@ -55,7 +55,7 @@ export function userDataRouter({ monitor, presence } = {}) {
 
   // Keeps the account and the desk assignment. Counts are rows deleted.
   router.delete('/users/:userId/data', async (req, res) => {
-    const { userId } = req.params;
+    const userId = req.params.userId.toLowerCase(); // the in-memory caches are keyed by the lowercase uuid
     if (!UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
     if (req.body?.confirm !== 'DELETE') return res.status(400).json({ error: 'Send {"confirm":"DELETE"} to confirm' });
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
