@@ -3,7 +3,7 @@ export function StatusTile({ label, value, className = '' }: { label: string; va
     return (
         <div className={`card p-4 ${className}`}>
             <p className="text-xs text-neutral-600">{label}</p>
-            <p className="mt-1 text-xl font-semibold">{value ?? EMPTY}</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums">{value ?? EMPTY}</p>
         </div>
     )
 }

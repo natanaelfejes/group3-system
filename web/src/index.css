@@ -15,6 +15,12 @@
    * when dark mode is on. White turns dark grey, light greys turn dark, and dark greys turn light.
    * If you build new things with white and neutral colours, they work in dark mode automatically.
    */
+  /* One visible keyboard focus style for everything clickable */
+  :focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+
   .dark {
     color-scheme: dark; /* makes the browser's own inputs, dropdowns and scrollbars dark too */
     --color-white: oklch(21% 0 0); /* used for the cards */
@@ -54,7 +60,10 @@
     @apply rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm hover:bg-neutral-50;
   }
   .btn-primary {
-    @apply rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700;
+    @apply rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50;
+  }
+  .btn:disabled {
+    @apply opacity-50;
   }
 
   /* Labels and input boxes in forms */
