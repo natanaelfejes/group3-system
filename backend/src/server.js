@@ -102,7 +102,7 @@ if (adminApi) {
 }
 
 // Sit/stand status for the dashboard (see docs/health-logic.md). The monitor loop is started below.
-app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk, presence }));
+app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk }));
 
 // Stats and favourite heights (see docs/health-logic.md)
 app.use('/api', insightsRouter(monitor, { adminApi, atDesk }));
