@@ -57,6 +57,7 @@ export function MaintenanceDesksPage() {
 
             <Section title="All desks" className=" md:col-span-2 md:block md:mt-5.5" action={<input id="sit_minutes" name="sit_minutes" type="text" className="input" placeholder="Search desk" />}>
                 <ListTable<Desk> listItems={allDesks} tableHeaders={allDesks.length != 0 ? Object.keys(allDesks[0]): []}
+                                 headerLabels={{Id: "ID", LastError: "Last error"}} numericColumns={["Activations"]}
                                  actionElement={toggleDeskAction} rowKey={(desk) => desk.Id}
                 />
             </Section>

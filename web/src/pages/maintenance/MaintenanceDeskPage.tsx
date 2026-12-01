@@ -6,6 +6,7 @@ import DeskStateTag from "./components/DeskStateTag.tsx";
 import {ListTable} from "../../components/ListTable.tsx";
 import DeskError from "../../../Model/DeskError.ts"
 import {ConfirmPopup} from "./components/ConfirmPopup.tsx";
+import {timeAgo} from "./timeAgo.ts";
 import {deskStatus, getDesk, type DeskData} from "../../api.ts";
 
 export function MaintenanceDeskPage() {
@@ -30,11 +31,13 @@ export function MaintenanceDeskPage() {
     }
 
     const status = deskStatus(desk);
-    const deskErrors = (desk.lastErrors ?? []).map((error) => new DeskError(`${error.time_s} s`, error.errorCode));
+    // time_s is seconds since the desk started, not a clock time, so ages are measured from the newest error.
+    const newestTime = Math.max(0, ...(desk.lastErrors ?? []).map((error) => error.time_s));
+    const deskErrors = (desk.lastErrors ?? []).map((error) => new DeskError(timeAgo(newestTime - error.time_s), error.errorCode));
     const deskProps = new Map<string, string>([
         ["Manufacturer", desk.config.manufacturer],
-        ["Current Height", `${desk.state.position_mm / 10} cm`],
-        ["Total Activations", String(desk.usage.activationsCounter)],
+        ["Current height", `${desk.state.position_mm / 10} cm`],
+        ["Total activations", String(desk.usage.activationsCounter)],
         ["Sit/stand changes", String(desk.usage.sitStandCounter)],
     ]);
 
@@ -51,37 +54,36 @@ export function MaintenanceDeskPage() {
                 />
             )}
             <PageHeader title={desk.config.name} description={desk.id}>
-                <div className="flex justify-between align-center w-1/3 md:w-1/5" >
-                    {status !== "Ok" && <DeskStateTag deskState={status} />}
-                    <button type="button" className="btn flex-1 md:flex-none">Mark as fixed</button>
-                    <button onClick={() => setOpenPopup(true)} type="button" className="btn flex-1 text-danger md:flex-none">Power off</button>
+                <div className="flex items-center gap-2" >
+                    {status !== "Ok" && <span className="mr-auto md:mr-2"><DeskStateTag deskState={status} /></span>}
+                    <button type="button" className="btn ml-auto md:ml-0">Mark as fixed</button>
+                    <button onClick={() => setOpenPopup(true)} type="button" className="btn text-danger">Power off</button>
                 </div>
             </PageHeader>
             <div className="w-full flex-col  justify-between" >
                 {status !== "Ok" && (
-                    <div className="mb-3.5 flex items-center gap-3 rounded-xl border tint-attention p-4 text-sm" >
-                        <DeskStateTag deskState={status} />
+                    <div className="mb-3.5 rounded-xl border tint-attention p-4 text-sm" >
                         <p>Likely needs maintenance</p>
                     </div>
                 )}
                 <div className="grid gap-4 md:grid-cols-2 md:mt-3.5" >
-                    <Section title={"Desk Info"} className="order-1 md:order-none" >
+                    <Section title={"Desk info"} className="order-1 md:order-none" >
                         <div className="flex flex-col" >
                             {Array.from(deskProps).map(([key, value]) => (
                                 <div key={key} className="flex flex-row justify-between align-middle">
                                     <p className="text-sm text-neutral-600">{key}</p>
-                                    <p>{value}</p>
+                                    <p className="tabular-nums">{value}</p>
                                 </div>
                             ))}
                         </div>
                     </Section>
-                    <Section title={"Usage - last 14 Days"} className="order-2 md:order-none" >
-                        <p> Likely needs maintenance</p>
+                    <Section title={"Usage, last 14 days"} className="order-2 md:order-none" >
+                        <p className="text-sm text-neutral-500">Daily usage is not available yet.</p>
                     </Section>
                 </div>
-                <Section title="Error History" className=" md:col-span-2 md:block md:mt-5.5" >
+                <Section title="Error history" className=" md:col-span-2 md:block md:mt-5.5" >
                     {deskErrors.length === 0 && <p className="text-sm text-neutral-500">No errors.</p>}
-                    <ListTable<DeskError> listItems={deskErrors} tableHeaders={deskErrors.length != 0 ? Object.keys(deskErrors[0]): []}
+                    <ListTable<DeskError> listItems={deskErrors} tableHeaders={deskErrors.length != 0 ? Object.keys(deskErrors[0]): []} numericColumns={["Code"]}
                     />
                 </Section>
             </div>

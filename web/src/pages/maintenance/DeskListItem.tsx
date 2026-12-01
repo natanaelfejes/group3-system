@@ -5,12 +5,13 @@ type DeskListItemProps<T extends object> = {
     item: T;
     rowIndex: number;
     action?: (item: T) => ReactNode
+    numericColumns?: string[]
 }
-export function DeskListItem<T extends object>({item, rowIndex, action}: DeskListItemProps<T>) {
+export function DeskListItem<T extends object>({item, rowIndex, action, numericColumns}: DeskListItemProps<T>) {
     return(
         <tr key={rowIndex} className="border-b border-neutral-200">
             {Object.entries(item).map(([propertyName, value]) => (
-                <td key={propertyName} className="px-3 py-3">
+                <td key={propertyName} className={`px-3 py-3 ${numericColumns?.includes(propertyName) ? "text-right tabular-nums" : ""}`}>
                     {propertyName === "Status" ? <DeskStateTag deskState={String(value)} /> : String(value ?? "-")}
                 </td>
             ))}
