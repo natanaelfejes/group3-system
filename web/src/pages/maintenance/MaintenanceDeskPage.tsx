@@ -4,7 +4,7 @@ import {useEffect, useState} from "react";
 import {useParams} from "react-router";
 import DeskStateTag from "./components/DeskStateTag.tsx";
 import {ListTable} from "../../components/ListTable.tsx";
-import Error from "../../../Model/Error.ts"
+import DeskError from "../../../Model/DeskError.ts"
 import {ConfirmPopup} from "./components/ConfirmPopup.tsx";
 import {deskStatus, getDesk, type DeskData} from "../../api.ts";
 
@@ -30,7 +30,7 @@ export function MaintenanceDeskPage() {
     }
 
     const status = deskStatus(desk);
-    const deskErrors = (desk.lastErrors ?? []).map((error) => new Error(`${error.time_s} s`, error.errorCode));
+    const deskErrors = (desk.lastErrors ?? []).map((error) => new DeskError(`${error.time_s} s`, error.errorCode));
     const deskProps = new Map<string, string>([
         ["Manufacturer", desk.config.manufacturer],
         ["Current Height", `${desk.state.position_mm / 10} cm`],

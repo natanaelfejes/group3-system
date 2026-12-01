@@ -1,4 +1,4 @@
-export default class Error {
+export default class DeskError {
     public Time: string;
     public Code: number;
 
