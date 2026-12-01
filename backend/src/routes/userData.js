@@ -64,7 +64,7 @@ export function userDataRouter({ monitor, presence } = {}) {
         if (!(await db.query('select 1 from users where user_id = $1', [userId])).rowCount) return null;
         const del = async (table) => (await db.query(`delete from ${table} where user_id = $1`, [userId])).rowCount; // fixed names
         const reminderEvents = (await hasEvents(db)) ? await del('reminder_events') : 0;
-        return { health: await del('health'), reminderEvents, routines: await del('routines'), presets: await del('presets') };
+        return { health: await del('health'), reminderEvents };
       });
       if (!deleted) return res.status(404).json({ error: 'User not found' });
       forgetUser(userId);
