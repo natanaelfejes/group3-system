@@ -1,0 +1,57 @@
+// ===== reminder_events table (backend/sql/003-reminder-events.sql) =====
+// One row per sit reminder. If the table does not exist yet (code deployed before the SQL was run), the functions
+// here return null instead of throwing and warn once, so reminders keep working with the old rules.
+import { pool } from '../db.js';
+import { rows } from './helpers.js';
+import { ARMS } from '../services/adaptive.js';
+
+let warned = false;
+async function orNull(fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err.code !== '42P01' && err.code !== '42703') throw err;
+    if (!warned) console.warn('reminder_events is missing: run backend/sql/003-reminder-events.sql. Adaptive reminders are off.');
+    warned = true;
+    return null;
+  }
+}
+
+// A stand is only known once the monitor has settled (2 min) and written the row, so wait 15 min, not 10.
+const RESOLVE_AFTER = '15 minutes';
+
+// Fills in stood_within_10 for old enough events, from the health rows, then returns
+// { resolved, arms: { [armMin]: { wins, losses } } } (resolved counts every resolved event, arms only the ARMS).
+// null when the table is missing.
+export const getArmStats = (userId, db = pool) =>
+  orNull(async () => {
+    await db.query(
+      `update reminder_events e set stood_within_10 = exists (
+         select 1 from health h where h.user_id = e.user_id and h.position = 'standing'
+           and h.recorded_at > e.fired_at and h.recorded_at <= e.fired_at + interval '10 minutes')
+       where e.user_id = $1 and e.stood_within_10 is null and e.fired_at < now() - interval '${RESOLVE_AFTER}'`,
+      [userId],
+    );
+    const found = await rows(
+      db,
+      `select arm_min, count(*) filter (where stood_within_10)::int as wins, count(*) filter (where not stood_within_10)::int as losses
+         from reminder_events where user_id = $1 and stood_within_10 is not null group by arm_min`,
+      [userId],
+    );
+    const arms = {};
+    let resolved = 0;
+    for (const r of found) {
+      resolved += r.wins + r.losses;
+      if (ARMS.includes(r.arm_min)) arms[r.arm_min] = { wins: r.wins, losses: r.losses };
+    }
+    return { resolved, arms };
+  });
+
+// Records that a reminder fired. A second call for the same bout (same fired_at) does nothing.
+export const recordReminder = (userId, firedAt, armMin, db = pool) =>
+  orNull(() =>
+    db.query('insert into reminder_events (user_id, fired_at, arm_min) values ($1, $2, $3) on conflict (user_id, fired_at) do nothing', [userId, firedAt, armMin]),
+  );
+
+export const getReminderEvents = (userId, db = pool) =>
+  orNull(() => rows(db, 'select fired_at, arm_min, stood_within_10 from reminder_events where user_id = $1 order by fired_at', [userId]));

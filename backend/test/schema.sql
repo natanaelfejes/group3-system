@@ -86,3 +86,13 @@ create table if not exists desk_usage_daily (
   error_count integer not null default 0,
   primary key (desk_id, day)
 );
+
+-- reminder_events: backend/sql/003-reminder-events.sql
+create table if not exists reminder_events (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references users (user_id) on delete cascade,
+  fired_at timestamp with time zone not null,
+  arm_min integer not null,
+  stood_within_10 boolean null,
+  unique (user_id, fired_at)
+);

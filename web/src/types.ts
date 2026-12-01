@@ -62,7 +62,7 @@ export type HealthStatus = {
   position: 'sitting' | 'standing' | null
   since: string | null
   minutesInPosition: number | null
-  reminder: { action: 'stand' | 'sit'; limitMinutes: number; minutesInPosition: number; source: 'routine' | 'default' } | null
+  reminder: { action: 'stand' | 'sit'; limitMinutes: number; minutesInPosition: number; source: 'routine' | 'adaptive' | 'personal' | 'default' } | null
   today: { sittingMinutes: number; standingMinutes: number }
   // The desk's id (MAC address) and the height in mm for "Stand now"
   deskId: string | null
@@ -87,6 +87,7 @@ export type Stats = {
   streak: number
   recommendation: { goalMin: number; sitBoutMin: number; baselineMin: number | null; reason: string }
   rhythm: { hour: number; p: number }[]
+  adaptive: { bestMin: number } | null
 }
 
 // GET /api/heights/:userId

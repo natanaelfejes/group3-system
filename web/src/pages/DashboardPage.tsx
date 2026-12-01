@@ -220,7 +220,7 @@ function HealthCard({ state }: { state: HealthState }) {
             <p className="font-semibold">Time to {reminder.action === 'stand' ? 'stand up' : 'sit down'}</p>
             <p className="text-neutral-600 tabular-nums">
               The desk has been at {health.position} height for {reminder.minutesInPosition} min. The limit is{' '}
-              {reminder.limitMinutes} min.
+              {reminder.limitMinutes} min{reminder.source === 'adaptive' ? ', adapted to you' : ''}.
             </p>
           </div>
           {standDue && standNow(true)}
