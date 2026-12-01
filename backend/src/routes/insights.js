@@ -9,7 +9,7 @@ import { buildStats, dayStarts, favouriteHeights, HISTORY_DAYS, previousHeight }
 
 // ===== GET /api/stats/:userId?days=7|28 and GET /api/heights/:userId =====
 // Read the health table and the monitor's memory only. Stats are 28 days of personal history, so they are only served
-// when ENABLE_USER_ADMIN_API=1 (404 otherwise) until PR #13 gives them a login. Heights stay open for the dashboard.
+// when ENABLE_USER_ADMIN_API=1 (404 otherwise) until the routes check the logged-in user (SCRUM-75). Heights stay open for the dashboard.
 // See docs/health-logic.md.
 const DAY = 86_400_000;
 
