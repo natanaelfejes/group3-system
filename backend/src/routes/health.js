@@ -5,6 +5,8 @@ import { getActiveRoutine } from '../repositories/routines.js';
 import { getAllDesks, getDeskByUser } from '../repositories/desks.js';
 import { getPresetById } from '../repositories/presets.js';
 import { dueReminder, minutesBetween, standTargetMm } from '../services/healthLogic.js';
+import { chooseArm, MIN_RESOLVED, sitLimit } from '../services/adaptive.js';
+import { getArmStats, recordReminder } from '../repositories/reminderEvents.js';
 import { buildStats, dayStarts, HISTORY_DAYS } from '../services/insights.js';
 
 // ===== GET /api/health/:userId and GET /api/health/activity =====
@@ -20,6 +22,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function healthRouter(monitor, config, { adminApi = false } = {}) {
   const router = Router();
   const sitLimits = new Map(); // userId -> { at, sitBoutMin (null = no data yet) }
+  const bouts = new Map(); // userId -> { since, arm (null = not adaptive), recorded }: one limit per sitting bout
 
   async function personalSitMin(userId, now) {
     const hit = sitLimits.get(userId);
@@ -30,6 +33,19 @@ export function healthRouter(monitor, config, { adminApi = false } = {}) {
     sitLimits.set(userId, { at: now, sitBoutMin });
     if (sitLimits.size > MAX_CACHED) sitLimits.delete(sitLimits.keys().next().value);
     return sitBoutMin;
+  }
+
+  // The adaptive arm for this sitting bout (null until the user has MIN_RESOLVED resolved reminders, or without the
+  // reminder_events table). Chosen once per bout so the limit does not change between polls. Lost on restart.
+  async function boutFor(userId, since) {
+    const hit = bouts.get(userId);
+    if (hit?.since === since) return hit;
+    const stats = await getArmStats(userId);
+    const bout = { since, arm: stats && stats.resolved >= MIN_RESOLVED ? chooseArm(stats.arms) : null, recorded: false };
+    bouts.delete(userId);
+    bouts.set(userId, bout);
+    if (bouts.size > MAX_CACHED) bouts.delete(bouts.keys().next().value);
+    return bout;
   }
 
   // One row per desk: when it last moved. Not meant as anonymous: a desk belongs to one person (desks.user_id is
@@ -69,18 +85,29 @@ export function healthRouter(monitor, config, { adminApi = false } = {}) {
       }
       const routine = await getActiveRoutine(userId);
       // No routine: the sit limit comes from the person's own sitting bouts, once there is data (docs/health-logic.md)
-      const sitMin = routine ? null : await personalSitMin(userId, now);
-      const limits = sitMin === null ? config : { ...config, defaultSitMin: sitMin };
+      const sitting = period?.position === 'sitting';
+      const bout = !routine && sitting ? await boutFor(userId, period.since) : null;
+      const personalMin = routine ? null : await personalSitMin(userId, now);
+      const { minutes, source } = sitLimit({ routine, adaptiveArm: bout?.arm, personalMin }, config.defaultSitMin);
+      const limits = routine ? config : { ...config, defaultSitMin: minutes, sitSource: source };
       const today = minutesBetween(await getHealthWithPrevious(userId, new Date(startOfDay)), startOfDay, now, live?.firstSeenAt);
       const desk = await getDeskByUser(userId);
       const standing = routine?.standing_preset_id ? await getPresetById(routine.standing_preset_id) : null;
       const lastMovedAt = live?.lastMovedAt ?? null;
+      const reminder = dueReminder(period, routine, now, limits);
+      // First poll after the reminder is due: log it (fired_at is when it became due, so a repeat is a no-op)
+      if (reminder && bout && !bout.recorded) {
+        bout.recorded = true;
+        await recordReminder(userId, new Date(period.since + reminder.limitMinutes * 60_000), reminder.limitMinutes).catch((err) =>
+          console.error(`Reminder log error: ${err.message || err.code}`),
+        );
+      }
       res.json({
         userId,
         position: period?.position ?? null,
         since: period ? new Date(period.since).toISOString() : null,
         minutesInPosition: period ? Math.max(0, Math.floor((now - period.since) / 60_000)) : null, // not negative if the row's clock is ahead
-        reminder: dueReminder(period, routine, now, limits),
+        reminder,
         today,
         // for the "stand now" button: PUT /api/desks/:deskId/position with { position_mm: standHeightMm }
         deskId: desk?.mac_address ?? null,
