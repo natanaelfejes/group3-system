@@ -31,6 +31,8 @@ services:
     environment:
       # 0.0.0.0 so nginx in the web container can reach it (the default is localhost only).
       HOST: 0.0.0.0
+      # Days and "today" in the stats start at local midnight, and the container default is UTC.
+      TZ: ${TZ:-Europe/Copenhagen}
       PORT: 3000
       SIMULATOR_URL: http://simulator:8000
       # Optional: without it the API runs but /api/health shows db "not configured".

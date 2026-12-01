@@ -59,7 +59,7 @@ Due when the current period reaches its limit: the active routine's `sit_minutes
   "lastMovedAt": "2026-11-30T08:00:00.000Z", "lastMovedMinutesAgo": 52 }
 ```
 
-- `today` counts minutes at sitting and standing height from the first row recorded today. With no row today it counts from when the backend first saw the desk, if that was today, otherwise 0. A desk left low overnight therefore does not show hours at 09:00. "Today" starts at midnight in the backend's time zone (set `TZ` to change).
+- `today` counts minutes at sitting and standing height from the first row recorded today. With no row today it counts from when the backend first saw the desk, if that was today, otherwise 0. A desk left low overnight therefore does not show hours at 09:00. "Today" starts at midnight in the backend's time zone (docker-compose sets `TZ` to `Europe/Copenhagen` unless `TZ` is set in `.env`; the day boundaries of the stats use it too).
 - `reminder` is `null` when nothing is due. `lastMovedAt` is `null` until the desk has moved since the backend started.
 - `deskId` and `standHeightMm` are for "Stand now": `PUT /api/desks/:deskId/position` with `{"position_mm": standHeightMm}`. The height is the active routine's standing preset (cm times 10, clamped to 680-1320 mm), else 1100 mm.
 
