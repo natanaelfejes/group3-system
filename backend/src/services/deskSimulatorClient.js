@@ -17,13 +17,11 @@
 const SIMULATOR_URL = process.env.SIMULATOR_URL ?? 'http://localhost:8000';
 const API_KEY = process.env.SIMULATOR_API_KEY;
 
-const DEFINED_PORT = process.env.PORT;
-
 if (!API_KEY) {
   throw new Error('SIMULATOR_API_KEY is missing. Create backend/.env (see backend/README.md).');
 }
 
-// IMPORTANT: the simulator wants the API key inside the URL, like /api/v2/<key>/desks
+// The simulator wants the API key in the URL.
 const DESKS_URL = `${SIMULATOR_URL}/api/v2/${API_KEY}/desks`;
 
 // Desk ids look like "cd:fb:1a:53:fb:e6"
@@ -70,14 +68,14 @@ export async function getDeskUsage(deskId) {
 }
 
 // Last errors, newest first.
-// IMPORTANT: we read the whole desk here, because the simulator gives a 404 for /lastErrors when there are no errors.
+// Read the whole desk: the simulator answers 404 on /lastErrors when there are no errors.
 export async function getDeskErrors(deskId) {
   return (await getDesk(deskId)).lastErrors ?? [];
 }
 
 // ===== Set data =====
 
-// IMPORTANT: moves a desk to a height in mm.
+// Moves a desk to a height in mm.
 // - The desk moves slowly (32 mm per second). Check getDeskState() until speed_mms is 0.
 // - Only 680-1320 mm is allowed. The simulator would silently clamp other values,
 //   so we reject them instead (400), so the caller knows it sent something wrong.
@@ -120,7 +118,7 @@ async function request(method, path, body) {
 }
 
 // Checks the desk id and turns it into "/<id>" for the URL.
-// IMPORTANT: the simulator can't read encoded URLs, so the id must go in as-is (with the colons).
+// The id goes in raw MAC form (with colons); the simulator can't read encoded URLs.
 // Checking the id also stops weird input like "../" from getting into the URL.
 function deskPath(deskId) {
   if (!DESK_ID_PATTERN.test(deskId)) {
