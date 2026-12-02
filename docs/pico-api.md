@@ -54,4 +54,4 @@ The return button should go back to the height the user saved, not a value hardc
 - Don't send on every knob change. The loop runs every 50 ms. Wait until the knob has stopped for about 300 ms, then send once. nginx allows 10 requests per second per IP (burst 20), and everyone behind the same Wi-Fi shares that.
 - Plain HTTP, no encryption. Don't send anything real. TLS on the Pico is the proper fix if we ever need it.
 - Wi-Fi name and password don't go in the repo (it's public). Pass them in at build time, e.g. `cmake -DWIFI_SSID=... -DWIFI_PASSWORD=...`.
-- There is no auth yet. Fine for simulated desks, not for real ones.
+- The desk routes the Pico uses need no login (the rest of the API checks the login and role, see backend/README.md). Fine for simulated desks, not for real ones: a real desk needs a device key for the Pico.

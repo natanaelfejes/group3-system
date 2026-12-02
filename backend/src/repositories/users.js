@@ -4,6 +4,7 @@
 // error (23503) for a made-up id. Deleting the auth account deletes the users row too (cascade).
 import { pool } from '../db.js';
 import { rows, first, insertRow, updateRow, deleteRow } from './helpers.js';
+import { pickUserRow } from '../helpers/pickUserRow.js';
 
 const CREATE = ['user_id', 'name', 'email', 'role'];
 const UPDATE = ['name', 'email', 'role'];
@@ -15,6 +16,18 @@ export const getUserById = (userId, db = pool) => first(db, 'select * from users
 // Emails are compared without letter case: Amy@X.dk finds amy@x.dk.
 export const getUserByEmail = (email, db = pool) =>
   first(db, 'select * from users where lower(email) = lower($1)', [email]);
+
+// The users row of a logged-in person, from the claims of their verified Supabase token, or null.
+// Used by /api/auth/me AND by the role checks (middleware/roles.js), so the web app and the API always agree
+// on who someone is. A Google login may match an admin-created row by email (rules in helpers/pickUserRow.js).
+export async function findUserForLogin(claims, db = pool) {
+  const candidates = await rows(
+    db,
+    'select user_id, name, email, role from users where user_id = $1 or lower(email) = lower($2) order by created_at, user_id',
+    [claims.sub, claims.email ?? ''],
+  );
+  return pickUserRow(candidates, claims);
+}
 
 // { user_id, name, email, role? } -> the new row. role defaults to 'worker'.
 export const createUser = (user, db = pool) => insertRow(db, 'users', CREATE, user);

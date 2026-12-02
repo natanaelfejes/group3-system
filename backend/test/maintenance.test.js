@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { testDbProblem } from './testDb.js';
+import { startFakeSupabase } from './fakeSupabase.js';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 const SKIP = DB_URL ? false : 'TEST_DATABASE_URL is not set (needs a throwaway Postgres on localhost)';
@@ -28,11 +29,18 @@ let child;
 let url;
 let admin;
 let puts = 0; // position PUTs that reached the fake simulator
+// The two maintenance writes need a logged-in maintenance worker or admin (SCRUM-75). as(id) logs in as that
+// user (fake Supabase, see fakeSupabase.js); send() logs in as MAINT unless a test says otherwise.
+const MAINT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const WORKER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const ADMIN = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+let supabase;
+const as = (id) => (id ? { cookie: supabase.loginCookie(id) } : {});
 
 const ALL = [{ time_s: 10, errorCode: 93 }, { time_s: 20, errorCode: 93 }];
 const call = (path, options) => fetch(url + path, options);
-const send = (method, path, body) =>
-  call(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const send = (method, path, body, user = MAINT) =>
+  call(path, { method, headers: { 'Content-Type': 'application/json', ...as(user) }, body: JSON.stringify(body) });
 
 before(async () => {
   if (SKIP) return;
@@ -44,6 +52,11 @@ before(async () => {
   await setup.query(`drop schema if exists ${SCHEMA} cascade; create schema ${SCHEMA}`);
   await setup.end();
   await admin.query(readFileSync(new URL('../sql/004-maintenance.sql', import.meta.url), 'utf8'));
+  // The login check reads the users table (only the columns it needs, this schema has no other tables)
+  await admin.query(`create table users (user_id uuid primary key, name text, email text unique, role text, created_at timestamptz default now());
+    insert into users (user_id, name, email, role) values
+      ('${MAINT}', 'Max', 'max@x.io', 'maintenance_worker'), ('${WORKER}', 'Wes', 'wes@x.io', 'worker'), ('${ADMIN}', 'Ada', 'ada@x.io', 'admin')`);
+  supabase = await startFakeSupabase();
 
   fake = http.createServer((req, res) => {
     let raw = '';
@@ -70,6 +83,7 @@ before(async () => {
     env: {
       ...process.env, HOST: '127.0.0.1', PORT: String(port), HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1', DATABASE_URL: dbUrl.href,
       SIMULATOR_URL: `http://127.0.0.1:${fake.address().port}`, SIMULATOR_API_KEY: KEY,
+      SUPABASE_URL: supabase.url, SUPABASE_PUBLISHABLE_KEY: 'test-key',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -88,6 +102,7 @@ after(async () => {
   fake.closeAllConnections?.();
   await admin.query('truncate error_fixes, desk_power');
   await admin.end();
+  await supabase.close();
 });
 
 test('errors start open, POST errors/fixed marks them fixed and keeps them fixed', { skip: SKIP }, async () => {
@@ -155,6 +170,22 @@ test('moving is allowed when the power state cannot be read or the table is miss
   } finally {
     await admin.query(readFileSync(new URL('../sql/004-maintenance.sql', import.meta.url), 'utf8'));
   }
+});
+
+test('maintenance writes: 401 without a login, 403 for a worker, allowed for a maintenance worker and an admin', { skip: SKIP }, async () => {
+  for (const [method, path, body] of [['POST', `/api/desks/${DESK}/errors/fixed`, ALL], ['PUT', `/api/desks/${DESK}/power`, { on: true }]]) {
+    const noLogin = await send(method, path, body, null);
+    assert.equal(noLogin.status, 401, `${method} ${path}`);
+    assert.deepEqual(await noLogin.json(), { error: 'Unauthorized' });
+    const worker = await send(method, path, body, WORKER);
+    assert.equal(worker.status, 403, `${method} ${path}`);
+    assert.deepEqual(await worker.json(), { error: 'Forbidden' });
+    assert.equal((await send(method, path, body, MAINT)).status, 200, `${method} ${path}`);
+    assert.equal((await send(method, path, body, ADMIN)).status, 200, `${method} ${path}`);
+  }
+  // reading a desk and moving it stay open: the Pico calls them without a login
+  assert.equal((await call(`/api/desks/${DESK}/errors`)).status, 200);
+  assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 }, null)).status, 200);
 });
 
 test('maintenance writes answer 404 when ENABLE_USER_ADMIN_API is not 1', { skip: SKIP }, async () => {

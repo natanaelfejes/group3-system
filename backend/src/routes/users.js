@@ -4,7 +4,8 @@ import { forgetUser } from './health.js';
 import { transaction, UUID } from '../repositories/helpers.js';
 
 // ===== User admin endpoints: /api/users and /api/db/desks =====
-// Only mounted when ENABLE_USER_ADMIN_API=1 (see server.js). There is no authentication yet.
+// Only mounted when ENABLE_USER_ADMIN_API=1, and only admins get here: see "Who may call what" in server.js,
+// which also puts the logged-in admin's own row in req.dbUser.
 // Errors: the routes throw HttpError (or a pg error) and the error handler at the bottom of this
 // file turns it into JSON {error}. It never sends SQL or connection details, and logs err.message only.
 export const usersRouter = Router();
@@ -47,6 +48,11 @@ const isUuid = (v) => typeof v === 'string' && UUID.test(v);
 function checkRole(role) {
   if (!ROLES.includes(role)) throw new HttpError(400, `role must be one of: ${ROLES.join(', ')}`);
 }
+
+// Is userId the admin who is making this request? The Users page already hides "delete" and "demote" for your own
+// row, but the server must refuse it too (anyone can call the API directly): otherwise the last admin could lock
+// everybody out of user management.
+const isSelf = (req, userId) => Boolean(req.dbUser) && req.dbUser.user_id.toLowerCase() === userId;
 
 // No pool = no DATABASE_URL. Only for our own paths: the router is mounted on /api, other /api URLs must still 404.
 usersRouter.use(['/users', '/db/desks'], (_req, _res, next) => {
@@ -118,6 +124,7 @@ usersRouter.patch('/users/:user_id', async (req, res, next) => {
     if ('desk_id' in req.body && desk_id !== null && !isUuid(desk_id)) throw new HttpError(400, 'desk_id must be a uuid or null');
 
     const userId = req.params.user_id.toLowerCase();
+    if ('role' in req.body && role !== 'admin' && isSelf(req, userId)) throw new HttpError(409, 'You cannot remove your own admin role');
     const user = await tx(async (client) => {
       await lockUser(client, userId);
       if ('desk_id' in req.body) {
@@ -140,6 +147,7 @@ usersRouter.delete('/users/:user_id', async (req, res, next) => {
   try {
     if (!isUuid(req.params.user_id)) throw new HttpError(400, 'user_id must be a uuid');
     const userId = req.params.user_id.toLowerCase();
+    if (isSelf(req, userId)) throw new HttpError(409, 'You cannot delete your own account');
     await tx(async (client) => {
       await lockUser(client, userId);
       await client.query('update desks set user_id = null where user_id = $1', [userId]);

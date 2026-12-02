@@ -5,7 +5,7 @@
 // once per tick (insights.js). See docs/health-logic.md.
 import { hmmStep, presenceDecision, UNIFORM } from './insights.js';
 
-const MAX_USERS = 5000; // the endpoint has no auth yet: bounds memory if someone posts made-up ids
+const MAX_USERS = 5000; // bounds memory (the heartbeat needs a login now, so made-up ids are refused, but keep the cap)
 
 export function createPresence(now = Date.now) {
   const lastAppAt = new Map(); // userId -> ms

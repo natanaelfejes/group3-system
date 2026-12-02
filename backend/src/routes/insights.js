@@ -8,8 +8,8 @@ import { loadDesk } from '../services/deskData.js';
 import { buildStats, dayStarts, favouriteHeights, HISTORY_DAYS, previousHeight } from '../services/insights.js';
 
 // ===== GET /api/stats/:userId?days=7|28 and GET /api/heights/:userId =====
-// Read the health table and the monitor's memory only. Stats are 28 days of personal history, so they are only served
-// when ENABLE_USER_ADMIN_API=1 (404 otherwise) until the routes check the logged-in user (SCRUM-75). Heights stay open for the dashboard.
+// Read the health table and the monitor's memory only. Both are personal, so only the person themselves may read them
+// (see "Who may call what" in server.js). Stats are also only served when ENABLE_USER_ADMIN_API=1 (404 otherwise).
 // See docs/health-logic.md.
 const DAY = 86_400_000;
 
