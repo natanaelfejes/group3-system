@@ -35,7 +35,6 @@ export const setPoweredOff = (deskId, poweredOff, db = pool) =>
 // True for "table does not exist": sql/004-maintenance.sql has not been run yet.
 export const noMaintenanceTable = (err) => err?.code === '42P01';
 
-// Runs fn; if it fails, logs the message and returns the fallback.
 export async function readOr(fallback, fn) {
   try {
     return await fn();

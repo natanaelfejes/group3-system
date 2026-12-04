@@ -60,7 +60,6 @@ export function createTracker(config = {}, seed = null) {
 
       if (heightMm >= thresholdMm + bufferMm) raw = 'standing';
       else if (heightMm <= thresholdMm - bufferMm) raw = 'sitting';
-      // else: dead band, keep the previous class
 
       if (raw === null || raw === position) {
         candidate = null;

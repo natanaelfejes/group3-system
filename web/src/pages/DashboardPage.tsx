@@ -242,7 +242,7 @@ export function DashboardPage() {
     const timer = setTimeout(() => setTarget(null), MOVE_GIVE_UP_MS)
     return () => clearTimeout(timer)
   }, [target])
-  // ...and as soon as it is there
+  // Forget it as soon as the desk arrives
   useEffect(() => {
     if (arrived) setTarget(null)
   }, [arrived])
