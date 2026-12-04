@@ -78,7 +78,6 @@ export function SettingsIcon() {
   )
 }
 
-// Three bars
 export function StatsIcon() {
   return (
     <Icon>
