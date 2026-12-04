@@ -52,7 +52,7 @@ function App() {
           return (<Route key={page.path} path={page.path} element={<page.Component user={user} />}/>)
         }) : <></>
         }
-        {/* "/" and unknown URLs: an index route with a path never matched "/", so the page was empty */}
+        {/* Catch-all: an index route that has a path does not match "/" */}
         <Route path="*" element={<Navigate to={pages.find((p) => p.isIndex)?.path ?? pages[0].path} replace />} />
       </Routes>
     </Layout>

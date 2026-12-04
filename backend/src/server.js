@@ -96,18 +96,15 @@ app.use("/api/", authRouter);
 // User admin (/api/users, /api/db/desks): no authentication yet, so it is off unless ENABLE_USER_ADMIN_API=1.
 // Enable it only when requests are authenticated (nginx exposes /api/ publicly).
 if (adminApi) {
-  app.use('/api', userDataRouter({ monitor, presence, atDesk })); // export and delete a user's own data (docs/health-logic.md)
+  app.use('/api', userDataRouter({ monitor, presence, atDesk }));
   Object.assign(app.locals, { monitor, presence, atDesk }); // usersRouter DELETE clears them
   app.use('/api', usersRouter);
 }
 
-// Sit/stand status for the dashboard (see docs/health-logic.md). The monitor loop is started below.
 app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk, presence }));
 
-// Stats and favourite heights (see docs/health-logic.md)
 app.use('/api', insightsRouter(monitor, { adminApi, atDesk }));
 
-// Desk anomaly flags for maintenance (see docs/health-logic.md)
 app.use('/api', maintenanceRouter({ adminApi, stuck: stuckWatch, deskName: async (mac) => (await getDesk(mac)).config?.name }));
 
 // Any other URL gets a 404
@@ -116,7 +113,6 @@ app.use((_req, res) => {
 });
 
 // ===== Error handling =====
-// Every error thrown in the routes ends up here and becomes a JSON error.
 app.use((err, _req, res, _next) => {
   if (err instanceof RangeError || err.type === 'entity.parse.failed') {
     // 400 = bad desk id, bad position, or broken JSON
