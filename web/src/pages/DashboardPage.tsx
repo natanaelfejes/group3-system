@@ -97,8 +97,7 @@ function useHeights(userId: string | undefined, refreshKey: unknown): Heights | 
   return stored && stored.userId === userId ? stored.heights : null
 }
 
-// Eases a shown number towards its latest value (~300 ms). Starts at the first value, so there is no count-up on mount.
-// Only a changed value starts a tween; polls that return the same number do nothing.
+// Eases a shown number towards its latest value (~300 ms). No count-up on mount; an unchanged value starts no tween.
 function useTween(value: number, ms = 300) {
   const [shown, setShown] = useState(value)
   const from = useRef(value)
