@@ -165,7 +165,8 @@ test('config, state and usage endpoints', async () => {
 });
 
 test('errors endpoint returns lastErrors', async () => {
-  assert.deepEqual(await (await call(`/api/desks/${DESK}/errors`)).json(), desk.lastErrors);
+  // no database in this server, so nothing can be marked fixed
+  assert.deepEqual(await (await call(`/api/desks/${DESK}/errors`)).json(), desk.lastErrors.map((e) => ({ ...e, fixed: false })));
 });
 
 test('errors endpoint returns [] when the desk has no lastErrors', async () => {

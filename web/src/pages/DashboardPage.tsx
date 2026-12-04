@@ -67,6 +67,8 @@ function useHealth(paused: boolean): HealthState {
   return stored?.userId === userId ? stored.state : { kind: 'loading' }
 }
 
+const OFF_TEXT = 'Desk is switched off by maintenance.'
+
 // "Stand now": moves the desk to the height the backend suggests (the standing preset, else 1100 mm).
 // PUT /api/desks/:deskId/position with { position_mm } answers with the height the desk accepted.
 async function moveDeskMm(deskId: string, positionMm: number) {
@@ -75,6 +77,7 @@ async function moveDeskMm(deskId: string, positionMm: number) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ position_mm: positionMm }),
   })
+  if (res.status === 409) throw new Error(OFF_TEXT)
   if (!res.ok) throw new Error(`The desk did not move (${res.status}).`)
 }
 
@@ -101,15 +104,17 @@ const MIN_MM = 680
 const MAX_MM = 1320
 const STEP_MM = 50
 const DESK_POLL_MS = 3000
+const ARRIVED_MM = 10 // within 1 cm counts as there
 const MOVING_POLL_MS = 500 // while a move is in progress
-const MOVE_GIVE_UP_MS = 10000 // stop waiting for the desk to arrive
+const MOVE_GIVE_UP_MS = 30000 // stop waiting for the desk to arrive
 
-type DeskInfo = { name: string; mm: number }
+type DeskInfo = { name: string; mm: number; poweredOff: boolean }
 
 // The assigned desk's name and live height, polled like the health card. null until the first answer.
 function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo | 'offline' | null {
   const [stored, setStored] = useState<{ deskId: string; info: DeskInfo | 'offline' } | null>(null)
   useEffect(() => {
+    if (!deskId) return
     const controller = new AbortController()
     let latest = 0
     async function load() {
@@ -122,7 +127,7 @@ function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo |
         }
         const desk = await res.json()
         if (mine !== latest || controller.signal.aborted) return // a newer poll was started
-        setStored({ deskId, info: { name: desk.config.name, mm: desk.state.position_mm } })
+        setStored({ deskId, info: { name: desk.config.name, mm: desk.state.position_mm, poweredOff: desk.poweredOff === true } })
       } catch {
         // keep the last reading
       }
@@ -137,25 +142,20 @@ function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo |
   return stored?.deskId === deskId ? stored.info : null
 }
 
-function DeskControl({ deskId }: { deskId: string }) {
-  const [moves, setMoves] = useState(0)
+// One desk poller for the page (in DashboardPage), shared by DeskControl and HealthCard
+type DeskShared = {
+  found: DeskInfo | 'offline' | null
+  target: number | null // where the desk was last told to go, null once it is there or after 30 s
+  moved: (mm: number) => void // call after a move was accepted
+  failed: () => void // call after a move was refused
+}
+
+function DeskControl({ deskId, shared }: { deskId: string; shared: DeskShared }) {
+  const { found, target } = shared
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [target, setTarget] = useState<number | null>(null) // where the desk was last told to go
-  const found = useDesk(deskId, moves, target === null ? DESK_POLL_MS : MOVING_POLL_MS)
   const desk = found === 'offline' ? null : found
   const shownMm = target ?? desk?.mm ?? 0
-
-  // Forget the target once the desk is there, or after a while if it never gets there
-  useEffect(() => {
-    if (target === null) return
-    if (desk && Math.abs(desk.mm - target) <= 2) {
-      setTarget(null)
-      return
-    }
-    const timer = setTimeout(() => setTarget(null), MOVE_GIVE_UP_MS)
-    return () => clearTimeout(timer)
-  }, [target, desk])
 
   async function step(deltaMm: number) {
     if (!desk) return
@@ -164,9 +164,9 @@ function DeskControl({ deskId }: { deskId: string }) {
     try {
       const next = Math.min(MAX_MM, Math.max(MIN_MM, shownMm + deltaMm))
       await moveDeskMm(deskId, next)
-      setTarget(next)
-      setMoves((n) => n + 1)
+      shared.moved(next)
     } catch (err) {
+      shared.failed()
       setError(err instanceof Error ? err.message : 'The desk did not move.')
     } finally {
       setBusy(false)
@@ -180,15 +180,15 @@ function DeskControl({ deskId }: { deskId: string }) {
       <div className="text-center md:text-left">
         <p className="text-xs text-neutral-600">{desk.name}</p>
         <p className="my-1 text-5xl font-bold tabular-nums">{cm(desk.mm)}</p>
-        {target !== null && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
+        {target !== null && !error && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
         {error && <p className="text-sm text-danger">{error}</p>}
       </div>
       {/* On a phone Down is on the left and Up on the right, on a computer Up is above Down */}
       <div className="flex flex-row-reverse gap-2 md:w-32 md:flex-col">
-        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || shownMm >= MAX_MM} onClick={() => step(STEP_MM)}>
+        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || desk.poweredOff || shownMm >= MAX_MM} onClick={() => step(STEP_MM)}>
           ▲ Up
         </button>
-        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || shownMm <= MIN_MM} onClick={() => step(-STEP_MM)}>
+        <button type="button" className="btn flex-1 md:flex-none" disabled={busy || desk.poweredOff || shownMm <= MIN_MM} onClick={() => step(-STEP_MM)}>
           ▼ Down
         </button>
       </div>
@@ -207,6 +207,21 @@ export function DashboardPage() {
   if (freshDesk && (lastDesk?.userId !== userId || lastDesk?.deskId !== freshDesk)) setLastDesk({ userId, deskId: freshDesk })
   const deskId = freshDesk ?? (lastDesk?.userId === userId ? lastDesk?.deskId : null) ?? null
   const minutes = (n?: number) => (n === undefined ? EMPTY : `${n} min`)
+  const [moves, setMoves] = useState(0)
+  const [target, setTarget] = useState<number | null>(null)
+  const found = useDesk(deskId ?? '', moves, target === null ? DESK_POLL_MS : MOVING_POLL_MS)
+  const shared: DeskShared = { found, target, moved: (mm) => (setTarget(mm), setMoves((n) => n + 1)), failed: () => setTarget(null) }
+  const arrived = found && found !== 'offline' && target !== null && Math.abs(found.mm - target) <= ARRIVED_MM
+  // Forget the target after 30 s if the desk never gets there (depends on the target only, so polls do not reset it)
+  useEffect(() => {
+    if (target === null) return
+    const timer = setTimeout(() => setTarget(null), MOVE_GIVE_UP_MS)
+    return () => clearTimeout(timer)
+  }, [target])
+  // ...and as soon as it is there
+  useEffect(() => {
+    if (arrived) setTarget(null)
+  }, [arrived])
 
   return (
     <>
@@ -222,7 +237,7 @@ export function DashboardPage() {
 
         <Section title="Desk control" className="order-1 md:order-none">
           {deskId ? (
-            <DeskControl deskId={deskId} />
+            <DeskControl deskId={deskId} shared={shared} />
           ) : (
             <p className={`text-sm ${health.kind === 'error' && health.isError ? 'text-danger' : 'text-neutral-600'}`}>
               {health.kind === 'loading' ? 'Loading...' : health.kind === 'error' ? health.message : 'No desk assigned yet'}
@@ -231,7 +246,7 @@ export function DashboardPage() {
         </Section>
 
         <Section title="My health" className="order-2 md:order-none">
-          <HealthCard state={health} away={away} />
+          <HealthCard state={health} shared={shared} away={away} />
         </Section>
       </div>
     </>
@@ -240,7 +255,7 @@ export function DashboardPage() {
 
 // The desk's activity and, only when one is due, the reminder. We only know the desk height and when it last
 // moved, so the text never says that the person is sitting or at the desk.
-function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
+function HealthCard({ state, shared, away }: { state: HealthState; shared: DeskShared; away: boolean }) {
   const [busy, setBusy] = useState(false)
   const [moveError, setMoveError] = useState<string | null>(null)
   const userId = loadUser()?.user_id
@@ -248,6 +263,8 @@ function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
   const stats = useStats(userId, 7)
   // previousMm changes after each move, so reload the heights when the desk position changes
   const heights = useHeights(userId, state.kind === 'ok' ? state.health.position : null)
+  const { found } = shared
+  const poweredOff = found !== null && found !== 'offline' && found.poweredOff
 
   const [sound, setSound] = useState(soundEnabled)
   const [canAsk, setCanAsk] = useState(canAskNotifications)
@@ -277,7 +294,9 @@ function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
     setMoveError(null)
     try {
       await moveDeskMm(health.deskId, mm)
+      shared.moved(mm)
     } catch (err) {
+      shared.failed()
       setMoveError(err instanceof Error ? err.message : 'The desk did not move.')
     } finally {
       setBusy(false)
@@ -295,8 +314,8 @@ function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
     <button
       type="button"
       className={primary ? 'btn-primary' : 'btn'}
-      disabled={busy || !health.deskId}
-      title={health.deskId ? undefined : 'No desk is assigned to you'}
+      disabled={busy || !health.deskId || poweredOff}
+      title={poweredOff ? OFF_TEXT : health.deskId ? undefined : 'No desk is assigned to you'}
       onClick={() => move(health.standHeightMm)}
     >
       Stand now
@@ -342,7 +361,8 @@ function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
             <button
               key={label}
               type="button"
-              disabled={busy}
+              disabled={busy || poweredOff}
+              title={poweredOff ? OFF_TEXT : undefined}
               onClick={() => move(mm)}
               className="px-2 py-2 text-center hover:bg-neutral-50 disabled:opacity-50"
             >
@@ -384,9 +404,10 @@ function HealthCard({ state, away }: { state: HealthState; away: boolean }) {
       </div>
       {sharing && <p className="text-xs text-neutral-600">Your admin can see whether you are active.</p>}
       {/* Always there: standing up on demand does not need a reminder */}
-      {(!standDue || moveError) && (
+      {(!standDue || moveError || poweredOff) && (
         <div className="flex flex-wrap items-center gap-3">
           {!standDue && standNow(false)}
+          {poweredOff && <p className="text-sm text-neutral-600">{OFF_TEXT}</p>}
           {moveError && <p className="text-sm text-danger">{moveError}</p>}
         </div>
       )}
