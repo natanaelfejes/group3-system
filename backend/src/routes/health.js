@@ -65,7 +65,7 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null 
   // One row per desk: when it last moved. Not meant as anonymous: a desk belongs to one person (desks.user_id is
   // unique), so this is personal data. Because there is no auth yet it is only served when ENABLE_USER_ADMIN_API=1
   // (the same switch as the users admin routes), otherwise 404. Movement is shown for every desk, also when the person
-  // does not share activity (the Pico and the desk map need it). It must go behind the admin role once auth is merged.
+  // does not share activity (the Pico and the desk map need it). It needs an admin-role check once login is wired in.
   router.get('/activity', async (_req, res) => {
     if (!adminApi) return res.status(404).json({ error: 'Not found' });
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
