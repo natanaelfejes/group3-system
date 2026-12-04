@@ -153,12 +153,12 @@ On by default, with a notice in Settings and on first run, and an off switch rig
 - Heights are as open as `/api/health/:userId`: anyone who knows a user id can read them. Stats are off unless the admin API is on, and then open to anyone who knows a user id.
 - Without IdleDetector an open browser always counts as at the desk, even when nobody is there, until the browser or laptop closes (then 2 min). With it, the browser's own idle detection decides.
 - nginx access logs contain user uuids, from the 5 s dashboard poll.
-- The DB route tests need `TEST_DATABASE_URL` (a local `*_test` database) and are skipped without it. CI now starts a throwaway Postgres service and sets it, but that workflow change has not run on GitHub yet.
+- The DB route tests need `TEST_DATABASE_URL` (a local `*_test` database) and are skipped without it. CI starts a throwaway Postgres service and sets it.
 - The dashboard reads the user id from the saved login; the dev-only demo login id is not a uuid, so with it the card shows a quiet "no health data" line. A Google login gives a real uuid.
 
-## When the routes check the login (SCRUM-75)
+## When the routes check the login
 
-Google login is in (PR #13), but only `/api/auth/*` uses the session so far. The other routes still need:
+Google login is in, but only `/api/auth/*` uses the session so far. The other routes still need:
 
 1. `GET /api/presence` and `GET /api/health/activity`: admin role, then drop the `ENABLE_USER_ADMIN_API` gate for them.
 2. `GET /api/health/:userId` and `GET /api/stats/:userId`: logged-in user whose token id equals `:userId` (admin may override). Stats then lose the `ENABLE_USER_ADMIN_API` gate.

@@ -1,4 +1,3 @@
-// All the calls to the backend for the Users page are in this file.
 import type { Role, User } from '../types.ts'
 
 // A user from GET /api/users: the users row plus the id of the desk they have (or null)
@@ -7,8 +6,7 @@ export type UserWithDesk = User & { desk_id: string | null }
 // A row from GET /api/db/desks. There is no desk number in the database, just these three.
 export type DbDesk = { desk_id: string; manufacturer: string; user_id: string | null }
 
-// A failed call. `unavailable` is true when the backend is missing or down (so the page can say
-// "not available yet" instead of showing a scary error).
+// A failed call. `unavailable` is true when the backend is missing or down.
 export class ApiError extends Error {
   unavailable: boolean
   constructor(message: string, unavailable: boolean) {

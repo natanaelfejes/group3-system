@@ -33,7 +33,6 @@ export function MaintenanceDeskPage() {
         return <p className={`text-sm ${failedId?.toLowerCase() === id?.toLowerCase() ? "text-danger" : "text-neutral-600"}`}>{failedId?.toLowerCase() === id?.toLowerCase() ? "Could not load this desk." : "Loading..."}</p>;
     }
 
-    // Runs a maintenance action, then reloads the desk so the page shows the new state
     const act = async (action: () => Promise<void>) => {
         setBusy(true);
         setActionError(null);

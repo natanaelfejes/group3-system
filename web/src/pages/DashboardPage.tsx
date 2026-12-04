@@ -147,8 +147,8 @@ function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo |
 type DeskShared = {
   found: DeskInfo | 'offline' | null
   target: number | null // where the desk was last told to go, null once it is there or after 30 s
-  moved: (mm: number) => void // call after a move was accepted
-  failed: () => void // call after a move was refused
+  moved: (mm: number) => void
+  failed: () => void
 }
 
 function DeskControl({ deskId, shared }: { deskId: string; shared: DeskShared }) {
