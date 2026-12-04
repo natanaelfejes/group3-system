@@ -113,7 +113,6 @@ app.use((_req, res) => {
 });
 
 // ===== Error handling =====
-// Every error thrown in the routes ends up here and becomes a JSON error.
 app.use((err, _req, res, _next) => {
   if (err instanceof RangeError || err.type === 'entity.parse.failed') {
     // 400 = bad desk id, bad position, or broken JSON
