@@ -12,7 +12,7 @@ import { getIntervalsMany } from '../repositories/presenceIntervals.js';
 // DELETE /api/presence/heartbeat { userId }  the user switched sharing off: the entry is removed
 // GET  /api/presence                        one row per user who sent a heartbeat: { name, state, confidence, minutesAgo, desk, deskId, atDeskMinutes }
 // No auth yet, so GET (a list of named people) is only mounted when ENABLE_USER_ADMIN_API=1, like the users admin
-// routes, and has no user ids. It must go behind the admin role, and POST behind the login, once auth is merged.
+// routes, and has no user ids. It must go behind the admin role, and POST behind the login, when the routes check the login.
 // Mounted before the app-wide express.json(), so the small body limit below applies.
 const STATES = ['active', 'idle', 'locked'];
 
