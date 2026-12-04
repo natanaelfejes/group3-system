@@ -25,10 +25,10 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
-    throw new ApiError('Could not reach the server.', true) // backend not running
+    throw new ApiError('Could not reach the server.', true)
   }
   if (res.status === 204) return undefined as T
-  const data = await res.json().catch(() => null) // null when the answer is not JSON
+  const data = await res.json().catch(() => null)
   if (!res.ok) {
     const message = typeof data?.error === 'string' ? data.error : `Request failed (${res.status}).`
     throw new ApiError(message, [404, 502, 503, 504].includes(res.status) || (data === null && res.status >= 500))
