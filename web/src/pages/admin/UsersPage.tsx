@@ -27,12 +27,12 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something w
 export function UsersPage({ user: me }: PageProps) {
   // Whether the "New user" popup is open
   const [newUserOpen, setNewUserOpen] = useState(false)
-  const [toDelete, setToDelete] = useState<UserWithDesk | null>(null) // the user the Delete popup asks about
+  const [toDelete, setToDelete] = useState<UserWithDesk | null>(null)
   const [users, setUsers] = useState<UserWithDesk[] | null>(null) // null until the first load works
   const [desks, setDesks] = useState<DbDesk[]>([])
   const [unavailable, setUnavailable] = useState(false) // the admin API is off (404/503) or the backend is down
-  const [error, setError] = useState('') // the last load or change failed
-  const [busy, setBusy] = useState<string[]>([]) // ids of users with a change on its way
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('')
   // Counts the loads. If an older load finishes after a newer one, its answer is thrown away.
