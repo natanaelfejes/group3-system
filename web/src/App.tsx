@@ -49,7 +49,7 @@ function App() {
     <Layout user={user} pages={pages} currentPath={page.path} onLogout={handleLogout}>
       <Routes>
         {pages.length != 0 ? pages.map((page) => {
-          return (<Route key={page.path} path={page.path} Component={page.Component}/>)
+          return (<Route key={page.path} path={page.path} element={<page.Component user={user} />}/>)
         }) : <></>
         }
         {/* "/" and unknown URLs: an index route with a path never matched "/", so the page was empty */}

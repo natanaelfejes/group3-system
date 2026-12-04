@@ -99,7 +99,7 @@ export function AdminDesksPage() {
 
   return (
     <>
-      <PageHeader title="Desks" description="Live status of every desk. Assign desks on the Users page." />
+      <PageHeader title="Desks" description="How each desk is used. Assign desks on the Users page." />
 
       <Section title="Desk map" className="mb-4">
         {map === 'loading' ? (
