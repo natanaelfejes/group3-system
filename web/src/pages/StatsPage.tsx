@@ -84,7 +84,6 @@ function StatsBody({ stats }: { stats: Stats }) {
   )
 }
 
-// Standing time against the daily goal, as a ring
 function GoalRing({ value, goal }: { value: number; goal: number }) {
   const r = 40
   const c = 2 * Math.PI * r

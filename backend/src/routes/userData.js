@@ -6,7 +6,7 @@ import { forgetUser } from './health.js';
 // ===== GET /api/users/:userId/export and DELETE /api/users/:userId/data =====
 // A person's right to a copy of their data and to have their history erased (GDPR art. 15, 17, 20).
 // Only mounted when ENABLE_USER_ADMIN_API=1 (see server.js): no authentication yet, so anyone who can reach it can
-// read or erase any user's history. Must get a login check (own id or admin) once PR #13 is merged.
+// read or erase any user's history. Must get a login check (own id or admin) once login exists.
 // See docs/health-logic.md.
 
 // The table is only there after backend/sql/003-reminder-events.sql has been run
