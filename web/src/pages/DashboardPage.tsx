@@ -101,7 +101,7 @@ function useHeights(userId: string | undefined, refreshKey: unknown): Heights | 
 function useTween(value: number, ms = 300) {
   const [shown, setShown] = useState(value)
   const from = useRef(value)
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches // no tween, show the value as is
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   useEffect(() => {
     const start = from.current
     if (start === value || reduced) return

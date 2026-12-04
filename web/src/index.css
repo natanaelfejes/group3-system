@@ -4,7 +4,6 @@
    setting and ignore the light/dark switch in Settings. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* One easing for all motion */
 @theme {
   --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
   --color-attention: oklch(54% 0.15 58); /* a desk needs someone to look */
@@ -59,7 +58,7 @@
   /* The white box with a border, used for the sidebar, the dashboard tiles and so on */
   .card {
     @apply rounded-xl border border-neutral-200 bg-white;
-    animation: rise 280ms var(--ease-soft) var(--d, 0ms) backwards; /* every card rises in once, on mount */
+    animation: rise 280ms var(--ease-soft) var(--d, 0ms) backwards;
   }
 
   /* The small grey title at the top of a box, like "Desk control" */
