@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ApiError, createUser, deleteUser, getDesks, getUsers, updateUser, type DbDesk, type UserWithDesk } from '../../api/users.ts'
+import { useEffect, useRef, useState } from 'react'
+import { ApiError, deleteUser, getDesks, getUsers, updateUser, type DbDesk, type UserWithDesk } from '../../api/users.ts'
 import { ROLES, ROLE_LABELS, type Role } from '../../auth.ts'
 import { Modal } from '../../components/Modal.tsx'
 import { StatusTile } from '../../components/StatusTile.tsx'
@@ -25,8 +25,6 @@ const OWN_ROW = "You can't remove your own admin access."
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 
 export function UsersPage({ user: me }: PageProps) {
-  // Whether the "New user" popup is open
-  const [newUserOpen, setNewUserOpen] = useState(false)
   const [toDelete, setToDelete] = useState<UserWithDesk | null>(null)
   const [users, setUsers] = useState<UserWithDesk[] | null>(null) // null until the first load works
   const [desks, setDesks] = useState<DbDesk[]>([])
@@ -105,8 +103,7 @@ export function UsersPage({ user: me }: PageProps) {
                 <option value="">All roles</option>
                 {ROLE_OPTIONS}
               </select>
-              <button type="button" className="btn-primary" disabled aria-describedby="new-user-note" onClick={() => setNewUserOpen(true)}>+ New user </button>
-              <p id="new-user-note" className="basis-full text-right text-xs text-neutral-500">People get an account when they first sign in with Google.</p>
+              <p className="basis-full text-right text-xs text-neutral-500">People get an account when they first sign in with Google.</p>
             </div>
           }
         >
@@ -192,76 +189,6 @@ export function UsersPage({ user: me }: PageProps) {
           </div>
         </Modal>
       )}
-
-      {newUserOpen && (
-        <NewUserModal
-          desks={desks}
-          onClose={() => setNewUserOpen(false)}
-          onCreated={() => {
-            setNewUserOpen(false)
-            load()
-          }}
-        />
-      )}
     </>
-  )
-}
-
-function NewUserModal({ desks, onClose, onCreated }: { desks: DbDesk[]; onClose: () => void; onCreated: () => void }) {
-  const [error, setError] = useState('')
-  const [saving, setSaving] = useState(false)
-
-  // The inputs are not controlled, so a failed save leaves what was typed in place.
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    setSaving(true)
-    setError('')
-    try {
-      await createUser({
-        name: String(form.get('name')).trim(),
-        email: String(form.get('email')).trim(),
-        role: form.get('role') as Role,
-        desk_id: String(form.get('desk_id')) || undefined,
-      })
-      onCreated()
-    } catch (e) {
-      setError(`Could not create the user: ${messageOf(e)}`)
-      setSaving(false)
-    }
-  }
-
-  return (
-    <Modal title="New user" onClose={onClose}>
-      <form onSubmit={handleSubmit} className="grid gap-4">
-        <div>
-          <label htmlFor="name" className="label">Full name</label>
-          <input id="name" name="name" required className="input" placeholder="e.g. Anna Jensen" />
-        </div>
-        <div>
-          <label htmlFor="email" className="label">Work email</label>
-          <p className="mb-1 text-xs text-neutral-600">Email used to sign up with Google</p>
-          <input id="email" name="email" type="email" required className="input" placeholder="name@company.com" />
-        </div>
-        <div>
-          <label htmlFor="role" className="label">Role</label>
-          <select id="role" name="role" defaultValue="worker" className="input">
-            {ROLE_OPTIONS}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="desk_id" className="label">Assigned desk</label>
-          <select id="desk_id" name="desk_id" className="input">
-            <option value="">Not assigned</option>
-            {deskOptions(desks, null)}
-          </select>
-        </div>
-        {error && <p role="alert" className="rounded-lg bg-neutral-100 p-3 text-sm">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={saving}>Create user</button>
-        </div>
-      </form>
-    </Modal>
   )
 }
