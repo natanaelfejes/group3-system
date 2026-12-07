@@ -82,7 +82,7 @@ export function Layout({ user, pages, onLogout, children }: LayoutProps) {
               }
           )}
         </nav>
-        <main className="h-full min-w-0 flex-1">{children}</main>
+        <main key={pages.find(isCurrent)?.path ?? pathname} className="page-fade h-full min-w-0 flex-1">{children}</main>
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 flex h-16 overflow-x-auto border-t border-neutral-200 bg-white md:hidden">
