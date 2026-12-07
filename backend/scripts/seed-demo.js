@@ -56,7 +56,7 @@ export function generateRows({ persona, days, endMs, random }) {
         if (position === 'standing') {
           t = lunchStart;
           position = 'sitting';
-          push();
+          push(); // lowered for lunch
         }
         t = lunchEnd;
       }
@@ -67,7 +67,7 @@ export function generateRows({ persona, days, endMs, random }) {
     if (position === 'standing' && end <= endMs) {
       t = end;
       position = 'sitting';
-      push();
+      push(); // lowered at the end of the day
     }
   }
   return rows;

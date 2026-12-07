@@ -65,7 +65,7 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null,
   // One row per desk: when it last moved. Not meant as anonymous: a desk belongs to one person (desks.user_id is
   // unique), so this is personal data. Because there is no auth yet it is only served when ENABLE_USER_ADMIN_API=1
   // (the same switch as the users admin routes), otherwise 404. A desk whose person does not share activity
-  // (no presence entry) gets lastMovedMinutesAgo null, so opting out hides the desk's movement too. It must go behind the admin role once auth is merged.
+  // (no presence entry) gets lastMovedMinutesAgo null, so opting out hides the desk's movement too. TODO: put it behind the admin role.
   router.get('/activity', async (_req, res) => {
     if (!adminApi) return res.status(404).json({ error: 'Not found' });
     if (!pool) return res.status(503).json({ error: 'Database not configured' });

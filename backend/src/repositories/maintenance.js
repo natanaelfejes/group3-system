@@ -1,5 +1,5 @@
-// ===== error_fixes and desk_power tables (backend/sql/004-maintenance.sql) =====
-// desk_id here is the desk's MAC address as the simulator knows it (lowercase).
+// ===== error_fixes table and desks.powered_off (backend/sql/004-maintenance.sql) =====
+// deskId here is the desk's MAC address as the simulator knows it (lowercase).
 import { pool } from '../db.js';
 import { rows } from './helpers.js';
 
@@ -21,21 +21,22 @@ export const markFixed = (deskId, errors, db = pool) =>
   );
 
 export async function isPoweredOff(deskId, db = pool) {
-  const found = await rows(db, 'select powered_off from desk_power where desk_id = $1', [mac(deskId)]);
+  const found = await rows(db, 'select powered_off from desks where mac_address = $1', [mac(deskId)]);
   return found[0]?.powered_off === true;
 }
 
-export const setPoweredOff = (deskId, poweredOff, db = pool) =>
+// A desk the simulator knows but HeightHub has no row for gets one, so the flag has somewhere to live.
+export const setPoweredOff = (deskId, poweredOff, manufacturer, db = pool) =>
   rows(
     db,
-    'insert into desk_power (desk_id, powered_off) values ($1, $2) on conflict (desk_id) do update set powered_off = excluded.powered_off',
-    [mac(deskId), poweredOff],
+    `insert into desks (mac_address, manufacturer, powered_off) values ($1, $3, $2)
+     on conflict (mac_address) do update set powered_off = excluded.powered_off`,
+    [mac(deskId), poweredOff, manufacturer],
   );
 
-// True for "table does not exist": sql/004-maintenance.sql has not been run yet.
-export const noMaintenanceTable = (err) => err?.code === '42P01';
+// True for "table or column does not exist": sql/004-maintenance.sql has not been run yet.
+export const noMaintenanceTable = (err) => err?.code === '42P01' || err?.code === '42703';
 
-// Runs fn; if it fails, logs the message and returns the fallback.
 export async function readOr(fallback, fn) {
   try {
     return await fn();

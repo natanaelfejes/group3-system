@@ -1,6 +1,6 @@
 // ===== reminder_events table (backend/sql/003-reminder-events.sql) =====
 // One row per sit reminder. If the table does not exist yet (code deployed before the SQL was run), the functions
-// here return null instead of throwing and warn once, so reminders keep working with the old rules.
+// here return null instead of throwing and warn once, and reminders fall back to the fixed and personal limits.
 import { pool } from '../db.js';
 import { rows } from './helpers.js';
 import { ARMS, rewardOutcome } from '../services/adaptive.js';
