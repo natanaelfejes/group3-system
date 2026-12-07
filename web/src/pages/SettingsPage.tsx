@@ -120,7 +120,6 @@ function AppearanceSettings() {
   )
 }
 
-// Only rendered when useDataAvailable is true.
 function YourData() {
   const userId = loadUser()?.user_id
   const [armed, setArmed] = useState(false)
