@@ -116,8 +116,8 @@ desksRouter.put('/:deskId/power', maintenanceWrites, async (req, res, next) => {
     if (typeof req.body?.on !== 'boolean') throw new RangeError('on must be true or false, e.g. {"on": false}');
     if (!pool) return unavailable(res);
     const id = req.params.deskId;
-    await simulator.getDeskState(id); // 400 for a bad id, 404 for an unknown desk
-    await setPoweredOff(id, !req.body.on);
+    const { config } = await simulator.getDesk(id); // 400 for a bad id, 404 for an unknown desk
+    await setPoweredOff(id, !req.body.on, config?.manufacturer ?? 'unknown');
     res.json({ on: req.body.on });
   } catch (err) {
     if (noMaintenanceTable(err)) return unavailable(res);

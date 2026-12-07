@@ -7,9 +7,5 @@ create table if not exists error_fixes (
   fixed_at timestamp with time zone not null default now(),
   primary key (desk_id, error_code, error_time_s)
 );
--- Desks switched off by maintenance (row per desk MAC, lowercase). The simulator has no power endpoint, and a desk
--- may have no row in desks, so this is its own table. No row means switched on.
-create table if not exists desk_power (
-  desk_id text primary key,
-  powered_off boolean not null default false
-);
+-- Desks switched off by maintenance. The simulator has no power endpoint, so the flag lives on the desk row.
+alter table desks add column if not exists powered_off boolean not null default false;
