@@ -11,14 +11,14 @@ import { deskAnomalies, localDay } from '../services/anomalies.js';
 const DAY = 86_400_000;
 let warned = false;
 
-export function maintenanceRouter({ adminApi = false, stuck, db = pool, deskName = async () => null } = {}) {
+export function maintenanceRouter({ adminApi = false, stuck, db = pool, deskName = async () => null, now: clock = Date.now } = {}) {
   const router = Router();
   if (!adminApi) return router;
 
   router.get('/maintenance/anomalies', async (_req, res) => {
     if (!db) return res.status(503).json({ error: 'Database not configured' });
     try {
-      const now = Date.now();
+      const now = clock();
       const desks = await getAllDesks(db);
       const macOf = new Map(desks.map((d) => [d.desk_id, d.mac_address ?? d.desk_id]));
       let flags = [];
