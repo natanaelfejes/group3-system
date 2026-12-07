@@ -39,9 +39,6 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
 export const getUsers = () => request<UserWithDesk[]>('/api/users')
 export const getDesks = () => request<DbDesk[]>('/api/db/desks')
 
-export const createUser = (body: { name: string; email: string; role: Role; desk_id?: string }) =>
-  request<UserWithDesk>('/api/users', 'POST', body)
-
 export const updateUser = (userId: string, body: { role?: Role; desk_id?: string | null }) =>
   request<UserWithDesk>(`/api/users/${encodeURIComponent(userId)}`, 'PATCH', body)
 
