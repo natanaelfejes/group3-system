@@ -55,7 +55,7 @@ export function UsersPage({ user: me }: PageProps) {
   }
 
   useEffect(() => {
-    // Loading the data when the page opens is what an effect is for (setState happens after the await)
+    // Initial load. setState runs after the await.
     // oxlint-disable-next-line react/set-state-in-effect
     load()
   }, [])

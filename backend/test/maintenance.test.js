@@ -43,6 +43,7 @@ before(async () => {
   await setup.connect();
   await setup.query(`drop schema if exists ${SCHEMA} cascade; create schema ${SCHEMA}`);
   await setup.end();
+  await admin.query('create table desks (desk_id uuid primary key default gen_random_uuid(), manufacturer text not null, mac_address text unique)');
   await admin.query(readFileSync(new URL('../sql/004-maintenance.sql', import.meta.url), 'utf8'));
 
   fake = http.createServer((req, res) => {
@@ -86,7 +87,7 @@ after(async () => {
   if (child.exitCode === null) await new Promise((r) => (child.once('exit', r), child.kill()));
   fake.close();
   fake.closeAllConnections?.();
-  await admin.query('truncate error_fixes, desk_power');
+  await admin.query('truncate error_fixes, desks');
   await admin.end();
 });
 
@@ -110,6 +111,7 @@ test('power off makes PUT position answer 409 without moving the desk, power on 
   assert.deepEqual(await (await send('PUT', `/api/desks/${DESK}/power`, { on: false })).json(), { on: false });
   assert.equal((await (await call(`/api/desks/${DESK}`)).json()).poweredOff, true);
   assert.equal((await (await call(`/api/desks/${DESK}/state`)).json()).poweredOff, true);
+  assert.deepEqual((await admin.query('select manufacturer, powered_off from desks where mac_address = $1', [DESK])).rows, [{ manufacturer: 'Linak', powered_off: true }]);
   puts = 0;
   const blocked = await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 });
   assert.equal(blocked.status, 409);
@@ -137,17 +139,17 @@ test('errors/fixed marks only the listed errors and rejects a bad body with 400'
   assert.equal((await admin.query('select 1 from error_fixes')).rowCount, 1);
 });
 
-test('moving is allowed when the power state cannot be read or the table is missing', { skip: SKIP }, async () => {
+test('moving is allowed when the power state cannot be read or the column is missing', { skip: SKIP }, async () => {
   await send('PUT', `/api/desks/${DESK}/power`, { on: true });
   puts = 0;
-  await admin.query('alter table desk_power rename column powered_off to broken');
+  await admin.query('alter table desks rename column powered_off to broken');
   try {
     assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
     assert.equal(puts, 1);
   } finally {
-    await admin.query('alter table desk_power rename column broken to powered_off');
+    await admin.query('alter table desks rename column broken to powered_off');
   }
-  await admin.query('drop table desk_power');
+  await admin.query('alter table desks drop column powered_off');
   try {
     assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
     assert.equal((await send('PUT', `/api/desks/${DESK}/power`, { on: false })).status, 503);
