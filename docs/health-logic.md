@@ -89,7 +89,7 @@ Every non-routine sit reminder is logged in `reminder_events` (`backend/sql/003-
 
 **Demo:** the admin lists need `ENABLE_USER_ADMIN_API=1` in `.env` (docker-compose passes it through, empty = off). Set it only on your own machine or for the demo: there is no auth, and nginx exposes `/api/` publicly.
 
-`GET /api/health/:userId` stays open because the dashboard card needs it, until the routes check the login (see the checklist below). Anyone who knows a user id can read that person's position and times.
+`GET /api/health/:userId` stays open because the dashboard card needs it, until the routes check the logged-in user (see the checklist below). Anyone who knows a user id can read that person's position and times.
 
 ## Presence signal
 
@@ -106,7 +106,7 @@ Answers one question for an admin: did this person use HeightHub recently? Peopl
 
 Migration, run by hand in Supabase **before deploying** the code: `backend/sql/001-health-height.sql` (adds `health.height_mm` if missing, 600-1400 or null; safe to run twice). The monitor writes the settled desk height on every row it inserts; old rows have null.
 
-**`GET /api/stats/:userId?days=7|28`** (default 7, other values 400; 400 bad uuid, 503 no database). It is 28 days of personal history, so it is only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise) until there is a login. `GET /api/heights/:userId` stays open. Returns `goalMin`, `recommendation`, `days` (oldest first, today last, local server day: `{day, sittingMin, standingMin, transitions, goalMet}`), `streak` and `rhythm` (P(standing) per hour 08-18 over 28 days, Beta-Binomial, prior mean = overall stand ratio, strength 60 min).
+**`GET /api/stats/:userId?days=7|28`** (default 7, other values 400; 400 bad uuid, 503 no database). It is 28 days of personal history, so it is only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise) until the routes check the logged-in user (SCRUM-75). `GET /api/heights/:userId` stays open. Returns `goalMin`, `recommendation`, `days` (oldest first, today last, local server day: `{day, sittingMin, standingMin, transitions, goalMet}`), `streak` and `rhythm` (P(standing) per hour 08-18 over 28 days, Beta-Binomial, prior mean = overall stand ratio, strength 60 min).
 - A single period counts at most 180 min (`dailySummary`): a desk left alone overnight or over a weekend does not add hours. The open last period of a day therefore counts up to 3 h after the last change.
 - Streak: consecutive goal-met days ending yesterday, plus today if already met. Days with under 60 tracked min are skipped, they do not break it. The current `goalMin` is used for every day.
 
@@ -136,7 +136,7 @@ Migration, run by hand in Supabase **before deploying** the code: `backend/sql/0
 
 ## GDPR
 
-On by default, with a notice in Settings and on first run, and an off switch right next to it; switching off at any time deletes the live entry and stops sending. Purpose: count time at the desk for the person's own reminders and goals, and let an admin see At desk / On a break / Away. Data minimisation: a state word every 30 s, no content; stored as start and end times of at-desk intervals only, no states and no reasons. Retention: the live entry is in memory, dropped after 30 minutes without a heartbeat. Intervals older than 90 days (`PRESENCE_KEEP_DAYS`) are deleted at backend start and then daily; before that they stay until the person deletes their data (they are in the export and in `DELETE /api/users/:id/data`) or the user is deleted (cascade). Transparency: Settings lists what is sent (including the screen-lock state when detection is allowed) and who sees it. Sit and stand minutes tied to a named person could be argued to be wellbeing data; they are not medical data, but treat them with the same care.
+On by default, with a notice in Settings and on first run, and an off switch right next to it; switching off at any time deletes the live entry and stops sending. Purpose: count time at the desk for the person's own reminders and goals, and let an admin see At desk / On a break / Away. Data minimisation: a state word every 30 s, no content; stored as start and end times of at-desk intervals only, no states and no reasons. Retention: the live entry is in memory, dropped after 30 minutes without a heartbeat. Intervals older than 90 days are deleted at backend start and then daily; before that they stay until the person deletes their data (they are in the export and in `DELETE /api/users/:id/data`) or the user is deleted (cascade). Transparency: Settings lists what is sent (including the screen-lock state when detection is allowed) and who sees it. Sit and stand minutes tied to a named person could be argued to be wellbeing data; they are not medical data, but treat them with the same care.
 
 ## Limits
 
@@ -154,9 +154,11 @@ On by default, with a notice in Settings and on first run, and an off switch rig
 - Without IdleDetector an open browser always counts as at the desk, even when nobody is there, until the browser or laptop closes (then 2 min). With it, the browser's own idle detection decides.
 - nginx access logs contain user uuids, from the 5 s dashboard poll.
 - The DB route tests need `TEST_DATABASE_URL` (a local `*_test` database) and are skipped without it. CI starts a throwaway Postgres service and sets it.
-- The dashboard reads the user id from the saved login; the demo login id is not a uuid, so the card shows a quiet "no health data" line until real login exists.
+- The dashboard reads the user id from the saved login; the dev-only demo login id is not a uuid, so with it the card shows a quiet "no health data" line. A Google login gives a real uuid.
 
-## When login exists
+## When the routes check the login
+
+Only `/api/auth/*` checks the session cookie so far. The other routes still need:
 
 1. `GET /api/presence` and `GET /api/health/activity`: admin role, then drop the `ENABLE_USER_ADMIN_API` gate for them.
 2. `GET /api/health/:userId` and `GET /api/stats/:userId`: logged-in user whose token id equals `:userId` (admin may override). Stats then lose the `ENABLE_USER_ADMIN_API` gate.
@@ -166,14 +168,14 @@ On by default, with a notice in Settings and on first run, and an off switch rig
 
 ## Not built
 
-Reminder escalation levels, a daily stand goal percentage, a daily streak, snooze/repeat (needs stored state and a POST), a demo-timings badge.
+Reminder escalation levels, snooze/repeat (needs stored state and a POST), a demo-timings badge.
 
 ## My data (export and delete)
 
-Only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise). There is no login yet, so anyone who can reach the API can use them for any user id; they need an own-id-or-admin check once login exists.
+Only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise). The routes do not check the session yet, so anyone who can reach the API can use them for any user id; they need an own-id-or-admin check (SCRUM-75).
 
 - `GET /api/users/:userId/export` (GDPR art. 15 and 20): a JSON download (`Content-Disposition: attachment`) with `account`, `presets`, `routines`, `positionHistory`, `presenceIntervals` (empty before `005-presence-intervals.sql` is run) and `reminderEvents` (empty before `003-reminder-events.sql` is run). Dates are ISO 8601. 400 bad uuid, 404 unknown user.
 - `DELETE /api/users/:userId/data` (art. 17) with body `{"confirm":"DELETE"}` (400 without it): in one transaction, deletes the user's health rows, reminder events and presence intervals. Presets, routines, the account and the desk assignment stay (settings, not history). Returns `{"deleted":{"health":n,"reminderEvents":n,"presenceIntervals":n}}`.
 - What it does not cover: `desk_usage_daily` holds desk-level counters (a desk, not a person), so it is not part of the export or the delete. New health rows start again while the desk stays assigned. Reminder events are only logged while the dashboard is polled (a person who does not have it open is not logged, a known bias in the adaptive stats). Deleting also drops the user's cached limit and bout in memory.
-- The per-user routes are only safe on loopback until auth replaces the `ENABLE_USER_ADMIN_API` flag with a same-user-or-admin check.
+- The per-user routes are only safe on loopback until the session check (SCRUM-75) replaces the `ENABLE_USER_ADMIN_API` flag with a same-user-or-admin check.
 - Settings page, "Your data": "Download my data" and "Delete my history" (second click within 5 s confirms). The section is hidden when the API answers 404.

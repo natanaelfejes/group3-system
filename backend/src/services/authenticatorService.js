@@ -11,7 +11,6 @@ export class AuthenticatorService {
     }
 
      getClient(req, res) {
-        console.log("Initialising Get client in AuthenticationService class.");
             const cookies = new Map(
                 parseCookieHeader(req.headers.cookie ?? '')
                     .map(({ name, value }) => [name, value])
@@ -24,7 +23,7 @@ export class AuthenticatorService {
                     cookieOptions: {
                         path: '/',
                         sameSite: 'lax',
-                        secure: process.env.NODE_ENV === 'production',
+                        secure: config.env.isProduction,
                         httpOnly: true
                     },
                     cookies: {

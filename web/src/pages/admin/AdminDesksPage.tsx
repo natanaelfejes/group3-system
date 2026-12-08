@@ -59,7 +59,7 @@ export function AdminDesksPage() {
         setMap(
           dbDesks === 'off' || users === 'off' || activity === 'off'
             ? 'off'
-            : buildTiles(live, ids, dbDesks, users, Array.isArray(presence) ? presence : [], Array.isArray(activity) ? activity : []),
+            : buildTiles(live, ids, dbDesks, users, Array.isArray(presence) ? presence : null, Array.isArray(activity) ? activity : []),
         )
       } catch {
         if (!signal.aborted) setMap('error')
@@ -99,7 +99,7 @@ export function AdminDesksPage() {
 
   return (
     <>
-      <PageHeader title="Desks" description="Live status of every desk. Assign desks on the Users page." />
+      <PageHeader title="Desks" description="How each desk is used. Assign desks on the Users page." />
 
       <Section title="Desk map" className="mb-4">
         {map === 'loading' ? (
@@ -130,25 +130,27 @@ export function AdminDesksPage() {
         ) : users.length === 0 ? (
           <p className="mt-2 text-sm text-neutral-600">Nobody is sharing activity right now.</p>
         ) : (
-          <table className="w-full text-left text-sm">
-            <thead className="text-xs font-medium text-neutral-600">
-              <tr>
-                {['Name', 'Status', 'At desk today', 'Last signal'].map((heading) => (
-                  <th key={heading} className="border-b border-neutral-200 px-3 py-2 font-medium">{heading}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((row, i) => (
-                <tr key={`${row.name}-${i}`} className={row.desk === 'break' ? 'text-neutral-500' : ''}>
-                  <td className="border-b border-neutral-200 px-3 py-2">{row.name}</td>
-                  <td className="border-b border-neutral-200 px-3 py-2">{PRESENCE_TEXT[presenceFromDesk(row.desk)]}</td>
-                  <td className="border-b border-neutral-200 px-3 py-2 tabular-nums">{hoursMin(row.atDeskMinutes)}</td>
-                  <td className="border-b border-neutral-200 px-3 py-2 tabular-nums">{row.minutesAgo === null ? EMPTY : ago(row.minutesAgo)}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-neutral-200 text-xs font-medium text-neutral-600">
+                  {['Name', 'Status', 'At desk today', 'Last signal'].map((heading) => (
+                    <th key={heading} className="px-3 py-3 font-medium">{heading}</th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {users.map((row, i) => (
+                  <tr key={`${row.name}-${i}`} className={`border-b border-neutral-200 ${row.desk === 'break' ? 'text-neutral-500' : ''}`}>
+                    <td className="px-3 py-3">{row.name}</td>
+                    <td className="px-3 py-3">{PRESENCE_TEXT[presenceFromDesk(row.desk)]}</td>
+                    <td className="px-3 py-3 tabular-nums">{hoursMin(row.atDeskMinutes)}</td>
+                    <td className="px-3 py-3 tabular-nums">{row.minutesAgo === null ? EMPTY : ago(row.minutesAgo)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Section>
     </>

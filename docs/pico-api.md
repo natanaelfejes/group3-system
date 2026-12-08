@@ -43,7 +43,8 @@ The return button should go back to the height the user saved, not a value hardc
 | Code | Meaning |
 |---|---|
 | 400 | Bad desk id, `position_mm` out of range, or broken JSON |
-| 404 | Desk doesn't exist or is powered off |
+| 404 | Desk does not exist |
+| 409 | Desk is switched off by maintenance |
 | 429 | Too many requests, slow down (see below) |
 | 502, 503 | Simulator error or simulator down. Retry later. |
 

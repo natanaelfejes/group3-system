@@ -3,6 +3,7 @@ import { ago } from '../format.ts'
 import { loadUser } from '../auth.ts'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { Section } from '../components/Section.tsx'
+import { StatusTile } from '../components/StatusTile.tsx'
 import { useAway, useShareActivity } from '../presence.ts'
 import {
   askNotifications,
@@ -72,7 +73,7 @@ const OFF_TEXT = 'Desk is switched off by maintenance.'
 // "Stand now": moves the desk to the height the backend suggests (the standing preset, else 1100 mm).
 // PUT /api/desks/:deskId/position with { position_mm } answers with the height the desk accepted.
 async function moveDeskMm(deskId: string, positionMm: number) {
-  const res = await fetch(`/api/desks/${deskId}/position`, {
+  const res = await fetch(`/api/desks/${encodeURIComponent(deskId)}/position`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ position_mm: positionMm }),
@@ -95,6 +96,30 @@ function useHeights(userId: string | undefined, refreshKey: unknown): Heights | 
     return () => controller.abort()
   }, [userId, refreshKey])
   return stored && stored.userId === userId ? stored.heights : null
+}
+
+// Eases a shown number towards its latest value (~300 ms). No count-up on mount; an unchanged value starts no tween.
+function useTween(value: number, ms = 300) {
+  const [shown, setShown] = useState(value)
+  const from = useRef(value)
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  useEffect(() => {
+    const start = from.current
+    if (start === value || reduced) return
+    const t0 = performance.now()
+    let raf = requestAnimationFrame(function tick(now) {
+      const k = Math.min(1, (now - t0) / ms)
+      from.current = start + (value - start) * (1 - (1 - k) ** 3) // ease-out
+      setShown(from.current)
+      if (k < 1) raf = requestAnimationFrame(tick)
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [value, ms, reduced])
+  return reduced ? value : shown
+}
+
+function AnimatedCm({ mm }: { mm: number }) {
+  return <>{(useTween(mm) / 10).toFixed(1)} cm</>
 }
 
 const cm = (mm: number) => `${(mm / 10).toFixed(1)} cm`
@@ -179,7 +204,7 @@ function DeskControl({ deskId, shared }: { deskId: string; shared: DeskShared })
     <div className="flex flex-col gap-4 md:flex-row md:justify-between">
       <div className="text-center md:text-left">
         <p className="text-xs text-neutral-600">{desk.name}</p>
-        <p className="my-1 text-5xl font-bold tabular-nums">{cm(desk.mm)}</p>
+        <p className="my-1 text-5xl font-bold tabular-nums"><AnimatedCm mm={desk.mm} /></p>
         {target !== null && !error && <p className="text-sm text-neutral-600">Moving to {cm(target)}…</p>}
         {error && <p className="text-sm text-danger">{error}</p>}
       </div>
@@ -230,9 +255,9 @@ export function DashboardPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="order-3 grid grid-cols-2 gap-4 md:order-none md:col-span-2">
-          <StatTile label="At sitting height today" value={minutes(today?.sittingMinutes)} />
-          <StatTile label="At standing height today" value={minutes(today?.standingMinutes)} />
+        <div className="[--d:120ms] order-3 grid grid-cols-2 gap-4 md:order-none md:col-span-2">
+          <StatusTile label="At sitting height today" value={minutes(today?.sittingMinutes)} />
+          <StatusTile label="At standing height today" value={minutes(today?.standingMinutes)} />
         </div>
 
         <Section title="Desk control" className="order-1 md:order-none">
@@ -245,7 +270,7 @@ export function DashboardPage() {
           )}
         </Section>
 
-        <Section title="My health" className="order-2 md:order-none">
+        <Section title="My health" className="[--d:60ms] order-2 md:order-none">
           <HealthCard state={health} shared={shared} away={away} />
         </Section>
       </div>
@@ -364,7 +389,7 @@ function HealthCard({ state, shared, away }: { state: HealthState; shared: DeskS
               disabled={busy || poweredOff}
               title={poweredOff ? OFF_TEXT : undefined}
               onClick={() => move(mm)}
-              className="px-2 py-2 text-center hover:bg-neutral-50 disabled:opacity-50"
+              className="px-2 py-2 text-center transition duration-150 ease-soft hover:bg-neutral-50 active:not-disabled:scale-[.97] disabled:opacity-50"
             >
               <span className="block text-xs text-neutral-600">{label}</span>
               <span className="block text-sm font-medium tabular-nums">{cm(mm)}</span>
@@ -411,15 +436,6 @@ function HealthCard({ state, shared, away }: { state: HealthState; shared: DeskS
           {moveError && <p className="text-sm text-danger">{moveError}</p>}
         </div>
       )}
-    </div>
-  )
-}
-
-function StatTile({ label, value, className = '' }: { label: string; value?: string; className?: string }) {
-  return (
-    <div className={`card p-4 ${className}`}>
-      <p className="text-xs text-neutral-600">{label}</p>
-      <p className="mt-1 text-xl font-semibold tabular-nums">{value ?? EMPTY}</p>
     </div>
   )
 }
