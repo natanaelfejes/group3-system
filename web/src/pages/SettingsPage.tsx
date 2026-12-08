@@ -50,10 +50,10 @@ function ActivitySettings({ dataAvailable }: { dataAvailable: boolean }) {
           aria-checked={on}
           disabled={!userId}
           onClick={() => saveShareActivity(userId, !on)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-blue-600' : 'bg-neutral-300'}`}
+          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 ease-soft disabled:opacity-50 ${on ? 'bg-blue-600' : 'bg-neutral-300'}`}
         >
           <span
-            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-[white] shadow transition-transform ${on ? 'translate-x-5' : ''}`}
+            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-[white] shadow transition-transform duration-200 ease-soft ${on ? 'translate-x-5' : ''}`}
           />
         </button>
       </label>
@@ -165,7 +165,7 @@ function YourData() {
   }
 
   return (
-    <Section title="Your data">
+    <Section title="Your data" className="fade-in">
       <p className="mb-3 text-sm text-neutral-600">Deletes your height history and reminder history. Your stats and adapted reminder start over. Presets, routines, account and desk stay.</p>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn" onClick={download}>
