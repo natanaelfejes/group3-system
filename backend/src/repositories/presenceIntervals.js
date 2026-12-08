@@ -40,7 +40,7 @@ export const getIntervalsMany = (userIds, fromMs, toMs, db = pool) =>
 
 // One multi-row upsert: an interval already stored with the same start (a checkpoint) gets the later end.
 // Returns the number written, or null when the table is missing.
-export const insertIntervals = (list, db = pool) => {
+export const insertIntervals = async (list, db = pool) => {
   const latest = new Map(); // one row per (user, start): Postgres cannot update a row twice in one statement
   for (const i of list) {
     const key = `${i.userId}|${i.a}`;
