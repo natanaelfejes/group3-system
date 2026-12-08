@@ -77,3 +77,11 @@ export function SettingsIcon() {
     </Icon>
   )
 }
+
+export function StatsIcon() {
+  return (
+    <Icon>
+      <path d="M5 20V11M12 20V4M19 20v-6" />
+    </Icon>
+  )
+}

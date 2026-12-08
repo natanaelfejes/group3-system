@@ -4,6 +4,12 @@
    setting and ignore the light/dark switch in Settings. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --color-attention: oklch(54% 0.15 58); /* a desk needs someone to look */
+  --color-danger: oklch(52% 0.2 27); /* your action failed, or destroys something */
+}
+
 @layer base {
   body {
     @apply bg-neutral-100 text-neutral-900 antialiased;
@@ -15,6 +21,19 @@
    * when dark mode is on. White turns dark grey, light greys turn dark, and dark greys turn light.
    * If you build new things with white and neutral colours, they work in dark mode automatically.
    */
+  /* One visible keyboard focus style for everything clickable */
+  :focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+
+  /* Soft colour changes on hover, focus and toggles */
+  a, button, input, select, textarea, summary, tbody > tr {
+    transition-property: color, background-color, border-color, box-shadow, outline-color;
+    transition-duration: 150ms;
+    transition-timing-function: var(--ease-soft);
+  }
+
   .dark {
     color-scheme: dark; /* makes the browser's own inputs, dropdowns and scrollbars dark too */
     --color-white: oklch(21% 0 0); /* used for the cards */
@@ -28,36 +47,80 @@
     --color-neutral-700: oklch(82% 0 0);
     --color-neutral-800: oklch(88% 0 0);
     --color-neutral-900: oklch(96% 0 0); /* used for the text */
+    --color-attention: oklch(80% 0.15 70);
+    --color-danger: oklch(72% 0.17 25);
   }
 }
 
 /* Our own classes
    If the same style is used in a lot of places, make a class for it here. */
 @layer components {
-  /* The white box with a border, used for the sidebar, the dashboard tiles and so on */
   .card {
     @apply rounded-xl border border-neutral-200 bg-white;
+    animation: rise 280ms var(--ease-soft) var(--d, 0ms) backwards;
   }
 
-  /* The small grey title in capitals at the top of a box, like "DESK CONTROL" */
+  /* The small grey title at the top of a box, like "Desk control" */
   .section-title {
-    @apply text-xs font-medium tracking-wider text-neutral-600 uppercase;
+    @apply text-sm font-semibold text-neutral-600;
   }
 
-  /* The small rounded grey label, like "Desk 14 · Connected" */
-  .badge {
-    @apply rounded-full bg-neutral-200 px-3 py-1 text-xs;
-  }
-
-  /* Buttons. .btn is the white one with a border (like "▲ Up"), .btn-primary is the dark one (like "Save routine") */
   .btn {
-    @apply rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm hover:bg-neutral-50;
+    @apply rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm transition duration-150 ease-soft hover:bg-neutral-50 active:not-disabled:scale-[.97];
   }
+  /* text-[white], not text-white: white is swapped to a dark colour in dark mode, these buttons' text must stay light */
   .btn-primary {
-    @apply rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700;
+    @apply rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-[white] transition duration-150 ease-soft hover:bg-blue-700 active:not-disabled:scale-[.97] disabled:opacity-50;
+  }
+  .btn:disabled {
+    @apply opacity-50;
   }
 
-  /* Labels and input boxes in forms */
+  .btn-danger {
+    @apply rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-[white] transition duration-150 hover:bg-red-800 active:not-disabled:scale-[.97] disabled:opacity-50;
+  }
+
+  /* A coloured dot plus a word. Grey is the default; each colour has one meaning. */
+  .status {
+    @apply inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap;
+  }
+  .status::before {
+    content: '';
+    @apply size-2 shrink-0 rounded-full bg-current;
+  }
+  .status-attention {
+    @apply text-attention;
+  }
+  .status-off {
+    @apply text-neutral-600;
+  }
+  .status-off::before {
+    @apply bg-transparent ring-[1.5px] ring-current ring-inset;
+  }
+  /* Only for a box that is itself the problem. */
+  .tint-attention {
+    @apply border-attention/45;
+    background-color: color-mix(in oklab, var(--color-attention) 6%, var(--color-white));
+  }
+  .tint-danger {
+    @apply border-danger/35;
+    background-color: color-mix(in oklab, var(--color-danger) 6%, var(--color-white));
+  }
+
+  .segmented {
+    @apply inline-flex rounded-lg bg-neutral-100 p-0.5;
+  }
+  .segmented > button {
+    @apply rounded-md px-3 py-1.5 text-sm text-neutral-600;
+  }
+  .segmented > button[aria-pressed='true'] {
+    @apply bg-white font-medium text-neutral-900 shadow-sm;
+  }
+  /* in dark mode "white" is a dark surface close to the track, so the active segment gets a lighter fill and a ring */
+  .dark .segmented > button[aria-pressed='true'] {
+    @apply bg-neutral-300 ring-1 ring-neutral-400 shadow-none;
+  }
+
   .label {
     @apply mb-1 block text-xs font-medium;
   }
@@ -65,7 +128,6 @@
     @apply w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none;
   }
 
-  /* The links in the menu on the left (computer) */
   .nav-link {
     @apply flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-neutral-600 hover:bg-neutral-100;
   }
@@ -73,11 +135,56 @@
     @apply bg-neutral-200 font-medium text-neutral-900 hover:bg-neutral-200;
   }
 
-  /* The links in the menu at the bottom (phone). The icon is on top and the name under it. */
   .tab-link {
-    @apply flex flex-1 flex-col items-center gap-1 px-1 py-2 text-center text-xs text-neutral-500;
+    @apply flex flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-center text-xs text-neutral-500;
   }
   .tab-link-active {
     @apply font-semibold text-neutral-900;
   }
+}
+
+/* Each class plays once on mount, so a re-render or poll does not restart it. --d is an optional stagger delay. */
+@keyframes rise {
+  from { opacity: 0; translate: 0 8px; }
+}
+@keyframes fade {
+  from { opacity: 0; }
+}
+@keyframes grow-y {
+  from { transform: scaleY(0); }
+}
+@keyframes draw-ring {
+  from { stroke-dasharray: 0 999; }
+}
+@layer utilities {
+  .fade-in { animation: fade 300ms var(--ease-soft) var(--d, 0ms) backwards; }
+  .page-fade { animation: fade 200ms var(--ease-soft); }
+  .grow-y { transform-box: fill-box; transform-origin: bottom; animation: grow-y 400ms var(--ease-soft) var(--d, 0ms) backwards; }
+  .draw-ring { animation: draw-ring 600ms var(--ease-soft) 100ms backwards; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Table rows fade in on mount, staggered by at most 200 ms. Popups: backdrop fades, panel scales in. */
+@layer utilities {
+  tbody > tr { animation: fade 250ms var(--ease-soft) var(--d, 0ms) backwards; }
+  tbody > tr:nth-child(2) { --d: 25ms; }
+  tbody > tr:nth-child(3) { --d: 50ms; }
+  tbody > tr:nth-child(4) { --d: 75ms; }
+  tbody > tr:nth-child(5) { --d: 100ms; }
+  tbody > tr:nth-child(6) { --d: 125ms; }
+  tbody > tr:nth-child(7) { --d: 150ms; }
+  tbody > tr:nth-child(8) { --d: 175ms; }
+  tbody > tr:nth-child(n + 9) { --d: 200ms; }
+  dialog.card[open] { animation: pop 200ms var(--ease-soft); }
+  dialog[open]::backdrop { animation: fade 200ms var(--ease-soft); }
+}
+@keyframes pop {
+  from { opacity: 0; scale: 0.98; }
 }

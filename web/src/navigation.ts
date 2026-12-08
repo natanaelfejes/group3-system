@@ -1,12 +1,13 @@
 import type { ComponentType } from 'react'
 import type { Role, User } from './auth.ts'
-import { DashboardIcon, DesksIcon, PresetsRoutinesIcon, SettingsIcon, UsersIcon } from './components/icons.tsx'
+import { DashboardIcon, DesksIcon, PresetsRoutinesIcon, SettingsIcon, StatsIcon, UsersIcon } from './components/icons.tsx'
 import { AdminDesksPage } from './pages/admin/AdminDesksPage.tsx'
 import { UsersPage } from './pages/admin/UsersPage.tsx'
 import { DashboardPage } from './pages/DashboardPage.tsx'
 import { MaintenanceDesksPage } from './pages/maintenance/MaintenanceDesksPage.tsx'
 import { PresetsRoutinesPage } from './pages/PresetsRoutinesPage.tsx'
 import { SettingsPage } from './pages/SettingsPage.tsx'
+import { StatsPage } from './pages/StatsPage.tsx'
 import {MaintenanceDeskPage} from "./pages/maintenance/MaintenanceDeskPage.tsx";
 
 // Every page gets the logged-in user, so it knows whose data to load
@@ -34,7 +35,8 @@ function forAllRoles(component: PageComponent): Record<Role, PageComponent> {
 
 const PAGES: PageConfig[] = [
   { path: '/dashboard', label: 'Dashboard', icon: DashboardIcon, views: forAllRoles(DashboardPage), isTopLevel: true, isIndex: true },
-  { path: '/presets', label: 'Presets & routines', icon: PresetsRoutinesIcon, views: forAllRoles(PresetsRoutinesPage), isTopLevel: true, isIndex: false },
+  { path: '/stats', label: 'Stats', icon: StatsIcon, views: forAllRoles(StatsPage), isTopLevel: true, isIndex: false },
+  { path: '/presets', label: 'Presets', icon: PresetsRoutinesIcon, views: forAllRoles(PresetsRoutinesPage), isTopLevel: true, isIndex: false },
   { path: '/users', label: 'Users', icon: UsersIcon, views: { admin: UsersPage }, isTopLevel: true, isIndex: false },
   { path: '/desks', label: 'Desks', icon: DesksIcon, views: { admin: AdminDesksPage, maintenance_worker: MaintenanceDesksPage }, isTopLevel: true, isIndex: false},
   { path: '/desk/:id', label: 'Desk', icon: DesksIcon, views: { maintenance_worker: MaintenanceDeskPage}, isTopLevel: false, isIndex: false},

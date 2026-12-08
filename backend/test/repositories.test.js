@@ -320,6 +320,19 @@ dbTest('health: record, list newest first, filter by time', async () => {
   await assert.rejects(health.recordPosition(amy.user_id, 'lying', db), CHECK_FAILED);
 });
 
+dbTest('health: height_mm is stored, an out-of-range height is stored as null, heights are listed newest first', async () => {
+  const amy = await addUser();
+  await health.recordPositionAt(amy.user_id, 'sitting', '2026-11-01T08:00Z', 742.4, db);
+  await health.recordPositionAt(amy.user_id, 'standing', '2026-11-01T09:00Z', 1105, db);
+  await health.recordPositionAt(amy.user_id, 'sitting', '2026-11-01T10:00Z', 99999, db); // the column would refuse it
+  await health.recordPositionAt(amy.user_id, 'standing', '2026-11-01T11:00Z', undefined, db); // no height
+  assert.deepEqual((await health.getHealthByUser(amy.user_id, {}, db)).map((r) => r.height_mm), [null, null, 1105, 742]);
+  assert.deepEqual(await health.getRecentHeights(amy.user_id, 50, db).then((r) => r.map((x) => x.height_mm)), [1105, 742]);
+  assert.equal((await health.getRecentHeights(amy.user_id, 1, db)).length, 1);
+  assert.deepEqual((await health.getHeightsSince(amy.user_id, '2026-11-01T08:30Z', db)).map(({ position, height_mm }) => ({ position, height_mm })), [{ position: 'standing', height_mm: 1105 }]);
+  await assert.rejects(db.query(`insert into health (user_id, position, height_mm) values ($1, 'sitting', 1500)`, [amy.user_id]), CHECK_FAILED);
+});
+
 // ===== errors =====
 
 dbTest('errors: log, list newest first with a limit, per desk, delete, removed with the desk', async () => {
@@ -340,4 +353,27 @@ dbTest('errors: log, list newest first with a limit, per desk, delete, removed w
   assert.equal(await errors.deleteError(logged.error_id, db), true);
   await desks.deleteDesk(d1.desk_id, db);
   assert.deepEqual((await errors.getAllErrors({}, db)).map((e) => e.description), ['other desk']);
+});
+
+dbTest('health: before the height migration recordPositionAt retries without height_mm and warns once', async () => {
+  const old = new pg.Pool({ connectionString: DB_URL, options: '-c search_path=repo_old_test', max: 1 });
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (m) => warnings.push(m);
+  try {
+    await db.query('drop schema if exists repo_old_test cascade; create schema repo_old_test');
+    await old.query("create table health (user_id uuid not null, position text not null, recorded_at timestamptz not null default now())");
+    const id = '99999999-9999-4999-8999-999999999991';
+    const a = await health.recordPositionAt(id, 'sitting', '2026-11-01T08:00Z', 742, old);
+    await health.recordPositionAt(id, 'standing', '2026-11-01T09:00Z', 1105, old);
+    assert.equal(a.position, 'sitting');
+    assert.equal((await old.query('select count(*)::int as n from health')).rows[0].n, 2);
+    assert.equal(warnings.length, 1);
+    // another error is not swallowed
+    await assert.rejects(health.recordPositionAt(id, 'sitting', 'not a date', 700, old), { code: '22007' });
+  } finally {
+    console.warn = warn;
+    await old.end();
+    await db.query('drop schema if exists repo_old_test cascade');
+  }
 });
