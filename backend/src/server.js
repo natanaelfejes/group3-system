@@ -101,7 +101,7 @@ if (adminApi) {
   app.use('/api', usersRouter);
 }
 
-app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk, presence }));
+app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk }));
 
 app.use('/api', insightsRouter(monitor, { adminApi, atDesk }));
 
@@ -113,8 +113,6 @@ app.use((_req, res) => {
 });
 
 // ===== Error handling =====
-// IMPORTANT: every error thrown in the routes ends up here.
-// We turn it into a JSON error with the right status code.
 app.use((err, _req, res, _next) => {
   if (err instanceof RangeError || err.type === 'entity.parse.failed') {
     // 400 = bad desk id, bad position, or broken JSON
@@ -137,11 +135,7 @@ app.use((err, _req, res, _next) => {
 // ===== Start the server =====
 app.listen(config.server.port, config.server.host, (error) => {
   if (error) {
-    // IMPORTANT: "fail fast" = if the server can't start, stop right away instead of
-    // running half-broken. We print a clear reason first, so it's easy to fix. Common ones:
-    //   EADDRINUSE    = something else already uses this port (change PORT in .env)
-    //   EADDRNOTAVAIL = HOST in .env is not an address of this computer
-    // process.exit(1) stops the program; 1 means "ended with an error" (0 would mean success).
+    // EADDRINUSE: the port is taken (change PORT in .env). EADDRNOTAVAIL: HOST in .env is not an address of this computer.
     console.error(`Could not start the API on ${config.server.host}:${config.server.port}: ${error.message}`);
     process.exit(1);
   }

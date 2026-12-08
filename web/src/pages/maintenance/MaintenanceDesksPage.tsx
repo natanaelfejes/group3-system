@@ -4,14 +4,12 @@ import {StatusTile} from "../../components/StatusTile.tsx";
 import {Section} from "../../components/Section.tsx";
 import {ListTable} from "../../components/ListTable.tsx";
 import Desk from "../../../Model/Desk.ts"
-import {useNavigate} from "react-router";
+import {Link} from "react-router";
 import {NeedsAttention} from "./components/NeedsAttention.tsx";
-import {deskStatus, getDesks} from "../../api.ts";
+import {deskStatus, getDesks, openErrors} from "../../api.ts";
 
 // This is the Desks page maintenance sees
 export function MaintenanceDesksPage() {
-
-    const navigate = useNavigate();
 
     const [allDesks, setAllDesks] = useState<Desk[] | null>(null);
     const [loadFailed, setLoadFailed] = useState<boolean>(false);
@@ -20,14 +18,14 @@ export function MaintenanceDesksPage() {
     useEffect(() => {
         getDesks()
             .then((desks) => setAllDesks(desks.map((desk) => {
-                const newestError = desk.lastErrors?.[0];
+                const newestError = openErrors(desk)[0];
                 return new Desk(desk.id, desk.config.name, deskStatus(desk), newestError ? String(newestError.errorCode) : "", desk.usage.activationsCounter);
             })))
             .catch(() => setLoadFailed(true));
     }, []);
 
     if (!allDesks) {
-        return <p className="text-sm text-neutral-500">{loadFailed ? "Could not load the desks." : "Loading..."}</p>;
+        return <p className={`text-sm ${loadFailed ? "text-danger" : "text-neutral-600"}`}>{loadFailed ? "Could not load the desks." : "Loading..."}</p>;
     }
 
     const allDesksCategories = new Map<string, number>([["All", allDesks.length]]);
@@ -44,9 +42,7 @@ export function MaintenanceDesksPage() {
 
         const link: string = "/desk/" + encodeURIComponent(item.Id);
         return (
-            <button onClick={() => navigate(link)} type="button" className="inline-flex h-[60px] w-[123px] items-center justify-center gap-2 rounded-[9px]  font-medium transition-colors hover:bg-[#d6d6d6] hover:text-[#1A1A1A]">
-                View <span aria-hidden="true">→</span>
-            </button>
+            <Link to={link} className="text-sm text-blue-600 hover:underline">View ›</Link>
         )
     }
 
@@ -57,18 +53,19 @@ export function MaintenanceDesksPage() {
         </div>
         <NeedsAttention />
         <div className="h-full flex-col justify-between">
-            <div className="grid grid-cols-1 gap-4 md:col-span-2 md:grid-cols-[repeat(var(--columns),minmax(0,1fr))]"
+            <div className="grid grid-cols-[repeat(var(--columns),minmax(0,1fr))] gap-2 md:col-span-2 md:gap-4"
                  style={{
                      "--columns": allDesksCategories.size
                  } as React.CSSProperties}>
                 {Array.from(allDesksCategories.entries()).map(([status, count]) => (
-                    <StatusTile key={status} label={status} value={count.toString()} />
+                    <StatusTile className="max-md:p-3" key={status} label={{Error: "Needs attention", Ok: "OK", Offline: "Off"}[status] ?? status} value={count.toString()} />
                 ))}
             </div>
 
-            <Section title="DeskList" className=" md:col-span-2 md:block md:mt-5.5" action={<input id="desk_search" name="desk_search" type="text" className="input" placeholder="Search desk" value={search} onChange={(e) => setSearch(e.target.value)} />}>
+            <Section title="All desks" className="mt-4 md:col-span-2 md:block md:mt-5.5" action={<input id="desk_search" name="desk_search" type="text" className="input" placeholder="Search desk" value={search} onChange={(e) => setSearch(e.target.value)} />}>
                 <ListTable<Desk> listItems={shownDesks} tableHeaders={allDesks.length != 0 ? Object.keys(allDesks[0]): []}
-                                 actionElement={toggleDeskAction}
+                                 headerLabels={{Id: "ID", LastError: "Last error"}} numericColumns={["Activations"]} hideOnMobile={["Id", "LastError", "Activations"]}
+                                 actionElement={toggleDeskAction} rowKey={(desk) => desk.Id}
                 />
             </Section>
         </div>

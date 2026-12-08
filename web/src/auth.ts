@@ -24,9 +24,13 @@ export function startGoogleLogin() {
 
 // Asks the backend who is logged in (from the session cookie). Returns null if nobody is.
 // It has to return the users table row (user_id, name, email, role, created_at).
+export class NoAccountError extends Error {}
+
 export async function fetchCurrentUser(): Promise<User | null> {
   const response = await fetch('/api/auth/me')
-  if (response.status === 401 || response.status === 403) return null
+  if (response.status === 401) return null
+  // 403: signed in with Google, but no HeightHub account
+  if (response.status === 403) throw new NoAccountError()
   if (!response.ok) throw new Error(`/api/auth/me answered ${response.status}`)
   const user = await response.json()
   return user && typeof user.user_id === 'string' && isRole(user.role) ? user : null
@@ -51,7 +55,7 @@ export async function devLogin(role: Role): Promise<User> {
   }
   return {
     user_id: `demo-${role}`,
-    name: '(username)',
+    name: `Demo ${ROLE_LABELS[role].toLowerCase()}`,
     email: `${role}@example.com`,
     role,
     created_at: new Date().toISOString(),

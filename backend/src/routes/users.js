@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { forgetUser } from './health.js';
-import { UUID } from '../repositories/helpers.js';
+import { transaction, UUID } from '../repositories/helpers.js';
 
 // ===== User admin endpoints: /api/users and /api/db/desks =====
 // Only mounted when ENABLE_USER_ADMIN_API=1 (see server.js). There is no authentication yet.
@@ -24,22 +24,7 @@ const USER_SQL = `select u.user_id, u.name, u.email, u.role, u.created_at,
   (select d.desk_id from desks d where d.user_id = u.user_id order by d.desk_id limit 1) as desk_id
   from users u`;
 
-// Runs fn(client) inside one transaction.
-async function tx(fn) {
-  const client = await pool.connect();
-  let broken = null;
-  try {
-    await client.query('begin');
-    const result = await fn(client);
-    await client.query('commit');
-    return result;
-  } catch (err) {
-    await client.query('rollback').catch((rollbackErr) => (broken = rollbackErr));
-    throw err;
-  } finally {
-    client.release(broken ?? undefined); // an error here makes the pool drop the connection
-  }
-}
+const tx = (fn) => transaction(pool, fn);
 
 const getUser = async (client, userId) => (await client.query(`${USER_SQL} where u.user_id = $1`, [userId])).rows[0];
 
@@ -112,6 +97,10 @@ usersRouter.post('/users', async (req, res, next) => {
     });
     res.status(201).json(user);
   } catch (err) {
+    // On Supabase users.user_id references auth.users, so a made-up id is refused. An account needs a Google sign-in first.
+    if (err.code === '23503') {
+      return next(new HttpError(409, 'People get an account when they first sign in with Google'));
+    }
     next(err);
   }
 });

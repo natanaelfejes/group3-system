@@ -35,7 +35,7 @@ export function forgetUser(userId) {
 }
 
 
-export function healthRouter(monitor, config, { adminApi = false, atDesk = null, presence = null } = {}) {
+export function healthRouter(monitor, config, { adminApi = false, atDesk = null } = {}) {
   const router = Router();
   async function personalSitMin(userId, now) {
     const hit = sitLimits.get(userId);
@@ -64,8 +64,8 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null,
 
   // One row per desk: when it last moved. Not meant as anonymous: a desk belongs to one person (desks.user_id is
   // unique), so this is personal data. Because there is no auth yet it is only served when ENABLE_USER_ADMIN_API=1
-  // (the same switch as the users admin routes), otherwise 404. A desk whose person does not share activity
-  // (no presence entry) gets lastMovedMinutesAgo null, so opting out hides the desk's movement too. TODO: put it behind the admin role.
+  // (the same switch as the users admin routes), otherwise 404. Movement is shown for every desk, also when the person
+  // does not share activity (the Pico and the desk map need it). TODO: put it behind the admin role.
   router.get('/activity', async (_req, res) => {
     if (!adminApi) return res.status(404).json({ error: 'Not found' });
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
@@ -73,10 +73,9 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null,
       const now = Date.now();
       const moved = monitor.lastMovedByMac();
       const desks = (await getAllDesks()).filter((d) => d.mac_address);
-      const sharing = new Set((presence?.all() ?? []).map(([userId]) => userId));
       res.json(
         desks.map((d) => {
-          const at = d.user_id && !sharing.has(d.user_id) ? null : (moved.get(d.mac_address) ?? null);
+          const at = moved.get(d.mac_address) ?? null;
           return { deskId: d.mac_address, manufacturer: d.manufacturer, lastMovedMinutesAgo: at === null ? null : Math.floor((now - at) / 60_000) };
         }),
       );
@@ -87,7 +86,7 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null,
   });
 
   router.get('/:userId', async (req, res) => {
-    const { userId } = req.params;
+    const userId = String(req.params.userId).toLowerCase();
     if (!UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
