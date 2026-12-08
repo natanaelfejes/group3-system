@@ -101,7 +101,7 @@ if (adminApi) {
   app.use('/api', usersRouter);
 }
 
-app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk, presence }));
+app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk }));
 
 app.use('/api', insightsRouter(monitor, { adminApi, atDesk }));
 
