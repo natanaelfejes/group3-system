@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { forgetUser } from './health.js';
 import { transaction, UUID } from '../repositories/helpers.js';
+import { deleteLoginAccount } from '../services/supabaseAdmin.js';
 
 // ===== User admin endpoints: /api/users and /api/db/desks =====
 // Only mounted when ENABLE_USER_ADMIN_API=1 (see server.js). There is no authentication yet.
@@ -155,6 +156,14 @@ usersRouter.delete('/users/:user_id', async (req, res, next) => {
     monitor?.forget(userId);
     presence?.remove(userId);
     atDesk?.forget(userId);
+    // Last, the Google login account in Supabase (auth.users). Without this it stays behind: the person can still sign
+    // in with Google, gets no HeightHub account and can never sign up again. Their data is already gone at this point.
+    try {
+      await deleteLoginAccount(userId);
+    } catch (err) {
+      console.error(`Login account delete error for user ${userId}: ${err.message || err.code}`);
+      throw new HttpError(502, 'User deleted, but their Google login could not be removed. Remove it in Supabase (Authentication > Users).');
+    }
     res.status(204).end();
   } catch (err) {
     next(err);

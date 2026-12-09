@@ -23,6 +23,7 @@ import { configFromEnv } from './services/healthLogic.js';
 import { getAllDesks } from './repositories/desks.js';
 import { getLastHealth, recordPositionAt } from './repositories/health.js';
 import { getDeskState } from './services/deskSimulatorClient.js';
+import { supabaseAdmin } from './services/supabaseAdmin.js';
 
 ///!! Important
 ///   The requireAuth() method has to be added to all routes that require auth.
@@ -99,6 +100,7 @@ if (adminApi) {
   app.use('/api', userDataRouter({ monitor, presence, atDesk }));
   Object.assign(app.locals, { monitor, presence, atDesk }); // usersRouter DELETE clears them
   app.use('/api', usersRouter);
+  if (!supabaseAdmin) console.warn('SUPABASE_SERVICE_ROLE_KEY is not set: deleting a user keeps their Google login account.');
 }
 
 app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk }));

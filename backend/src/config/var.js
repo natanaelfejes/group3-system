@@ -13,6 +13,7 @@ export const config = Object.freeze({
     supaBase: {
         url: process.env.SUPABASE_URL,
         publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY,
+        serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
     },
     env: {
         isProduction: process.env.PRODUCTION === 'true', // the string "false" would otherwise count as true
