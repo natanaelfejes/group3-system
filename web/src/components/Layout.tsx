@@ -23,7 +23,7 @@ function DeskNotice({ userId }: { userId: string }) {
     <div role="note" className="flex flex-wrap items-center gap-3 border-b border-neutral-200 px-4 py-3 text-sm md:px-6">
       <span className="flex-1">{DESK_NOTICE}</span>
       {canDetectLock && (
-        <button type="button" className="btn" onClick={() => askLockDetection()}>
+        <button type="button" className="btn" onClick={() => askLockDetection().finally(close)}>
           Allow lock detection
         </button>
       )}
