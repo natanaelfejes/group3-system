@@ -161,7 +161,7 @@ usersRouter.delete('/users/:user_id', async (req, res, next) => {
     try {
       await deleteLoginAccount(userId);
     } catch (err) {
-      console.error(`Login account delete error: ${err.message || err.code}`);
+      console.error(`Login account delete error for user ${userId}: ${err.message || err.code}`);
       throw new HttpError(502, 'User deleted, but their Google login could not be removed. Remove it in Supabase (Authentication > Users).');
     }
     res.status(204).end();
