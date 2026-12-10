@@ -141,7 +141,7 @@ dbTest("Export gives a full attachment, delete needs a confirm body, and deletin
   }],
   ['deleting a user forgets the cached limit and bout: the same sitting bout starts over with the old rules', async () => {
     await events(CACHED, 40, 12, 0);
-    const since = new Date(Date.now() - 50 * MIN).toISOString();
+    const since = new Date(Date.now() - 65 * MIN).toISOString(); // longer than the longest candidate limit (60), so whichever arm is drawn the reminder is due
     const sit = () => db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', $2)`, [CACHED, since]);
     await sit();
     const url = await api();
@@ -158,7 +158,7 @@ dbTest("Export gives a full attachment, delete needs a confirm body, and deletin
     };
     await makeUser();
     await events(DROPPED, 40, 12, 0);
-    const since = new Date(Date.now() - 50 * MIN).toISOString();
+    const since = new Date(Date.now() - 65 * MIN).toISOString(); // longer than the longest candidate limit (60), so whichever arm is drawn the reminder is due
     const sit = () => db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', $2)`, [DROPPED, since]);
     await sit();
     const url = await api();

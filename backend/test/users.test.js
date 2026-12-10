@@ -548,9 +548,8 @@ test("Without a database, routes check input first (400), then answer 503, and g
     assert.equal((await head(await urlApi({}), U(1))).status, 404);
   }],
   ['without DATABASE_URL the functions say the database is not configured', async () => {
-    if (process.env.DATABASE_URL) return; // these checks only mean something without a database
     await assert.rejects(users.getAllUsers(), /Database not configured/);
     await assert.rejects(presets.createPreset({ user_id: MISSING, position_name: 'Sit', value: 70 }), /Database not configured/);
-  }],
-], { skipDb: !!SKIP }));
+  }, true],
+], { skipDb: !!process.env.DATABASE_URL })); // the last case only means something without a database, so it is skipped when one is set
 
