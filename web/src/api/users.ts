@@ -16,7 +16,7 @@ export class ApiError extends Error {
 }
 
 // Sends one request and gives back the JSON. The backend sends errors as {"error": "..."}.
-async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+export async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response
   try {
     res = await fetch(url, {

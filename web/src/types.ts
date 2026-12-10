@@ -27,12 +27,12 @@ export type Preset = {
   preset_id: string
   user_id: string
   position_name: string
-  // The height in cm. Has to be between 50 and 160 (see PRESET_HEIGHT below).
+  // The height in cm, within PRESET_HEIGHT below.
   value: number
 }
 
-// The lowest and highest height a preset can have. The database checks the same thing.
-export const PRESET_HEIGHT = { min: 50, max: 160 }
+// The lowest and highest height a preset can have: the desk range (680-1320 mm), checked by the backend. The database allows 50-160.
+export const PRESET_HEIGHT = { min: 68, max: 132 }
 
 // The routines table.
 export type Routine = {
