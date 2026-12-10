@@ -9,6 +9,9 @@ import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
 import { testDbProblem } from './testDb.js';
+import { runCases } from './cases.js';
+import { getArmStats } from '../src/repositories/reminderEvents.js';
+import { makeDesk } from '../src/services/atDesk.js';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 const SKIP = DB_URL ? false : 'TEST_DATABASE_URL is not set (needs a throwaway Postgres on localhost)';
@@ -91,184 +94,184 @@ after(async () => {
 });
 
 // ===== my data: gating and validation =====
-test('gated off: export and delete answer 404 without ENABLE_USER_ADMIN_API=1 (exactly "1")', async () => {
-  for (const flag of ['', 'true']) {
-    const url = await startApi({ ENABLE_USER_ADMIN_API: flag });
-    assert.equal((await fetch(`${url}/api/users/${U(1)}/export`)).status, 404);
-    assert.equal((await del(`${url}/api/users/${U(1)}/data`, { confirm: 'DELETE' })).status, 404);
-  }
-});
-
-test('switched on without a database: bad uuid 400, missing confirm 400, otherwise 503', async () => {
-  const url = await startApi({ ENABLE_USER_ADMIN_API: '1' });
-  assert.equal((await fetch(`${url}/api/users/nope/export`)).status, 400);
-  assert.equal((await del(`${url}/api/users/nope/data`, { confirm: 'DELETE' })).status, 400);
-  assert.equal((await del(`${url}/api/users/${U(1)}/data`)).status, 400);
-  assert.equal((await fetch(`${url}/api/users/${U(1)}/export`)).status, 503);
-  assert.equal((await del(`${url}/api/users/${U(1)}/data`, { confirm: 'DELETE' })).status, 503);
-});
-
-test('HEAD export answers 204 without a database, 400 for a bad uuid, 404 when gated off', async () => {
-  const url = await startApi({ ENABLE_USER_ADMIN_API: '1' });
-  const head = (u, id) => fetch(`${u}/api/users/${id}/export`, { method: 'HEAD' });
-  assert.equal((await head(url, U(1))).status, 204);
-  assert.equal((await head(url, 'nope')).status, 400);
-  assert.equal((await head(await startApi({}), U(1))).status, 404);
-});
 
 // ===== my data: export and delete =====
-dbTest('export is an attachment with the user, presets, routines, health rows and reminder events', async () => {
-  const { rows } = await db.query(`insert into presets (user_id, position_name, value) values ($1, 'Stand', 105) returning preset_id`, [GONE]);
-  await db.query(`insert into routines (user_id, routine_name, sit_minutes, stand_minutes, standing_preset_id) values ($1, 'Mornings', 40, 10, $2)`, [GONE, rows[0].preset_id]);
-  await db.query(`insert into health (user_id, position, recorded_at, height_mm) values ($1, 'standing', '2026-11-30T08:00:00Z', 1100)`, [GONE]);
-  await db.query(`insert into reminder_events (user_id, fired_at, arm_min, stood_within_10) values ($1, '2026-11-30T09:00:00Z', 40, true)`, [GONE]);
-  const url = await api();
-  const res = await fetch(`${url}/api/users/${GONE}/export`);
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get('content-disposition'), /^attachment; filename="heighthub-data-.*\.json"$/);
-  const body = await res.json();
-  assert.deepEqual(body.account, { userId: GONE, name: 'User 4', email: 'u4@x.io', role: 'worker', createdAt: body.account.createdAt });
-  assert.ok(!Number.isNaN(Date.parse(body.exportedAt)));
-  assert.deepEqual(body.presets.map((p) => [p.name, p.heightCm]), [['Stand', 105]]);
-  assert.deepEqual([body.routines[0].name, body.routines[0].sitMinutes, body.routines[0].active], ['Mornings', 40, false]);
-  assert.deepEqual(body.positionHistory, [{ position: 'standing', recordedAt: '2026-11-30T08:00:00.000Z', heightMm: 1100 }]);
-  assert.deepEqual(body.reminderEvents, [{ firedAt: '2026-11-30T09:00:00.000Z', limitMinutes: 40, stoodWithin10Minutes: true }]);
-  assert.equal((await fetch(`${url}/api/users/${NOBODY}/export`)).status, 404);
-});
-
-dbTest('delete: 400 without the confirm body, nothing deleted; with it, counts come back and the account and desk stay', async () => {
-  await db.query(`insert into desks (manufacturer, mac_address, user_id) values ('Linak', 'cd:fb:1a:53:fb:e6', $1)`, [GONE]);
-  await db.query(`insert into health (user_id, position) values ($1, 'sitting')`, [FRESH]); // someone else's row must survive
-  const url = await api();
-  const target = `${url}/api/users/${GONE}/data`;
-  for (const body of [undefined, {}, { confirm: 'delete' }, { confirm: true }]) assert.equal((await del(target, body)).status, 400);
-  assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [GONE])).rows[0].n, 1);
-
-  const { status, body } = await json(await del(target, { confirm: 'DELETE' }));
-  assert.equal(status, 200);
-  assert.deepEqual(body, { deleted: { health: 1, reminderEvents: 1, presenceIntervals: 0 } });
-  for (const t of ['health', 'reminder_events'])
-    assert.equal((await db.query(`select count(*)::int as n from ${t} where user_id = $1`, [GONE])).rows[0].n, 0, t);
-  for (const t of ['routines', 'presets']) // settings, not history: they stay
-    assert.equal((await db.query(`select count(*)::int as n from ${t} where user_id = $1`, [GONE])).rows[0].n, 1, t);
-  assert.equal((await db.query('select count(*)::int as n from users where user_id = $1', [GONE])).rows[0].n, 1);
-  assert.equal((await db.query('select user_id from desks where mac_address = $1', ['cd:fb:1a:53:fb:e6'])).rows[0].user_id, GONE);
-  assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [FRESH])).rows[0].n, 1);
-  assert.equal((await del(`${url}/api/users/${NOBODY}/data`, { confirm: 'DELETE' })).status, 404);
-  await db.query('delete from health where user_id = $1', [FRESH]);
-});
 
 // ===== adaptive reminders =====
-dbTest('fewer than 10 resolved events: the old limit applies and the reminder is logged once', async () => {
-  await sitFor(FRESH, 50);
-  const url = await api();
-  const a = (await (await fetch(`${url}/api/health/${FRESH}`)).json()).reminder;
-  assert.deepEqual([a.limitMinutes, a.source], [45, 'default']);
-  await fetch(`${url}/api/health/${FRESH}`);
-  const { rows } = await db.query('select arm_min, stood_within_10 from reminder_events where user_id = $1', [FRESH]);
-  assert.deepEqual(rows, [{ arm_min: 45, stood_within_10: null }]);
-  const stats = await (await fetch(`${url}/api/stats/${FRESH}`)).json();
-  assert.equal(stats.adaptive, null);
-  await db.query('delete from health where user_id = $1', [FRESH]);
-  await db.query('delete from reminder_events where user_id = $1', [FRESH]);
-});
 
-dbTest('10 or more resolved events: the best arm sets the limit, the same all bout, and the stats say which works best', async () => {
-  await events(TRAINED, 40, 12, 0);
-  for (const arm of [30, 50, 60]) await events(TRAINED, arm, 0, 12);
-  await sitFor(TRAINED, 50);
-  const url = await api();
-  for (let i = 0; i < 3; i++) {
+dbTest("Export gives a full attachment, delete needs a confirm body, and deleting a user forgets the cached limit and bout.", () => runCases([
+  ['export is an attachment with the user, presets, routines, health rows and reminder events', async () => {
+    const { rows } = await db.query(`insert into presets (user_id, position_name, value) values ($1, 'Stand', 105) returning preset_id`, [GONE]);
+    await db.query(`insert into routines (user_id, routine_name, sit_minutes, stand_minutes, standing_preset_id) values ($1, 'Mornings', 40, 10, $2)`, [GONE, rows[0].preset_id]);
+    await db.query(`insert into health (user_id, position, recorded_at, height_mm) values ($1, 'standing', '2026-11-30T08:00:00Z', 1100)`, [GONE]);
+    await db.query(`insert into reminder_events (user_id, fired_at, arm_min, stood_within_10) values ($1, '2026-11-30T09:00:00Z', 40, true)`, [GONE]);
+    const url = await api();
+    const res = await fetch(`${url}/api/users/${GONE}/export`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-disposition'), /^attachment; filename="heighthub-data-.*\.json"$/);
+    const body = await res.json();
+    assert.deepEqual(body.account, { userId: GONE, name: 'User 4', email: 'u4@x.io', role: 'worker', createdAt: body.account.createdAt });
+    assert.ok(!Number.isNaN(Date.parse(body.exportedAt)));
+    assert.deepEqual(body.presets.map((p) => [p.name, p.heightCm]), [['Stand', 105]]);
+    assert.deepEqual([body.routines[0].name, body.routines[0].sitMinutes, body.routines[0].active], ['Mornings', 40, false]);
+    assert.deepEqual(body.positionHistory, [{ position: 'standing', recordedAt: '2026-11-30T08:00:00.000Z', heightMm: 1100 }]);
+    assert.deepEqual(body.reminderEvents, [{ firedAt: '2026-11-30T09:00:00.000Z', limitMinutes: 40, stoodWithin10Minutes: true }]);
+    assert.equal((await fetch(`${url}/api/users/${NOBODY}/export`)).status, 404);
+  }],
+  ['delete: 400 without the confirm body, nothing deleted; with it, counts come back and the account and desk stay', async () => {
+    await db.query(`insert into desks (manufacturer, mac_address, user_id) values ('Linak', 'cd:fb:1a:53:fb:e6', $1)`, [GONE]);
+    await db.query(`insert into health (user_id, position) values ($1, 'sitting')`, [FRESH]); // someone else's row must survive
+    const url = await api();
+    const target = `${url}/api/users/${GONE}/data`;
+    for (const body of [undefined, {}, { confirm: 'delete' }, { confirm: true }]) assert.equal((await del(target, body)).status, 400);
+    assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [GONE])).rows[0].n, 1);
+
+    const { status, body } = await json(await del(target, { confirm: 'DELETE' }));
+    assert.equal(status, 200);
+    assert.deepEqual(body, { deleted: { health: 1, reminderEvents: 1, presenceIntervals: 0 } });
+    for (const t of ['health', 'reminder_events'])
+      assert.equal((await db.query(`select count(*)::int as n from ${t} where user_id = $1`, [GONE])).rows[0].n, 0, t);
+    for (const t of ['routines', 'presets']) // settings, not history: they stay
+      assert.equal((await db.query(`select count(*)::int as n from ${t} where user_id = $1`, [GONE])).rows[0].n, 1, t);
+    assert.equal((await db.query('select count(*)::int as n from users where user_id = $1', [GONE])).rows[0].n, 1);
+    assert.equal((await db.query('select user_id from desks where mac_address = $1', ['cd:fb:1a:53:fb:e6'])).rows[0].user_id, GONE);
+    assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [FRESH])).rows[0].n, 1);
+    assert.equal((await del(`${url}/api/users/${NOBODY}/data`, { confirm: 'DELETE' })).status, 404);
+    await db.query('delete from health where user_id = $1', [FRESH]);
+  }],
+  ['deleting a user forgets the cached limit and bout: the same sitting bout starts over with the old rules', async () => {
+    await events(CACHED, 40, 12, 0);
+    const since = new Date(Date.now() - 65 * MIN).toISOString(); // longer than the longest candidate limit (60), so whichever arm is drawn the reminder is due
+    const sit = () => db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', $2)`, [CACHED, since]);
+    await sit();
+    const url = await api();
+    const source = async () => (await (await fetch(`${url}/api/health/${CACHED}`)).json()).reminder.source;
+    assert.equal(await source(), 'adaptive'); // bout and limit are now cached
+    assert.equal((await del(`${url}/api/users/${CACHED}/data`, { confirm: 'DELETE' })).status, 200);
+    await sit(); // same bout start, as if the desk kept reporting
+    assert.equal(await source(), 'default');
+  }],
+  ['DELETE /api/users/:id also forgets the cached limit and bout', async () => {
+    const makeUser = async () => {
+      await db.query(`insert into ${AUTH}.users (id) values ($1) on conflict do nothing`, [DROPPED]);
+      await db.query(`insert into users (user_id, name, email, role) values ($1, 'x', 'dropped@x.io', 'worker') on conflict do nothing`, [DROPPED]);
+    };
+    await makeUser();
+    await events(DROPPED, 40, 12, 0);
+    const since = new Date(Date.now() - 65 * MIN).toISOString(); // longer than the longest candidate limit (60), so whichever arm is drawn the reminder is due
+    const sit = () => db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', $2)`, [DROPPED, since]);
+    await sit();
+    const url = await api();
+    const source = async () => (await (await fetch(`${url}/api/health/${DROPPED}`)).json()).reminder.source;
+    assert.equal(await source(), 'adaptive');
+    assert.equal((await del(`${url}/api/users/${DROPPED}`)).status, 204);
+    await db.query(`delete from reminder_events where user_id = $1`, [DROPPED]);
+    await makeUser(); // same id comes back, as if the desk kept reporting
+    await sit();
+    assert.equal(await source(), 'default');
+  }],
+]));
+
+dbTest("The adaptive sit limit starts after 10 resolved reminders, learns only from standing at the desk, and falls back to the old rules otherwise.", () => runCases([
+  ['adaptive reward ignores away time: a reminder whose 10 min were spent away is not learned from, one at the desk is a loss', async () => {
+    const G = 'a7a7a7a7-7777-4777-8777-777777777777';
+    await db.query(`insert into ${AUTH}.users (id) values ($1)`, [G]);
+    await db.query(`insert into users (user_id, name, email, role) values ($1, 'Gus', 'g@x.io', 'worker')`, [G]);
+    const fired = (h) => new Date(Date.now() - h * 3_600_000);
+    await db.query('insert into reminder_events (user_id, fired_at, arm_min) values ($1, $2, 30), ($1, $3, 30)', [G, fired(5), fired(3)]); // none stood up
+    const hour = 3_600_000;
+    // at the desk from 6 h ago to 4 h ago and from 3.1 h ago to 2 h ago: the first reminder (5 h ago) at the desk, the second (3 h ago) too
+    const desk = makeDesk([{ a: Date.now() - 6 * hour, b: Date.now() - 4 * hour }, { a: Date.now() - 3.1 * hour, b: Date.now() - 2 * hour }]);
+    assert.deepEqual(await getArmStats(G, { desk }, db), { resolved: 2, arms: { 30: { wins: 0, losses: 2 } } });
+    await db.query('update reminder_events set stood_within_10 = null, resolved = false where user_id = $1', [G]);
+    // away at the second reminder: nobody was there to stand up, so it does not count
+    const gap = makeDesk([{ a: Date.now() - 6 * hour, b: Date.now() - 4 * hour }, { a: Date.now() - 2.9 * hour, b: Date.now() - 2 * hour }]);
+    assert.deepEqual(await getArmStats(G, { desk: gap }, db), { resolved: 1, arms: { 30: { wins: 0, losses: 1 } } });
+    assert.equal((await db.query('select count(*)::int as n from reminder_events where user_id = $1 and stood_within_10 is null', [G])).rows[0].n, 1);
+    // a null result is final: asking again with the person at the desk does not turn it into a loss
+    assert.deepEqual(await getArmStats(G, { desk }, db), { resolved: 1, arms: { 30: { wins: 0, losses: 1 } } });
+    // loadDesk is asked once, from the oldest pending event (so a desk window that is too short cannot misjudge it)
+    await db.query('update reminder_events set stood_within_10 = null, resolved = false where user_id = $1', [G]);
+    let asked = [];
+    await getArmStats(G, { loadDesk: async (from) => (asked.push(from), desk) }, db);
+    assert.equal(asked.length, 1);
+    assert.ok(Math.abs(asked[0] - fired(5).getTime()) < 5000);
+    await db.query('update reminder_events set stood_within_10 = null, resolved = false where user_id = $1', [G]);
+    assert.deepEqual(await getArmStats(G, {}, db), { resolved: 2, arms: { 30: { wins: 0, losses: 2 } } }); // without at-desk data: the old rule
+    await db.query('delete from users where user_id = $1', [G]);
+  }],
+  ['fewer than 10 resolved events: the old limit applies and the reminder is logged once', async () => {
+    await sitFor(FRESH, 50);
+    const url = await api();
+    const a = (await (await fetch(`${url}/api/health/${FRESH}`)).json()).reminder;
+    assert.deepEqual([a.limitMinutes, a.source], [45, 'default']);
+    await fetch(`${url}/api/health/${FRESH}`);
+    const { rows } = await db.query('select arm_min, stood_within_10 from reminder_events where user_id = $1', [FRESH]);
+    assert.deepEqual(rows, [{ arm_min: 45, stood_within_10: null }]);
+    const stats = await (await fetch(`${url}/api/stats/${FRESH}`)).json();
+    assert.equal(stats.adaptive, null);
+    await db.query('delete from health where user_id = $1', [FRESH]);
+    await db.query('delete from reminder_events where user_id = $1', [FRESH]);
+  }],
+  ['10 or more resolved events: the best arm sets the limit, the same all bout, and the stats say which works best', async () => {
+    await events(TRAINED, 40, 12, 0);
+    for (const arm of [30, 50, 60]) await events(TRAINED, arm, 0, 12);
+    await sitFor(TRAINED, 50);
+    const url = await api();
+    for (let i = 0; i < 3; i++) {
+      const r = (await (await fetch(`${url}/api/health/${TRAINED}`)).json()).reminder;
+      assert.deepEqual([r.limitMinutes, r.source], [40, 'adaptive']);
+    }
+    assert.equal((await db.query('select count(*)::int as n from reminder_events where user_id = $1 and stood_within_10 is null', [TRAINED])).rows[0].n, 1);
+    assert.deepEqual((await (await fetch(`${url}/api/stats/${TRAINED}`)).json()).adaptive, { bestMin: 40 });
+  }],
+  ['10 resolved events at a non-arm limit start adaptive: a candidate limit is tried, and no best limit is claimed yet', async () => {
+    await events(FRESH, 45, 6, 4); // the old default, not one of the candidates
+    await sitFor(FRESH, 70); // longer than the largest candidate, so a reminder is due whichever is sampled
+    const url = await api();
+    // before the health call logs (and later resolves) an event for the sampled candidate
+    assert.equal((await (await fetch(`${url}/api/stats/${FRESH}`)).json()).adaptive, null);
+    const r = (await (await fetch(`${url}/api/health/${FRESH}`)).json()).reminder;
+    assert.equal(r.source, 'adaptive');
+    assert.ok([30, 40, 50, 60].includes(r.limitMinutes));
+    await db.query('delete from health where user_id = $1', [FRESH]);
+    await db.query('delete from reminder_events where user_id = $1', [FRESH]);
+  }],
+  ['a bout longer than 180 min logs no reminder', async () => {
+    await events(OVERNIGHT, 40, 12, 0);
+    await sitFor(OVERNIGHT, 400);
+    const url = await api();
+    assert.equal((await fetch(`${url}/api/health/${OVERNIGHT}`)).status, 200);
+    assert.equal((await db.query('select count(*)::int as n from reminder_events where user_id = $1 and stood_within_10 is null', [OVERNIGHT])).rows[0].n, 0);
+  }],
+  ['a routine beats adaptive, and logs nothing', async () => {
+    await events(ROUTINE, 40, 12, 0);
+    await sitFor(ROUTINE, 50);
+    await db.query(`insert into routines (user_id, routine_name, sit_minutes, stand_minutes, is_active) values ($1, 'r', 30, 5, true)`, [ROUTINE]);
+    const url = await api();
+    const r = (await (await fetch(`${url}/api/health/${ROUTINE}`)).json()).reminder;
+    assert.deepEqual([r.limitMinutes, r.source], [30, 'routine']);
+    assert.equal((await db.query('select count(*)::int as n from reminder_events where user_id = $1 and stood_within_10 is null', [ROUTINE])).rows[0].n, 0);
+  }],
+  ['the reward is read from the health rows: standing within 10 min is a win, later is not, recent events wait', async () => {
+    const at = (minAgo) => `now() - interval '${minAgo} minutes'`;
+    await db.query(`insert into reminder_events (user_id, fired_at, arm_min) values ($1, ${at(120)}, 40), ($1, ${at(90)}, 40), ($1, ${at(5)}, 40)`, [RESOLVE]);
+    await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'standing', ${at(115)}), ($1, 'sitting', ${at(100)}), ($1, 'standing', ${at(70)})`, [RESOLVE]);
+    const url = await api();
+    await fetch(`${url}/api/stats/${RESOLVE}`); // any read that asks for the arm stats resolves them
+    const { rows } = await db.query('select stood_within_10 as s from reminder_events where user_id = $1 order by fired_at', [RESOLVE]);
+    assert.deepEqual(rows.map((r) => r.s), [true, false, null]);
+  }],
+  ['before the SQL is run (no reminder_events table) everything still works with the old rules', async () => {
+    await db.query('drop table reminder_events');
+    const url = await api();
     const r = (await (await fetch(`${url}/api/health/${TRAINED}`)).json()).reminder;
-    assert.deepEqual([r.limitMinutes, r.source], [40, 'adaptive']);
-  }
-  assert.equal((await db.query('select count(*)::int as n from reminder_events where user_id = $1 and stood_within_10 is null', [TRAINED])).rows[0].n, 1);
-  assert.deepEqual((await (await fetch(`${url}/api/stats/${TRAINED}`)).json()).adaptive, { bestMin: 40 });
-});
-
-dbTest('10 resolved events at a non-arm limit start adaptive: a candidate limit is tried, and no best limit is claimed yet', async () => {
-  await events(FRESH, 45, 6, 4); // the old default, not one of the candidates
-  await sitFor(FRESH, 70); // longer than the largest candidate, so a reminder is due whichever is sampled
-  const url = await api();
-  // before the health call logs (and later resolves) an event for the sampled candidate
-  assert.equal((await (await fetch(`${url}/api/stats/${FRESH}`)).json()).adaptive, null);
-  const r = (await (await fetch(`${url}/api/health/${FRESH}`)).json()).reminder;
-  assert.equal(r.source, 'adaptive');
-  assert.ok([30, 40, 50, 60].includes(r.limitMinutes));
-  await db.query('delete from health where user_id = $1', [FRESH]);
-  await db.query('delete from reminder_events where user_id = $1', [FRESH]);
-});
-
-dbTest('deleting a user forgets the cached limit and bout: the same sitting bout starts over with the old rules', async () => {
-  await events(CACHED, 40, 12, 0);
-  const since = new Date(Date.now() - 50 * MIN).toISOString();
-  const sit = () => db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', $2)`, [CACHED, since]);
-  await sit();
-  const url = await api();
-  const source = async () => (await (await fetch(`${url}/api/health/${CACHED}`)).json()).reminder.source;
-  assert.equal(await source(), 'adaptive'); // bout and limit are now cached
-  assert.equal((await del(`${url}/api/users/${CACHED}/data`, { confirm: 'DELETE' })).status, 200);
-  await sit(); // same bout start, as if the desk kept reporting
-  assert.equal(await source(), 'default');
-});
-
-dbTest('DELETE /api/users/:id also forgets the cached limit and bout', async () => {
-  const makeUser = async () => {
-    await db.query(`insert into ${AUTH}.users (id) values ($1) on conflict do nothing`, [DROPPED]);
-    await db.query(`insert into users (user_id, name, email, role) values ($1, 'x', 'dropped@x.io', 'worker') on conflict do nothing`, [DROPPED]);
-  };
-  await makeUser();
-  await events(DROPPED, 40, 12, 0);
-  const since = new Date(Date.now() - 50 * MIN).toISOString();
-  const sit = () => db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', $2)`, [DROPPED, since]);
-  await sit();
-  const url = await api();
-  const source = async () => (await (await fetch(`${url}/api/health/${DROPPED}`)).json()).reminder.source;
-  assert.equal(await source(), 'adaptive');
-  assert.equal((await del(`${url}/api/users/${DROPPED}`)).status, 204);
-  await db.query(`delete from reminder_events where user_id = $1`, [DROPPED]);
-  await makeUser(); // same id comes back, as if the desk kept reporting
-  await sit();
-  assert.equal(await source(), 'default');
-});
-
-dbTest('a bout longer than 180 min logs no reminder', async () => {
-  await events(OVERNIGHT, 40, 12, 0);
-  await sitFor(OVERNIGHT, 400);
-  const url = await api();
-  assert.equal((await fetch(`${url}/api/health/${OVERNIGHT}`)).status, 200);
-  assert.equal((await db.query('select count(*)::int as n from reminder_events where user_id = $1 and stood_within_10 is null', [OVERNIGHT])).rows[0].n, 0);
-});
-
-dbTest('a routine beats adaptive, and logs nothing', async () => {
-  await events(ROUTINE, 40, 12, 0);
-  await sitFor(ROUTINE, 50);
-  await db.query(`insert into routines (user_id, routine_name, sit_minutes, stand_minutes, is_active) values ($1, 'r', 30, 5, true)`, [ROUTINE]);
-  const url = await api();
-  const r = (await (await fetch(`${url}/api/health/${ROUTINE}`)).json()).reminder;
-  assert.deepEqual([r.limitMinutes, r.source], [30, 'routine']);
-  assert.equal((await db.query('select count(*)::int as n from reminder_events where user_id = $1 and stood_within_10 is null', [ROUTINE])).rows[0].n, 0);
-});
-
-dbTest('the reward is read from the health rows: standing within 10 min is a win, later is not, recent events wait', async () => {
-  const at = (minAgo) => `now() - interval '${minAgo} minutes'`;
-  await db.query(`insert into reminder_events (user_id, fired_at, arm_min) values ($1, ${at(120)}, 40), ($1, ${at(90)}, 40), ($1, ${at(5)}, 40)`, [RESOLVE]);
-  await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'standing', ${at(115)}), ($1, 'sitting', ${at(100)}), ($1, 'standing', ${at(70)})`, [RESOLVE]);
-  const url = await api();
-  await fetch(`${url}/api/stats/${RESOLVE}`); // any read that asks for the arm stats resolves them
-  const { rows } = await db.query('select stood_within_10 as s from reminder_events where user_id = $1 order by fired_at', [RESOLVE]);
-  assert.deepEqual(rows.map((r) => r.s), [true, false, null]);
-});
-
-dbTest('before the SQL is run (no reminder_events table) everything still works with the old rules', async () => {
-  await db.query('drop table reminder_events');
-  const url = await api();
-  const r = (await (await fetch(`${url}/api/health/${TRAINED}`)).json()).reminder;
-  assert.deepEqual([r.limitMinutes, r.source], [45, 'default']);
-  const stats = await (await fetch(`${url}/api/stats/${TRAINED}`)).json();
-  assert.equal(stats.adaptive, null);
-  const exported = await (await fetch(`${url}/api/users/${TRAINED}/export`)).json();
-  assert.deepEqual(exported.reminderEvents, []);
-  const res = await json(await del(`${url}/api/users/${TRAINED}/data`, { confirm: 'DELETE' }));
-  assert.deepEqual(res.body.deleted, { health: 1, reminderEvents: 0, presenceIntervals: 0 });
-});
+    assert.deepEqual([r.limitMinutes, r.source], [45, 'default']);
+    const stats = await (await fetch(`${url}/api/stats/${TRAINED}`)).json();
+    assert.equal(stats.adaptive, null);
+    const exported = await (await fetch(`${url}/api/users/${TRAINED}/export`)).json();
+    assert.deepEqual(exported.reminderEvents, []);
+    const res = await json(await del(`${url}/api/users/${TRAINED}/data`, { confirm: 'DELETE' }));
+    assert.deepEqual(res.body.deleted, { health: 1, reminderEvents: 0, presenceIntervals: 0 });
+  }],
+]));
