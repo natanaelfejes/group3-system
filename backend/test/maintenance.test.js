@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { testDbProblem } from './testDb.js';
+import { runCases } from './cases.js';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 const SKIP = DB_URL ? false : 'TEST_DATABASE_URL is not set (needs a throwaway Postgres on localhost)';
@@ -91,90 +92,92 @@ after(async () => {
   await admin.end();
 });
 
-test('errors start open, POST errors/fixed marks them fixed and keeps them fixed', { skip: SKIP }, async () => {
-  assert.deepEqual((await (await call(`/api/desks/${DESK}/errors`)).json()).map((e) => e.fixed), [false, false]);
-  const res = await send('POST', `/api/desks/${DESK}/errors/fixed`, ALL);
-  assert.equal(res.status, 200);
-  assert.deepEqual((await res.json()).map((e) => e.fixed), [true, true]);
-  assert.deepEqual((await (await call(`/api/desks/${DESK}/errors`)).json()).map((e) => e.fixed), [true, true]);
-  assert.deepEqual((await (await call(`/api/desks/${DESK}`)).json()).lastErrors.map((e) => e.fixed), [true, true]);
-  assert.equal((await send('POST', `/api/desks/${DESK}/errors/fixed`, ALL)).status, 200); // twice is fine
-  assert.equal((await admin.query('select 1 from error_fixes')).rowCount, 2);
-});
+test("Desk errors start open, and POST errors/fixed marks only the listed ones fixed without deleting them.", { skip: SKIP }, () => runCases([
+  ['errors start open, POST errors/fixed marks them fixed and keeps them fixed', async () => {
+    assert.deepEqual((await (await call(`/api/desks/${DESK}/errors`)).json()).map((e) => e.fixed), [false, false]);
+    const res = await send('POST', `/api/desks/${DESK}/errors/fixed`, ALL);
+    assert.equal(res.status, 200);
+    assert.deepEqual((await res.json()).map((e) => e.fixed), [true, true]);
+    assert.deepEqual((await (await call(`/api/desks/${DESK}/errors`)).json()).map((e) => e.fixed), [true, true]);
+    assert.deepEqual((await (await call(`/api/desks/${DESK}`)).json()).lastErrors.map((e) => e.fixed), [true, true]);
+    assert.equal((await send('POST', `/api/desks/${DESK}/errors/fixed`, ALL)).status, 200); // twice is fine
+    assert.equal((await admin.query('select 1 from error_fixes')).rowCount, 2);
+  }],
+  ['errors/fixed for a desk the simulator does not know is 404', async () => {
+    assert.equal((await send('POST', '/api/desks/aa:bb:cc:dd:ee:ff/errors/fixed', ALL)).status, 404);
+  }],
+  ['errors/fixed marks only the listed errors and rejects a bad body with 400', async () => {
+    await admin.query('truncate error_fixes');
+    for (const bad of [{}, 'x', [{ time_s: 'a', errorCode: 93 }], [{ time_s: 10 }], new Array(51).fill(ALL[0])]) {
+      assert.equal((await send('POST', `/api/desks/${DESK}/errors/fixed`, bad)).status, 400, JSON.stringify(bad).slice(0, 40));
+    }
+    assert.equal((await admin.query('select 1 from error_fixes')).rowCount, 0);
+    const res = await send('POST', `/api/desks/${DESK}/errors/fixed`, [ALL[1], { time_s: 99, errorCode: 1 }]);
+    assert.deepEqual((await res.json()).map((e) => e.fixed), [false, true]); // the unknown one is ignored
+    assert.equal((await admin.query('select 1 from error_fixes')).rowCount, 1);
+  }],
+]));
 
-test('errors/fixed for a desk the simulator does not know is 404', { skip: SKIP }, async () => {
-  assert.equal((await send('POST', '/api/desks/aa:bb:cc:dd:ee:ff/errors/fixed', ALL)).status, 404);
-});
-
-test('power off makes PUT position answer 409 without moving the desk, power on allows it again', { skip: SKIP }, async () => {
-  assert.equal((await (await call(`/api/desks/${DESK}`)).json()).poweredOff, false);
-  assert.deepEqual(await (await send('PUT', `/api/desks/${DESK}/power`, { on: false })).json(), { on: false });
-  assert.equal((await (await call(`/api/desks/${DESK}`)).json()).poweredOff, true);
-  assert.equal((await (await call(`/api/desks/${DESK}/state`)).json()).poweredOff, true);
-  assert.deepEqual((await admin.query('select manufacturer, powered_off from desks where mac_address = $1', [DESK])).rows, [{ manufacturer: 'Linak', powered_off: true }]);
-  puts = 0;
-  const blocked = await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 });
-  assert.equal(blocked.status, 409);
-  assert.deepEqual(await blocked.json(), { error: 'Desk is switched off by maintenance' });
-  assert.equal(puts, 0);
-  assert.equal((await send('PUT', `/api/desks/${DESK}/power`, { on: true })).status, 200);
-  assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
-  assert.equal(puts, 1);
-});
-
-test('PUT power needs a boolean "on" (400) and a known desk (404)', { skip: SKIP }, async () => {
-  assert.equal((await send('PUT', `/api/desks/${DESK}/power`, { on: 'no' })).status, 400);
-  assert.equal((await send('PUT', `/api/desks/${DESK}/power`, {})).status, 400);
-  assert.equal((await send('PUT', '/api/desks/aa:bb:cc:dd:ee:ff/power', { on: false })).status, 404);
-});
-
-test('errors/fixed marks only the listed errors and rejects a bad body with 400', { skip: SKIP }, async () => {
-  await admin.query('truncate error_fixes');
-  for (const bad of [{}, 'x', [{ time_s: 'a', errorCode: 93 }], [{ time_s: 10 }], new Array(51).fill(ALL[0])]) {
-    assert.equal((await send('POST', `/api/desks/${DESK}/errors/fixed`, bad)).status, 400, JSON.stringify(bad).slice(0, 40));
-  }
-  assert.equal((await admin.query('select 1 from error_fixes')).rowCount, 0);
-  const res = await send('POST', `/api/desks/${DESK}/errors/fixed`, [ALL[1], { time_s: 99, errorCode: 1 }]);
-  assert.deepEqual((await res.json()).map((e) => e.fixed), [false, true]); // the unknown one is ignored
-  assert.equal((await admin.query('select 1 from error_fixes')).rowCount, 1);
-});
-
-test('moving is allowed when the power state cannot be read or the column is missing', { skip: SKIP }, async () => {
-  await send('PUT', `/api/desks/${DESK}/power`, { on: true });
-  puts = 0;
-  await admin.query('alter table desks rename column powered_off to broken');
-  try {
+test("A powered-off desk refuses to move with 409, and an unreadable power state never blocks moving.", { skip: SKIP }, () => runCases([
+  ['power off makes PUT position answer 409 without moving the desk, power on allows it again', async () => {
+    assert.equal((await (await call(`/api/desks/${DESK}`)).json()).poweredOff, false);
+    assert.deepEqual(await (await send('PUT', `/api/desks/${DESK}/power`, { on: false })).json(), { on: false });
+    assert.equal((await (await call(`/api/desks/${DESK}`)).json()).poweredOff, true);
+    assert.equal((await (await call(`/api/desks/${DESK}/state`)).json()).poweredOff, true);
+    assert.deepEqual((await admin.query('select manufacturer, powered_off from desks where mac_address = $1', [DESK])).rows, [{ manufacturer: 'Linak', powered_off: true }]);
+    puts = 0;
+    const blocked = await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 });
+    assert.equal(blocked.status, 409);
+    assert.deepEqual(await blocked.json(), { error: 'Desk is switched off by maintenance' });
+    assert.equal(puts, 0);
+    assert.equal((await send('PUT', `/api/desks/${DESK}/power`, { on: true })).status, 200);
     assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
     assert.equal(puts, 1);
-  } finally {
-    await admin.query('alter table desks rename column broken to powered_off');
-  }
-  await admin.query('alter table desks drop column powered_off');
-  try {
-    assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
-    assert.equal((await send('PUT', `/api/desks/${DESK}/power`, { on: false })).status, 503);
-    assert.equal((await call(`/api/desks/${DESK}`)).status, 200);
-  } finally {
-    await admin.query(readFileSync(new URL('../sql/004-maintenance.sql', import.meta.url), 'utf8'));
-  }
-});
+  }],
+  ['PUT power needs a boolean "on" (400) and a known desk (404)', async () => {
+    assert.equal((await send('PUT', `/api/desks/${DESK}/power`, { on: 'no' })).status, 400);
+    assert.equal((await send('PUT', `/api/desks/${DESK}/power`, {})).status, 400);
+    assert.equal((await send('PUT', '/api/desks/aa:bb:cc:dd:ee:ff/power', { on: false })).status, 404);
+  }],
+  ['moving is allowed when the power state cannot be read or the column is missing', async () => {
+    await send('PUT', `/api/desks/${DESK}/power`, { on: true });
+    puts = 0;
+    await admin.query('alter table desks rename column powered_off to broken');
+    try {
+      assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
+      assert.equal(puts, 1);
+    } finally {
+      await admin.query('alter table desks rename column broken to powered_off');
+    }
+    await admin.query('alter table desks drop column powered_off');
+    try {
+      assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
+      assert.equal((await send('PUT', `/api/desks/${DESK}/power`, { on: false })).status, 503);
+      assert.equal((await call(`/api/desks/${DESK}`)).status, 200);
+    } finally {
+      await admin.query(readFileSync(new URL('../sql/004-maintenance.sql', import.meta.url), 'utf8'));
+    }
+  }],
+]));
 
-test('maintenance writes answer 404 when ENABLE_USER_ADMIN_API is not 1', { skip: SKIP }, async () => {
-  const port = 40000 + Math.floor(Math.random() * 20000);
-  const off = spawn(process.execPath, ['src/server.js'], {
-    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '0', DATABASE_URL: DB_URL, SIMULATOR_URL: 'http://127.0.0.1:1', SIMULATOR_API_KEY: KEY },
-    stdio: ['ignore', 'pipe', 'ignore'],
-  });
-  try {
-    await new Promise((resolve, reject) => {
-      setTimeout(() => reject(new Error('flag-off server did not start within 10s')), 10_000).unref();
-      off.on('exit', (c) => reject(new Error(`exited ${c}`)));
-      off.stdout.on('data', (d) => String(d).includes('API listening') && resolve());
+test("Maintenance writes give 404 when the admin flag is off.", { skip: SKIP }, () => runCases([
+  ['maintenance writes answer 404 when ENABLE_USER_ADMIN_API is not 1', async () => {
+    const port = 40000 + Math.floor(Math.random() * 20000);
+    const off = spawn(process.execPath, ['src/server.js'], {
+      env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '0', DATABASE_URL: DB_URL, SIMULATOR_URL: 'http://127.0.0.1:1', SIMULATOR_API_KEY: KEY },
+      stdio: ['ignore', 'pipe', 'ignore'],
     });
-    const gated = (method, path, body) => fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    assert.equal((await gated('PUT', `/api/desks/${DESK}/power`, { on: false })).status, 404);
-    assert.equal((await gated('POST', `/api/desks/${DESK}/errors/fixed`, ALL)).status, 404);
-  } finally {
-    off.kill();
-  }
-});
+    try {
+      await new Promise((resolve, reject) => {
+        setTimeout(() => reject(new Error('flag-off server did not start within 10s')), 10_000).unref();
+        off.on('exit', (c) => reject(new Error(`exited ${c}`)));
+        off.stdout.on('data', (d) => String(d).includes('API listening') && resolve());
+      });
+      const gated = (method, path, body) => fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      assert.equal((await gated('PUT', `/api/desks/${DESK}/power`, { on: false })).status, 404);
+      assert.equal((await gated('POST', `/api/desks/${DESK}/errors/fixed`, ALL)).status, 404);
+    } finally {
+      off.kill();
+    }
+  }],
+]));
