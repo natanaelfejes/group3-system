@@ -12,6 +12,15 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something w
 // The form on the right: a new or an existing preset or routine
 type Editing = { kind: 'preset'; row?: Preset } | { kind: 'routine'; row?: Routine }
 
+// An edit sends only the fields that changed, so an older preset outside today's height range can still be renamed
+// (the height input's min also allows that preset's own height)
+function changedOnly<T extends object>(body: T, row?: object): Partial<T> {
+  if (!row) return body
+  const old = row as Record<string, unknown>
+  return Object.fromEntries(Object.entries(body).filter(([key, value]) => old[key] !== value)) as Partial<T>
+}
+const isEmpty = (body: object) => Object.keys(body).length === 0
+
 export function PresetsRoutinesPage() {
   const [presets, setPresets] = useState<Preset[]>([])
   const [routines, setRoutines] = useState<Routine[]>([])
@@ -114,7 +123,10 @@ export function PresetsRoutinesPage() {
             key={editing.row?.preset_id ?? 'new-preset'}
             row={editing.row}
             busy={busy}
-            onSave={async (body) => (await change(() => savePreset(body, editing.row?.preset_id))) && setEditing({ kind: 'preset' })}
+            onSave={async (body) => {
+              const changes = changedOnly(body, editing.row)
+              if (isEmpty(changes) || (await change(() => savePreset(changes, editing.row?.preset_id)))) setEditing({ kind: 'preset' })
+            }}
           />
         ) : (
           <RoutineForm
@@ -122,12 +134,14 @@ export function PresetsRoutinesPage() {
             row={editing.row}
             presets={presets}
             busy={busy}
-            onSave={async (body, turnOn) =>
-              (await change(async () => {
-                const saved = await saveRoutine(body, editing.row?.routine_id)
-                if (turnOn) await setRoutineActive(saved.routine_id, true)
-              })) && setEditing({ kind: 'routine' })
-            }
+            onSave={async (body, turnOn) => {
+              const changes = changedOnly(body, editing.row)
+              const saved = isEmpty(changes) || (await change(async () => {
+                const row = await saveRoutine(changes, editing.row?.routine_id)
+                if (turnOn) await setRoutineActive(row.routine_id, true)
+              }))
+              if (saved) setEditing({ kind: 'routine' })
+            }}
           />
         )}
       </div>
@@ -174,7 +188,7 @@ function PresetForm({ row, busy, onSave }: { row?: Preset; busy: boolean; onSave
             name="value"
             type="number"
             required
-            min={PRESET_HEIGHT.min}
+            min={Math.min(PRESET_HEIGHT.min, row?.value ?? PRESET_HEIGHT.min)}
             max={PRESET_HEIGHT.max}
             defaultValue={row?.value}
             className="input"
@@ -187,7 +201,7 @@ function PresetForm({ row, busy, onSave }: { row?: Preset; busy: boolean; onSave
   )
 }
 
-type RoutineBody = Parameters<typeof saveRoutine>[0]
+type RoutineBody = Required<Parameters<typeof saveRoutine>[0]>
 
 function RoutineForm({ row, presets, busy, onSave }: { row?: Routine; presets: Preset[]; busy: boolean; onSave: (body: RoutineBody, turnOn: boolean) => void }) {
   function submit(event: FormEvent<HTMLFormElement>) {
