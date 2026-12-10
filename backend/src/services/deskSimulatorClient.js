@@ -28,8 +28,8 @@ const DESKS_URL = `${SIMULATOR_URL}/api/v2/${API_KEY}/desks`;
 const DESK_ID_PATTERN = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i;
 
 // Height limits of the simulated desks, in mm
-const MIN_POSITION_MM = 680;
-const MAX_POSITION_MM = 1320;
+export const MIN_POSITION_MM = 680;
+export const MAX_POSITION_MM = 1320;
 
 // Error we throw when a simulator call fails.
 // status = the simulator's status code, or null if the simulator is not running.
