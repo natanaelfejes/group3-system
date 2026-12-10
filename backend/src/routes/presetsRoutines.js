@@ -15,6 +15,8 @@ const MIN_CM = MIN_POSITION_MM / 10; // a preset is a desk height, so the desk's
 const MAX_CM = MAX_POSITION_MM / 10;
 const MAX_NAME = 100;
 const MAX_MINUTES = 1440;
+// Count then insert: two creates at the same moment can pass the cap by one. A trigger would close that if it ever matters.
+const MAX_ROWS = 50; // per user, for presets and for routines
 
 const name = (v, field) => {
   if (typeof v !== 'string' || !v.trim() || v.trim().length > MAX_NAME) throw new RangeError(`${field} must be text of 1 to ${MAX_NAME} characters`);
@@ -86,8 +88,17 @@ export function presetsRoutinesRouter() {
 
   router.get('/presets', async (req, res) => res.json(await presets.getPresetsByUser(req.userId)));
 
+  // 409 once the user has MAX_ROWS rows in the table (presets or routines: fixed names, never from the request)
+  const full = async (table, req, res) => {
+    const { n } = (await pool.query(`select count(*)::int as n from ${table} where user_id = $1`, [req.userId])).rows[0];
+    if (n < MAX_ROWS) return false;
+    res.status(409).json({ error: `You can have at most ${MAX_ROWS} ${table}. Delete one first.` });
+    return true;
+  };
+
   router.post('/presets', async (req, res) => {
     const data = parse(req.body, PRESET_FIELDS, Object.keys(PRESET_FIELDS));
+    if (await full('presets', req, res)) return;
     res.status(201).json(await presets.createPreset({ ...data, user_id: req.userId }));
   });
 
@@ -109,6 +120,7 @@ export function presetsRoutinesRouter() {
   // New routines are off; turn one on with POST /routines/:id/activate
   router.post('/routines', async (req, res) => {
     const data = parse(req.body, ROUTINE_FIELDS, ['routine_name', 'sit_minutes', 'stand_minutes']);
+    if (await full('routines', req, res)) return;
     res.status(201).json(await routines.createRoutine({ ...data, user_id: req.userId }));
   });
 
