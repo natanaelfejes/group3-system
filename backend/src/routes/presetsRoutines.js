@@ -63,7 +63,13 @@ export function presetsRoutinesRouter() {
     async (req, res, next) => {
       res.setHeader('Cache-Control', 'private, no-store');
       if (!pool) return res.status(503).json({ error: 'Database not configured' });
-      const row = await sessionUserRow(req.user);
+      let row;
+      try {
+        row = await sessionUserRow(req.user);
+      } catch (err) {
+        console.error(`Presets/routines user lookup error: ${err.message || err.code}`); // message only: pg's detail can hold row values
+        return res.status(503).json({ error: 'Database not reachable' });
+      }
       if (!row) return res.status(403).json({ error: 'No HeightHub account for this login' });
       req.userId = row.user_id;
       next();

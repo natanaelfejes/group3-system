@@ -131,6 +131,8 @@ dbTest('presets and routines: create, list, update, activate, delete, only for t
     [B, 'POST', () => `/api/routines/${id.focus}/deactivate`, undefined, 404],
     [B, 'DELETE', () => `/api/routines/${id.day}`, undefined, 404],
     [B, 'POST', '/api/routines', () => ({ routine_name: 'Mine', sit_minutes: 30, stand_minutes: 10, standing_preset_id: id.stand }), 404], // A's preset
+    [B, 'POST', '/api/routines', { routine_name: 'Own', sit_minutes: 30, stand_minutes: 10 }, 201, (r) => (id.bOwn = r.routine_id)],
+    [B, 'PATCH', () => `/api/routines/${id.bOwn}`, () => ({ standing_preset_id: id.stand }), 404], // own routine, A's preset
     [A, 'DELETE', `/api/presets/${MISSING}`, undefined, 404],
     [A, 'POST', () => `/api/routines/${id.focus}/deactivate`, undefined, 200, (r) => assert.equal(r.is_active, false)],
     [A, 'DELETE', () => `/api/presets/${id.stand}`, undefined, 204],
