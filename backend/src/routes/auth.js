@@ -67,6 +67,16 @@ export async function requireAuth(req, res, next) {
     }
 }
 
+// Our users row for the logged-in person (verified claims from requireAuth), or null.
+// An admin-created row has its own id, so Google logins may also match by email (see pickUserRow). The row keeps its id (the other tables point at it).
+export async function sessionUserRow(claims) {
+    const { rows } = await pool.query(
+        'select user_id, name, email, role from users where user_id = $1 or lower(email) = lower($2) order by created_at, user_id',
+        [claims.sub, claims.email ?? ''],
+    );
+    return pickUserRow(rows, claims);
+}
+
 authRouter.post('/auth/logout', requireAuth, async (req, res) => {
     const { error } = await req.supabase.auth.signOut({
         scope: 'local'
@@ -85,12 +95,7 @@ authRouter.get('/auth/me', requireAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
-        // An admin-created row has its own id, so Google logins may also match by email (see pickUserRow). The row keeps its id (the other tables point at it).
-        const { rows } = await pool.query(
-            'select user_id, name, email, role from public.users where user_id = $1 or lower(email) = lower($2) order by created_at, user_id',
-            [req.user.sub, req.user.email ?? ''],
-        );
-        const row = pickUserRow(rows, req.user);
+        const row = await sessionUserRow(req.user);
         if (!row) return res.status(403).json({ error: 'No HeightHub account for this login' });
         return res.json(row);
     } catch (err) {

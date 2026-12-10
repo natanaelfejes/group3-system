@@ -9,6 +9,7 @@ import { usersRouter } from './routes/users.js';
 import { checkDb, pool } from './db.js';
 import { healthRouter } from './routes/health.js';
 import { userDataRouter } from './routes/userData.js';
+import { presetsRoutinesRouter } from './routes/presetsRoutines.js';
 import { insightsRouter } from './routes/insights.js';
 import { maintenanceRouter } from './routes/maintenance.js';
 import { snapshotUsage } from './services/usageSnapshot.js';
@@ -93,6 +94,7 @@ app.get('/api/health', async (_req, res) => {
 // All desk endpoints are in routes/desks.js
 app.use('/api/desks', desksRouter);
 app.use("/api/", authRouter);
+app.use('/api', presetsRoutinesRouter()); // logged-in user's own presets and routines
 
 // User admin (/api/users, /api/db/desks): no authentication yet, so it is off unless ENABLE_USER_ADMIN_API=1.
 // Enable it only when requests are authenticated (nginx exposes /api/ publicly).
