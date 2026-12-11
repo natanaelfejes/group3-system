@@ -30,42 +30,11 @@ Requires Node.js 22.9 or newer.
 
 `src/db.js` exports a `pg` connection pool built from `DATABASE_URL`. Get the string in the Supabase dashboard: Project > Connect > Session pooler (works over IPv4, the VM needs that). Keep it in `.env` only. Connections to a remote database use TLS, but the certificate is not checked yet (see the TODO in `src/db.js`). Tables (`users`, `desks`, `presets`, ...) are created in Supabase, not by this code.
 
-## Who may call what (login and roles, SCRUM-75)
-
-The server checks the login and the role on every route below; hiding a page in the web app is not enough (NFR2). The login is the Supabase session cookie set by `/api/auth/google`. The role always comes from the `users` table, never from the token (the token's own `role` claim is always `authenticated`, and users can edit their own metadata), so a changed role counts from the next request. All rules are in one list, "Who may call what" in `src/server.js`; the checks are in `src/middleware/roles.js`.
-
-| Route | Who |
-|---|---|
-| `GET /api/health`, `/api/auth/*` | anyone |
-| `GET /api/desks`, `GET /api/desks/:deskId[/state\|/config\|/usage\|/errors]`, `PUT /api/desks/:deskId/position` | anyone: the Pico calls them without a login (locking them needs a device key, a team decision) |
-| `GET /api/health/:userId`, `GET /api/heights/:userId`, `GET /api/stats/:userId`* | only that user |
-| `POST`/`DELETE /api/presence/heartbeat` | logged in, and the body's `userId` must be your own |
-| `GET`/`HEAD /api/users/:userId/export`, `DELETE /api/users/:userId/data`* | that user, or an admin |
-| `GET /api/presence`*, `GET /api/health/activity`* | admin |
-| `/api/users`, `/api/users/:user_id`, `/api/db/desks`* | admin |
-| `GET /api/maintenance/anomalies`*, `POST /api/desks/:deskId/errors/fixed`*, `PUT /api/desks/:deskId/power`* | maintenance worker or admin |
-
-\* Only there when `ENABLE_USER_ADMIN_API=1` (404 otherwise).
-
-| Answer | When |
-|---|---|
-| 401 `Unauthorized` | not logged in, or the token is invalid or expired |
-| 403 `No HeightHub account for this login` | logged in with Google, but no row in `users` (same answer as `/api/auth/me`) |
-| 403 `Forbidden` | logged in, but the role or the user id is not allowed |
-| 503 `Login not configured` | no `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` |
-| 503 `Database not configured` / `Database not reachable` | the role can't be looked up |
-
-The login is checked before the route reads anything. Only an id that is not a uuid (which can't belong to anybody) still gets the route's own 400 without a login. Logins are matched to a `users` row like `/api/auth/me` does (`findUserForLogin` in `src/repositories/users.js`: by id, or by email for Google logins, see `src/helpers/pickUserRow.js`).
-
-To protect a new route, add a line to "Who may call what" in `src/server.js`, for example `app.all('/api/something', only('admin'))`, `ownOr()` for per-person data, or `signedIn` for any logged-in user. Take the user id from `req.dbUser.user_id`, never from the URL or body alone.
-
-> **Warning:** the VM serves plain HTTP on port 80, so the login cookie can be read on the network. Keep `ENABLE_USER_ADMIN_API` off on the VM until the site uses HTTPS. It is not set in docker-compose or CI on purpose.
-
-Tests log in through `test/fakeSupabase.js`, a tiny stand-in for Supabase Auth, so no real Supabase project is needed. `test/roles.test.js` needs no database; the route tests that log in need `TEST_DATABASE_URL` (see below).
-
 ## User admin API (off by default)
 
-`GET/POST /api/users`, `PATCH/DELETE /api/users/:user_id` and `GET /api/db/desks` read and change the `users` and `desks` tables. They are only mounted when `ENABLE_USER_ADMIN_API=1` is set; otherwise they answer the normal JSON 404. Only admins may use them (see above). With the flag on and no database they answer 503 `Database not configured`. An admin can't delete their own account or remove their own admin role (409), so the last admin can't lock everybody out.
+`GET/POST /api/users`, `PATCH/DELETE /api/users/:user_id` and `GET /api/db/desks` read and change the `users` and `desks` tables. They are only mounted when `ENABLE_USER_ADMIN_API=1` is set; otherwise they answer the normal JSON 404. With the flag on and no database they answer 503 `Database not configured`.
+
+> **Warning:** there is no authentication. nginx exposes `/api/` publicly on the VM, so anyone could create, change or delete users. Enable it only when requests are authenticated (or locally). It is not set in docker-compose or CI on purpose.
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
@@ -117,8 +86,7 @@ The Pico calls the deployed backend through port 80: `http://4.233.89.145/api/..
 |---|---|
 | `src/services/deskSimulatorClient.js` | One function per simulator call: `listDeskIds`, `getDesk`, `getDeskState`, `getDeskConfig`, `getDeskUsage`, `getDeskErrors`, `setDeskPosition`. Import these from any backend code that needs desks. |
 | `src/routes/desks.js` | The `/api/desks` endpoints |
-| `src/routes/users.js` | The user admin endpoints (only when `ENABLE_USER_ADMIN_API=1`, admins only) |
-| `src/middleware/roles.js` | `loadUser()`, `requireRole(...)`, `requireSelf(...)`: the login and role checks used by "Who may call what" in `src/server.js` |
+| `src/routes/users.js` | The user admin endpoints (only when `ENABLE_USER_ADMIN_API=1`) |
 | `src/repositories/*.js` | One file per database table (`users`, `desks`, `presets`, `routines`, `health`, `errors`) with plain functions to read and write it, e.g. `getPresetsByUser(userId)`, `createRoutine({...})`, `setActiveRoutine(routineId)`. Each takes the database as an optional last argument (default: the pool from `db.js`). They throw the pg error when a database rule is broken (e.g. `23505` duplicate). Only the health code uses them so far. Tested in `test/repositories.test.js` against `test/schema.sql`, a copy of the real Supabase tables: keep it in sync when a table changes. |
 | `src/services/healthLogic.js` | Pure sit/stand and reminder rules (no I/O, injectable clock). Rules and numbers: [docs/health-logic.md](../docs/health-logic.md) |
 | `src/services/healthMonitor.js` | The loop: polls each assigned desk, writes sit/stand periods to `health`. Needs `DATABASE_URL`; `HEALTH_LOOP=0` turns it off |

@@ -4,9 +4,7 @@ import { desksRouter, stuckWatch } from './routes/desks.js';
 import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
 import {AuthenticatorService} from "./services/authenticatorService.js";
 import {config} from "./config/var.js";
-import {authRouter, requireAuth} from "./routes/auth.js";
-import { loadUser, requireRole, requireSelf, requireSelfInBody } from './middleware/roles.js';
-import { UUID } from './repositories/helpers.js';
+import {authRouter} from "./routes/auth.js";
 import { usersRouter } from './routes/users.js';
 import { checkDb, pool } from './db.js';
 import { healthRouter } from './routes/health.js';
@@ -26,6 +24,10 @@ import { getAllDesks } from './repositories/desks.js';
 import { getLastHealth, recordPositionAt } from './repositories/health.js';
 import { getDeskState } from './services/deskSimulatorClient.js';
 
+///!! Important
+///   The requireAuth() method has to be added to all routes that require auth.
+///!!
+
 const app = express();
 
 // Set up cors policy and allow the web client to send cookies
@@ -35,21 +37,6 @@ app.use(cors({
   credentials: true,
 }));
 app.set('trust proxy', 1); // behind nginx in compose, so req.ip is the real client (nginx sets X-Forwarded-For)
-// Without SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY login is off: req.supabase stays unset and auth routes answer 503,
-// while the desk, health and Pico routes keep working (tests and CI run without Supabase).
-// It reads only cookies (no body), so it can run before the presence route below, which needs the login too.
-const authConfigured = Boolean(config.supaBase.url && config.supaBase.publishableKey);
-app.use((req, res, next) => {
-  if (!authConfigured) return next();
-  try {
-    const authService = new AuthenticatorService(config.supaBase.publishableKey, config.supaBase.url);
-    req.supabase = authService.getClient(req, res);
-
-    next();
-  } catch(err) {
-    res.status(500).json({error: "Failed internal initialisation"})
-  }
-})
 // Health monitor and presence memory (docs/health-logic.md). Created here because the presence route has its own
 // small body limit and so must be mounted before the app-wide JSON parser below. The loop is started at the end.
 const healthConfig = configFromEnv();
@@ -65,44 +52,23 @@ const monitor = createMonitor(
 const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // same switch as the users admin routes below
 const presence = createPresence();
 const atDesk = createAtDesk(); // the one at-desk signal: reminders, stats and the admin list all read it
-
-// ===== Who may call what (SCRUM-75, NFR2) =====
-// Every rule is here, before the routers, so this list is the whole picture. The checks are in middleware/roles.js.
-// 401 = not logged in, 403 = logged in but not allowed (or no HeightHub account), 503 = login or database not set up.
-// app.all(path) only matches that exact path, so a rule never spills over onto a longer URL.
-// Open on purpose: /api/health (status check), /api/auth/*, and the desk routes the Pico calls without a login
-// (GET /api/desks, GET .../state, PUT .../position). Locking those needs a device key for the Pico: a separate team decision.
-const signedIn = [(req, res, next) => (req.user ? next() : requireAuth(req, res, next)), loadUser()]; // runs once per request
-const only = (...roles) => [...signedIn, requireRole(...roles)];
-// An id that is not a uuid can't belong to anybody, so the rule steps aside (next('route') skips the rest of this rule)
-// and the route answers 400 itself, or 404 for /api/health/activity when the admin switch is off. A real id always needs the login.
-const skipUnlessUuid = (read) => (req, _res, next) => (UUID.test(String(read(req) ?? '')) ? next() : next('route'));
-const ownOr = (...roles) => [skipUnlessUuid((req) => req.params.userId), ...signedIn, requireSelf('userId', ...roles)];
-
-// Per-person data: only the person themselves
-app.all(['/api/health/:userId', '/api/heights/:userId'], ownOr()); // /api/health/activity is not a uuid: it gets the admin rule below
-// The browser at the desk reports its own presence, never somebody else's. Parsed here (same 1 kB limit and the same
-// answers for a bad body as routes/presence.js) so the check can read userId. The route then reuses the parsed body.
-const heartbeatJson = express.json({ limit: '1kb' });
-const parseHeartbeat = (req, res, next) =>
-  heartbeatJson(req, res, (err) => {
-    if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Body too large' });
-    if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Body is not valid JSON' });
-    next(err);
-  });
-app.all('/api/presence/heartbeat', parseHeartbeat, skipUnlessUuid((req) => req.body?.userId), ...signedIn, requireSelfInBody('userId'));
-// The routes below only exist when ENABLE_USER_ADMIN_API=1, so their rules are only added then (otherwise they stay a plain 404)
-if (adminApi) {
-  app.all(['/api/users', '/api/users/:userId', '/api/db/desks'], only('admin'));
-  app.all(['/api/presence', '/api/health/activity'], only('admin')); // named people and when their desk moved
-  app.all('/api/stats/:userId', ownOr());
-  app.all(['/api/users/:userId/export', '/api/users/:userId/data'], ownOr('admin')); // GDPR: the person, or an admin on their behalf
-  app.all(['/api/maintenance/anomalies', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], only('maintenance_worker', 'admin'));
-}
-
 app.use('/api/presence', presenceRouter({ presence, monitor, config: healthConfig, atDesk, adminApi }));
 
 app.use(express.json()); // lets us read JSON sent in requests
+// Without SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY login is off: req.supabase stays unset and auth routes answer 503,
+// while the desk, health and Pico routes keep working (tests and CI run without Supabase).
+const authConfigured = Boolean(config.supaBase.url && config.supaBase.publishableKey);
+app.use((req, res, next) => {
+  if (!authConfigured) return next();
+  try {
+    const authService = new AuthenticatorService(config.supaBase.publishableKey, config.supaBase.url);
+    req.supabase = authService.getClient(req, res);
+
+    next();
+  } catch(err) {
+    res.status(500).json({error: "Failed internal initialisation"})
+  }
+})
 // ===== Routes =====
 
 // Checks if the API, the simulator and the database are working.
@@ -127,8 +93,8 @@ app.get('/api/health', async (_req, res) => {
 app.use('/api/desks', desksRouter);
 app.use("/api/", authRouter);
 
-// User admin (/api/users, /api/db/desks) and the GDPR routes: off unless ENABLE_USER_ADMIN_API=1.
-// Who may use them is checked in "Who may call what" above.
+// User admin (/api/users, /api/db/desks): no authentication yet, so it is off unless ENABLE_USER_ADMIN_API=1.
+// Enable it only when requests are authenticated (nginx exposes /api/ publicly).
 if (adminApi) {
   app.use('/api', userDataRouter({ monitor, presence, atDesk })); // export and delete a user's own data (docs/health-logic.md)
   Object.assign(app.locals, { monitor, presence, atDesk }); // usersRouter DELETE clears them

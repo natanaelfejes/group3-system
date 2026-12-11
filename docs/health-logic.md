@@ -85,11 +85,11 @@ Every non-routine sit reminder is logged in `reminder_events` (`backend/sql/003-
 - `reminder` is `null` when nothing is due. `lastMovedAt` is `null` until the desk has moved since the backend started.
 - `deskId` and `standHeightMm` are for "Stand now": `PUT /api/desks/:deskId/position` with `{"position_mm": standHeightMm}`. The height is the active routine's standing preset (cm times 10, clamped to 680-1320 mm), else 1100 mm.
 
-`GET /api/health/activity` returns one row per desk with a MAC address: `{deskId, manufacturer, lastMovedMinutesAgo}` (no height, no name, no reminder). Because a desk MAC identifies one person, this is a list of personal data for every worker, including people who never opted in to anything. It is only served when `ENABLE_USER_ADMIN_API=1` (the switch of the users admin routes, off by default) and answers 404 otherwise, and then only to admins (401 without a login, 403 for other roles). The admin page shows "moved N min ago" up to 10 min, "idle N min" after that, "no data" when null.
+`GET /api/health/activity` returns one row per desk with a MAC address: `{deskId, manufacturer, lastMovedMinutesAgo}` (no height, no name, no reminder). Because a desk MAC identifies one person, this is a list of personal data for every worker, including people who never opted in to anything. It is only served when `ENABLE_USER_ADMIN_API=1` (the switch of the users admin routes, off by default) and answers 404 otherwise. The admin page shows "moved N min ago" up to 10 min, "idle N min" after that, "no data" when null.
 
-**Demo:** the admin lists need `ENABLE_USER_ADMIN_API=1` in `.env` (docker-compose passes it through, empty = off). The routes check the login and role (SCRUM-75), but keep it off on the VM until the site uses HTTPS: the login cookie travels in plain text over port 80.
+**Demo:** the admin lists need `ENABLE_USER_ADMIN_API=1` in `.env` (docker-compose passes it through, empty = off). Set it only on your own machine or for the demo: there is no auth, and nginx exposes `/api/` publicly.
 
-`GET /api/health/:userId` needs a login, and only the person themselves may read it (403 for anybody else, admins included; 401 without a login). A `:userId` that is not a uuid is still 400.
+`GET /api/health/:userId` stays open because the dashboard card needs it, until the routes check the logged-in user (SCRUM-75, see the checklist below). Anyone who knows a user id can read that person's position and times.
 
 ## Presence signal
 
@@ -106,7 +106,7 @@ Answers one question for an admin: did this person use HeightHub recently? Peopl
 
 Migration, run by hand in Supabase **before deploying** the code: `backend/sql/001-health-height.sql` (adds `health.height_mm` if missing, 600-1400 or null; safe to run twice). The monitor writes the settled desk height on every row it inserts; old rows have null.
 
-**`GET /api/stats/:userId?days=7|28`** (default 7, other values 400; 400 bad uuid, 503 no database). It is 28 days of personal history: only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise), and only to the person themselves. `GET /api/heights/:userId` is always served, also only to the person themselves. Returns `goalMin`, `recommendation`, `days` (oldest first, today last, local server day: `{day, sittingMin, standingMin, transitions, goalMet}`), `streak` and `rhythm` (P(standing) per hour 08-18 over 28 days, Beta-Binomial, prior mean = overall stand ratio, strength 60 min).
+**`GET /api/stats/:userId?days=7|28`** (default 7, other values 400; 400 bad uuid, 503 no database). It is 28 days of personal history, so it is only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise) until the routes check the logged-in user (SCRUM-75). `GET /api/heights/:userId` stays open. Returns `goalMin`, `recommendation`, `days` (oldest first, today last, local server day: `{day, sittingMin, standingMin, transitions, goalMet}`), `streak` and `rhythm` (P(standing) per hour 08-18 over 28 days, Beta-Binomial, prior mean = overall stand ratio, strength 60 min).
 - A single period counts at most 180 min (`dailySummary`): a desk left alone overnight or over a weekend does not add hours. The open last period of a day therefore counts up to 3 h after the last change.
 - Streak: consecutive goal-met days ending yesterday, plus today if already met. Days with under 60 tracked min are skipped, they do not break it. The current `goalMin` is used for every day.
 
@@ -144,26 +144,27 @@ On by default, with a notice in Settings and on first run, and an off switch rig
 - Last-moved is in memory: it resets when the backend restarts and is `null` until the next movement.
 - After a restart the loop continues from the last `health` row; downtime counts as one continuous period.
 - Only desks with both a `mac_address` and a `user_id` are tracked. One poll per desk per interval, not load-tested.
-- The heartbeat needs the person's own login: a `userId` in the body that is not the logged-in person's is 403, so nobody can forge or erase somebody else's presence.
+- No auth yet: while there is none, anyone can forge or erase presence for any user id (POST/DELETE with a uuid), and `GET /api/health/:userId` is open.
 - About 5000 random uuids evict real entries from the memory (the nginx rate limit makes that slow). Spraying uuids therefore also removes real people from the admin list.
+- A forged heartbeat with `state: locked` for someone else's uuid shows that colleague as "Away". There is no auth, so never enable the admin API on a real deployment before login lands.
 - The screen-lock permission (IdleDetector) belongs to the browser profile, not to the person: someone else using the same profile has it too, and it is not tied to the Settings switch of a given account.
 - Run `backend/sql/001-health-height.sql` before deploying the code. Until then the monitor still records positions (without heights, with one warning in the log), and heights and favourite heights stay empty.
 - Consent is scoped to the browser until the server flag exists: another browser or a script is not bound by it.
-- Health, heights and stats are for the person themselves only. Admins can't read them either: no page needs it, and it is personal health data.
+- Heights are as open as `/api/health/:userId`: anyone who knows a user id can read them. Stats are off unless the admin API is on, and then open to anyone who knows a user id.
 - Without IdleDetector an open browser always counts as at the desk, even when nobody is there, until the browser or laptop closes (then 2 min). With it, the browser's own idle detection decides.
 - nginx access logs contain user uuids, from the 5 s dashboard poll.
 - The DB route tests need `TEST_DATABASE_URL` (a local `*_test` database) and are skipped without it. CI now starts a throwaway Postgres service and sets it, but that workflow change has not run on GitHub yet.
 - The dashboard reads the user id from the saved login; the dev-only demo login id is not a uuid, so with it the card shows a quiet "no health data" line. A Google login gives a real uuid.
 
-## Login and role checks (SCRUM-75)
+## When the routes check the login (SCRUM-75)
 
-Every rule is in one list, "Who may call what" in `backend/src/server.js` (checks in `backend/src/middleware/roles.js`, overview in `backend/README.md`). What was planned here, and what was done:
+Google login is in (PR #13), but only `/api/auth/*` uses the session so far. The other routes still need:
 
-1. Done: `GET /api/presence` and `GET /api/health/activity` are admins only. The `ENABLE_USER_ADMIN_API` gate stays for now: removing it is a separate decision, best together with HTTPS on the VM.
-2. Done: `GET /api/health/:userId`, `GET /api/stats/:userId` and `GET /api/heights/:userId` are for the person themselves. No admin override (no page needs it; one word in server.js if the team wants it). Stats keep the gate, like 1.
-3. Done, a little differently: `POST` and `DELETE /api/presence/heartbeat` need a login, and the body's `userId` must be the logged-in person's (403 otherwise). Same protection, and the web app did not have to change.
-4. Open: `PUT /api/desks/:id/position` (and the desk reads the Pico uses) still need no login. Locking them needs desk ownership checks and a device token for the Pico: a team decision.
-5. Open: consent on the server: `users.share_activity boolean not null default false`, toggled by `PATCH /api/me`, heartbeat answers 403 while false, `GET /api/presence` filters on it, then remove the localStorage switch.
+1. `GET /api/presence` and `GET /api/health/activity`: admin role, then drop the `ENABLE_USER_ADMIN_API` gate for them.
+2. `GET /api/health/:userId` and `GET /api/stats/:userId`: logged-in user whose token id equals `:userId` (admin may override). Stats then lose the `ENABLE_USER_ADMIN_API` gate.
+3. `POST` and `DELETE /api/presence/heartbeat`: take the userId from the token and ignore the body.
+4. `PUT /api/desks/:id/position`: needs desk ownership, admin or maintenance, and the Pico needs its own device token.
+5. Consent on the server: `users.share_activity boolean not null default false`, toggled by `PATCH /api/me`, heartbeat answers 403 while false, `GET /api/presence` filters on it, then remove the localStorage switch.
 
 ## Not built
 
@@ -171,9 +172,10 @@ Reminder escalation levels, snooze/repeat (needs stored state and a POST), a dem
 
 ## My data (export and delete)
 
-Only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise), and only to the person themselves or an admin acting for them (401 without a login, 403 for anybody else).
+Only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise). The routes do not check the session yet, so anyone who can reach the API can use them for any user id; they need an own-id-or-admin check (SCRUM-75).
 
 - `GET /api/users/:userId/export` (GDPR art. 15 and 20): a JSON download (`Content-Disposition: attachment`) with `account`, `presets`, `routines`, `positionHistory`, `presenceIntervals` (empty before `005-presence-intervals.sql` is run) and `reminderEvents` (empty before `003-reminder-events.sql` is run). Dates are ISO 8601. 400 bad uuid, 404 unknown user.
 - `DELETE /api/users/:userId/data` (art. 17) with body `{"confirm":"DELETE"}` (400 without it): in one transaction, deletes the user's health rows, reminder events and presence intervals. Presets, routines, the account and the desk assignment stay (settings, not history). Returns `{"deleted":{"health":n,"reminderEvents":n,"presenceIntervals":n}}`.
 - What it does not cover: `desk_usage_daily` holds desk-level counters (a desk, not a person), so it is not part of the export or the delete. New health rows start again while the desk stays assigned. Reminder events are only logged while the dashboard is polled (a person who does not have it open is not logged, a known bias in the adaptive stats). Deleting also drops the user's cached limit and bout in memory.
+- The per-user routes are only safe on loopback until the session check (SCRUM-75) replaces the `ENABLE_USER_ADMIN_API` flag with a same-user-or-admin check.
 - Settings page, "Your data": "Download my data" and "Delete my history" (second click within 5 s confirms). The section is hidden when the API answers 404.

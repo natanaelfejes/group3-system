@@ -13,7 +13,6 @@ import { testDbProblem } from './testDb.js';
 import { getBounds, getIntervals, insertIntervals, purgeOlderThan } from '../src/repositories/presenceIntervals.js';
 import { getArmStats } from '../src/repositories/reminderEvents.js';
 import { makeDesk } from '../src/services/atDesk.js';
-import { startFakeSupabase } from './fakeSupabase.js';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 const SKIP = DB_URL ? false : 'TEST_DATABASE_URL is not set (needs a throwaway Postgres on localhost)';
@@ -26,11 +25,6 @@ const MAC_B = 'ee:62:5b:b8:73:1d';
 const USER_A = '11111111-1111-4111-8111-111111111111';
 const USER_B = '22222222-2222-4222-8222-222222222222';
 const MIN = 60_000;
-// Every per-person route needs a login (SCRUM-75). The fake Supabase (fakeSupabase.js) hands out login cookies:
-// as(id) logs in as that user, who must have a row in users. ADMIN may read the admin lists.
-const ADMIN = 'adadadad-adad-4ada-8ada-adadadadadad';
-let supabase;
-const as = (id) => ({ cookie: supabase.loginCookie(id) });
 
 let db;
 let fake;
@@ -49,7 +43,7 @@ const freePort = () =>
 async function startApi(env) {
   const port = await freePort();
   const child = spawn(process.execPath, ['src/server.js'], {
-    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), SIMULATOR_API_KEY: KEY, DATABASE_URL: '', ENABLE_USER_ADMIN_API: '', SUPABASE_URL: supabase.url, SUPABASE_PUBLISHABLE_KEY: 'test-key', ...env },
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), SIMULATOR_API_KEY: KEY, DATABASE_URL: '', ENABLE_USER_ADMIN_API: '', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   children.push(child);
@@ -74,7 +68,6 @@ const until = async (fn, ms = 5000) => {
 };
 
 before(async () => {
-  supabase = await startFakeSupabase();
   fake = await new Promise((resolve) => {
     const s = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -92,8 +85,8 @@ before(async () => {
   await admin.end();
   db = new pg.Pool({ connectionString: DB_URL, options: `-c search_path=${SCHEMA}`, max: 2 });
   await db.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8').replaceAll('auth.users', `${AUTH}.users`));
-  await db.query(`insert into ${AUTH}.users (id) values ($1), ($2), ($3)`, [USER_A, USER_B, ADMIN]);
-  await db.query(`insert into users (user_id, name, email, role) values ($1, 'Amy', 'a@x.io', 'worker'), ($2, 'Bob', 'b@x.io', 'worker'), ($3, 'Ada', 'ad@x.io', 'admin')`, [USER_A, USER_B, ADMIN]);
+  await db.query(`insert into ${AUTH}.users (id) values ($1), ($2)`, [USER_A, USER_B]);
+  await db.query(`insert into users (user_id, name, email, role) values ($1, 'Amy', 'a@x.io', 'worker'), ($2, 'Bob', 'b@x.io', 'worker')`, [USER_A, USER_B]);
   await db.query(`insert into desks (manufacturer, mac_address, user_id) values ('Linak', $1, $3), ('Linak', $2, $4)`, [MAC_A, MAC_B, USER_A, USER_B]);
   // Bob has been sitting for 50 minutes already
   await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '50 minutes')`, [USER_B]);
@@ -103,16 +96,14 @@ after(async () => {
   await Promise.all(children.map((c) => (c.exitCode === null && c.signalCode === null ? new Promise((r) => (c.once('exit', r), c.kill())) : null)));
   fake?.close();
   fake?.closeAllConnections?.();
-  await supabase?.close();
   await db?.query(`drop schema if exists ${SCHEMA} cascade; drop schema if exists ${AUTH} cascade`);
   await db?.end();
 });
 
-test('no database: 400 for a bad uuid, 401 without a login, 503 when logged in; the old health route still works', async () => {
+test('no database: 400 for a bad uuid, 503 for a good one, the old health route still works', async () => {
   const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
-  assert.equal((await fetch(`${url}/api/health/nope`)).status, 400); // not a uuid: no login needed to be told so
-  assert.equal((await fetch(`${url}/api/health/${USER_A}`)).status, 401);
-  const res = await get(url, `/api/health/${USER_A}`, USER_A); // the login check itself needs the users table
+  assert.equal((await fetch(`${url}/api/health/nope`)).status, 400);
+  const res = await fetch(`${url}/api/health/${USER_A}`);
   assert.equal(res.status, 503);
   assert.deepEqual(await res.json(), { error: 'Database not configured' });
   assert.equal((await fetch(`${url}/api/health`)).status, 503); // simulator is down: the existing check, unchanged
@@ -122,13 +113,12 @@ test('admin lists are off by default: /api/health/activity and GET /api/presence
   const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
   assert.equal((await fetch(`${url}/api/health/activity`)).status, 404);
   assert.equal((await fetch(`${url}/api/presence`)).status, 404);
-  assert.equal((await post(url, { userId: USER_A }, undefined, null)).status, 401); // the heartbeat needs a login, not the admin switch
+  assert.equal((await post(url, { userId: USER_A })).status, 204); // the heartbeat itself is not an admin route
   const other = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1', ENABLE_USER_ADMIN_API: 'true' }); // exactly "1"
   assert.equal((await fetch(`${other}/api/presence`)).status, 404);
   const on = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1', ENABLE_USER_ADMIN_API: '1' });
-  assert.equal((await fetch(`${on}/api/health/activity`)).status, 401); // switched on: admins only
-  assert.equal((await fetch(`${on}/api/presence`)).status, 401);
-  assert.equal((await get(on, '/api/presence', ADMIN)).status, 503); // logged in, but no database to check the role
+  assert.equal((await fetch(`${on}/api/health/activity`)).status, 503); // switched on, no database
+  assert.equal((await fetch(`${on}/api/presence`)).status, 503);
 });
 
 dbTest('the loop writes the first period and the endpoint reports it, reminder due for a long sit', async () => {
@@ -146,7 +136,7 @@ dbTest('the loop writes the first period and the endpoint reports it, reminder d
   // Bob already had a row: nothing new is written for the same position
   assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [USER_B])).rows[0].n, 1);
 
-  const a = await (await get(url, `/api/health/${USER_A}`, USER_A)).json();
+  const a = await (await fetch(`${url}/api/health/${USER_A}`)).json();
   assert.equal(a.position, 'sitting');
   assert.equal(a.reminder, null);
   assert.equal(typeof a.limitMinutes, 'number'); // sit limit, for the countdown
@@ -156,12 +146,12 @@ dbTest('the loop writes the first period and the endpoint reports it, reminder d
   assert.equal(typeof a.today.sittingMinutes, 'number');
 
   // activity list: one row per desk, only the desk and when it last moved
-  const activity = await (await get(url, '/api/health/activity', ADMIN)).json();
+  const activity = await (await fetch(`${url}/api/health/activity`)).json();
   assert.deepEqual(activity.map((r) => Object.keys(r).sort()), [['deskId', 'lastMovedMinutesAgo', 'manufacturer'], ['deskId', 'lastMovedMinutesAgo', 'manufacturer']]);
   assert.deepEqual(activity.map((r) => r.deskId).sort(), [MAC_A, MAC_B]);
   assert.ok(activity.every((r) => r.lastMovedMinutesAgo === null)); // fake desks never move
 
-  const b = await (await get(url, `/api/health/${USER_B}`, USER_B)).json();
+  const b = await (await fetch(`${url}/api/health/${USER_B}`)).json();
   assert.equal(b.reminder.action, 'stand');
   assert.equal(b.reminder.source, 'default');
   assert.ok(b.minutesInPosition >= 50 && b.minutesInPosition < 52, `minutesInPosition ${b.minutesInPosition}`);
@@ -173,23 +163,20 @@ dbTest('the loop writes the first period and the endpoint reports it, reminder d
     `insert into routines (user_id, routine_name, sit_minutes, stand_minutes, standing_preset_id, is_active) values ($1, 'long', 90, 10, $2, true)`,
     [USER_B, rows[0].preset_id],
   );
-  const withRoutine = await (await get(url, `/api/health/${USER_B}`, USER_B)).json();
+  const withRoutine = await (await fetch(`${url}/api/health/${USER_B}`)).json();
   assert.equal(withRoutine.reminder, null);
   assert.equal(withRoutine.limitMinutes, 90); // the routine's sit limit
   assert.equal(withRoutine.standHeightMm, 1050); // the routine's standing preset, 105 cm
   await db.query('delete from routines; delete from presets');
 
-  // somebody else's status is not shown, not even to an admin; a person with no health rows yet gets position null
-  assert.equal((await get(url, `/api/health/${USER_B}`, USER_A)).status, 403);
-  assert.equal((await get(url, `/api/health/${USER_B}`, ADMIN)).status, 403);
-  assert.deepEqual((await (await get(url, `/api/health/${ADMIN}`, ADMIN)).json()).position, null);
+  assert.deepEqual((await (await fetch(`${url}/api/health/99999999-9999-4999-8999-999999999999`)).json()).position, null);
 });
 
 dbTest('simulator unreachable: the server stays up and the endpoint still answers from the database', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
   const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_POLL_MS: '100' });
   await new Promise((r) => setTimeout(r, 500)); // several failed polls
-  const res = await fetch(`${url}/api/health/${USER_B}`, { headers: as(USER_B), signal: AbortSignal.timeout(3000) });
+  const res = await fetch(`${url}/api/health/${USER_B}`, { signal: AbortSignal.timeout(3000) });
   assert.equal(res.status, 200);
   const b = await res.json();
   assert.equal(b.position, 'sitting');
@@ -201,7 +188,7 @@ dbTest('a health row stamped in the future never gives negative minutes', async 
   const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0' });
   await db.query(`update health set recorded_at = now() + interval '10 minutes' where user_id = $1`, [USER_B]);
   try {
-    const b = await (await get(url, `/api/health/${USER_B}`, USER_B)).json();
+    const b = await (await fetch(`${url}/api/health/${USER_B}`)).json();
     assert.equal(b.minutesInPosition, 0);
   } finally {
     await db.query(`update health set recorded_at = now() - interval '50 minutes' where user_id = $1`, [USER_B]);
@@ -209,76 +196,56 @@ dbTest('a health row stamped in the future never gives negative minutes', async 
 });
 
 // ===== presence heartbeat =====
-// The heartbeat is sent by the person themselves, so by default it logs in as body.userId. user = null sends it without a login.
-const loginFor = (body, user) => (user === undefined ? body?.userId : user);
-const beatHeaders = (headers, user) => ({ ...headers, ...(typeof user === 'string' && user ? as(user) : {}) });
-const post = (url, body, headers = { 'Content-Type': 'application/json' }, user = loginFor(body, undefined)) =>
-  fetch(`${url}/api/presence/heartbeat`, { method: 'POST', headers: beatHeaders(headers, user), body: typeof body === 'string' ? body : JSON.stringify(body) });
+const post = (url, body, headers = { 'Content-Type': 'application/json' }) =>
+  fetch(`${url}/api/presence/heartbeat`, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
-test('presence heartbeat: 400 for a bad or missing uuid or broken JSON, 413 for a big body, 401 without a login', async () => {
+test('presence heartbeat: 204 for a uuid, 400 for a bad or missing one or broken JSON, 413 for a big body; GET needs the database', async () => {
   const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1', ENABLE_USER_ADMIN_API: '1' });
-  // A body that can't name anybody is refused before the login check (no data is involved)
+  const ok = await post(url, { userId: USER_A });
+  assert.equal(ok.status, 204);
+  assert.equal(await ok.text(), '');
   assert.equal((await post(url, { userId: 'nope' })).status, 400);
   assert.equal((await post(url, {})).status, 400);
   assert.equal((await post(url, { userId: 42 })).status, 400);
   assert.equal((await post(url, '{ not json')).status, 400);
   assert.equal((await post(url, 'userId=1', { 'Content-Type': 'text/plain' })).status, 400);
   assert.equal((await post(url, { userId: USER_A, junk: 'x'.repeat(5000) })).status, 413);
-  // A real id needs the person's login (204 is tested with the database, below)
-  assert.equal((await post(url, { userId: USER_A }, undefined, null)).status, 401);
-  assert.equal((await fetch(`${url}/api/presence`)).status, 401); // the admin list: admins only
+  assert.equal((await fetch(`${url}/api/presence`)).status, 503); // no database: names cannot be looked up
 });
 
-const del = (url, body, headers = { 'Content-Type': 'application/json' }, user = loginFor(body, undefined)) =>
-  fetch(`${url}/api/presence/heartbeat`, { method: 'DELETE', headers: beatHeaders(headers, user), body: typeof body === 'string' ? body : JSON.stringify(body) });
+const del = (url, body, headers = { 'Content-Type': 'application/json' }) =>
+  fetch(`${url}/api/presence/heartbeat`, { method: 'DELETE', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
-test('presence delete: 400 for a bad or missing uuid or broken JSON, 413 for a big body, 401 without a login', async () => {
+test('presence delete: 204 for a uuid (known or not), 400 for a bad or missing one or broken JSON, 413 for a big body', async () => {
   const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
+  const ok = await del(url, { userId: USER_A });
+  assert.equal(ok.status, 204);
+  assert.equal(await ok.text(), '');
   assert.equal((await del(url, { userId: 'nope' })).status, 400);
   assert.equal((await del(url, {})).status, 400);
   assert.equal((await del(url, '{ not json')).status, 400);
   assert.equal((await del(url, { userId: USER_A, junk: 'x'.repeat(5000) })).status, 413);
-  assert.equal((await del(url, { userId: USER_A }, undefined, null)).status, 401);
-});
-
-dbTest('presence heartbeat and delete: 204 for your own id, 403 for somebody else (also for an admin)', async () => {
-  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
-  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0' });
-  const ok = await post(url, { userId: USER_A });
-  assert.equal(ok.status, 204);
-  assert.equal(await ok.text(), '');
-  assert.equal((await post(url, { userId: USER_A.toUpperCase() }, undefined, USER_A)).status, 204); // case does not matter
-  // nobody can report or erase somebody else's presence
-  assert.equal((await post(url, { userId: USER_B }, undefined, USER_A)).status, 403);
-  assert.equal((await post(url, { userId: USER_B }, undefined, ADMIN)).status, 403);
-  assert.equal((await del(url, { userId: USER_A }, undefined, USER_B)).status, 403);
-  const gone = await del(url, { userId: USER_A });
-  assert.equal(gone.status, 204);
-  assert.equal(await gone.text(), '');
-  // logged in with Google but no HeightHub account
-  assert.equal((await post(url, { userId: '12121212-1212-4121-8121-121212121212' })).status, 403);
 });
 
 dbTest('opting out removes the person: DELETE drops the entry at once, and an old heartbeat is not listed', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
   const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1' });
   assert.equal((await post(url, { userId: USER_A })).status, 204);
-  assert.equal((await (await get(url, '/api/presence', ADMIN)).json()).length, 1);
-  assert.equal((await del(url, { userId: USER_A.toUpperCase() }, undefined, USER_A)).status, 204); // case does not matter
-  assert.deepEqual(await (await get(url, '/api/presence', ADMIN)).json(), []);
+  assert.equal((await (await fetch(`${url}/api/presence`)).json()).length, 1);
+  assert.equal((await del(url, { userId: USER_A.toUpperCase() })).status, 204); // case does not matter
+  assert.deepEqual(await (await fetch(`${url}/api/presence`)).json(), []);
 
   // retention: a heartbeat older than HEALTH_PRESENCE_STALE_MIN (here 0.02 min = 1.2 s) is not listed
   const short = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1', HEALTH_PRESENCE_STALE_MIN: '0.02' });
   assert.equal((await post(short, { userId: USER_A })).status, 204);
-  assert.equal((await (await get(short, '/api/presence', ADMIN)).json()).length, 1);
+  assert.equal((await (await fetch(`${short}/api/presence`)).json()).length, 1);
   await new Promise((r) => setTimeout(r, 1500));
-  const stale = await (await get(short, '/api/presence', ADMIN)).json();
+  const stale = await (await fetch(`${short}/api/presence`)).json();
   assert.deepEqual(stale.map((r) => [r.name, r.desk]), [['Amy', 'away']]); // listed as away, not hidden
 });
 
-dbTest('presence heartbeat: state is active, idle or locked (default active), anything else is 400', async () => {
-  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
-  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0' }); // the login check needs the users table
+test('presence heartbeat: state is active, idle or locked (default active), anything else is 400', async () => {
+  const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
   for (const state of ['active', 'idle', 'locked']) assert.equal((await post(url, { userId: USER_A, state })).status, 204);
   assert.equal((await post(url, { userId: USER_A })).status, 204); // old clients
   assert.equal((await post(url, { userId: USER_A, state: 'asleep' })).status, 400);
@@ -288,30 +255,25 @@ dbTest('presence heartbeat: state is active, idle or locked (default active), an
 dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, state, confidence and minutesAgo', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
   const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1', PRESENCE_TICK_MS: '300' });
-  const list = async () => (await get(url, '/api/presence', ADMIN)).json();
-  assert.deepEqual(await list(), []); // nobody opted in, nobody is listed
+  assert.deepEqual(await (await fetch(`${url}/api/presence`)).json(), []); // nobody opted in, nobody is listed
   assert.equal((await post(url, { userId: USER_A, state: 'active' })).status, 204);
-  assert.equal((await post(url, { userId: '99999999-9999-4999-8999-999999999999' })).status, 403); // not a user: can't even send one
-  // only admins see the list of named people
-  assert.equal((await get(url, '/api/presence', USER_A)).status, 403);
-  assert.equal((await get(url, '/api/presence')).status, 401);
-  const first = await list();
+  assert.equal((await post(url, { userId: '99999999-9999-4999-8999-999999999999' })).status, 204); // not a user: not listed
+  const first = await (await fetch(`${url}/api/presence`)).json();
   assert.deepEqual(first, [{ name: 'Amy', state: 'uncertain', confidence: 0, minutesAgo: 0, desk: 'at_desk', deskId: MAC_A, atDeskMinutes: 0 }]); // before the first tick
   const rows = await until(async () => {
-    const r = await list();
+    const r = await (await fetch(`${url}/api/presence`)).json();
     return r[0]?.state === 'active' && r;
   });
   assert.deepEqual(Object.keys(rows[0]), ['name', 'state', 'confidence', 'minutesAgo', 'desk', 'deskId', 'atDeskMinutes']);
   assert.ok(rows[0].confidence >= 0.9);
   // no more heartbeats: uncertain after 4 silent ticks
-  await until(async () => (await list())[0].state === 'uncertain', 4000);
+  await until(async () => (await (await fetch(`${url}/api/presence`)).json())[0].state === 'uncertain', 4000);
 });
 
 dbTest('GET /api/health/activity: movement is shown also for a desk whose person does not share activity', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
   const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: `http://127.0.0.1:${fake.address().port}`, HEALTH_POLL_MS: '100', HEALTH_SETTLE_S: '0.5', ENABLE_USER_ADMIN_API: '1' });
-  assert.equal((await get(url, '/api/health/activity', USER_A)).status, 403); // admins only
-  const list = async () => new Map((await (await get(url, '/api/health/activity', ADMIN)).json()).map((r) => [r.deskId, r.lastMovedMinutesAgo]));
+  const list = async () => new Map((await (await fetch(`${url}/api/health/activity`)).json()).map((r) => [r.deskId, r.lastMovedMinutesAgo]));
   await new Promise((r) => setTimeout(r, 800)); // a few polls at 720 first, so the next height counts as a move
   fakeMm = 1000; // both desks move
   try {
@@ -328,7 +290,7 @@ dbTest('GET /api/health/activity: movement is shown also for a desk whose person
 dbTest('GET /api/health/:userId: lastMovedAt is shown also when the person does not share activity', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
   const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: `http://127.0.0.1:${fake.address().port}`, HEALTH_POLL_MS: '100', HEALTH_SETTLE_S: '0.5' });
-  const moved = async (id) => (await (await get(url, `/api/health/${id}`, id)).json()).lastMovedMinutesAgo;
+  const moved = async (id) => (await (await fetch(`${url}/api/health/${id}`)).json()).lastMovedMinutesAgo;
   await new Promise((r) => setTimeout(r, 800));
   fakeMm = 1000;
   try {
@@ -343,24 +305,24 @@ dbTest('GET /api/health/:userId: lastMovedAt is shown also when the person does 
 
 // ===== stats and heights =====
 const USER_C = '33333333-3333-4333-8333-333333333333';
-// user: who is logged in (null = nobody)
-const get = (url, path, user = null) => fetch(`${url}${path}`, { headers: user ? as(user) : {} });
+const get = (url, path) => fetch(`${url}${path}`);
 
-test('stats is 28-day history: 404 unless ENABLE_USER_ADMIN_API=1; heights are always there but need a login', async () => {
+test('stats is 28-day history: 404 unless ENABLE_USER_ADMIN_API=1, heights stay open', async () => {
   const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1' });
   assert.equal((await get(url, `/api/stats/${USER_C}`)).status, 404);
   assert.equal((await get(url, '/api/stats/nope')).status, 404);
-  assert.equal((await get(url, `/api/heights/${USER_C}`)).status, 401);
-  assert.equal((await get(url, `/api/heights/${USER_C}`, USER_C)).status, 503); // logged in, only the database is missing
+  assert.equal((await get(url, `/api/heights/${USER_C}`)).status, 503); // mounted, only the database is missing
 });
 
-test('stats and heights without a database: 400 for a bad uuid, 401 without a login, 503 when logged in', async () => {
+test('stats and heights: 400 for a bad uuid or days, 503 without a database', async () => {
   const url = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1', ENABLE_USER_ADMIN_API: '1' });
   assert.equal((await get(url, '/api/stats/nope')).status, 400);
   assert.equal((await get(url, '/api/heights/nope')).status, 400);
-  assert.equal((await get(url, `/api/stats/${USER_C}`)).status, 401);
-  assert.equal((await get(url, `/api/stats/${USER_C}`, USER_C)).status, 503);
-  assert.equal((await get(url, `/api/heights/${USER_C}`, USER_C)).status, 503);
+  assert.equal((await get(url, `/api/stats/${USER_C}?days=5`)).status, 400);
+  assert.equal((await get(url, `/api/stats/${USER_C}?days=abc`)).status, 400);
+  assert.equal((await get(url, `/api/stats/${USER_C}`)).status, 503);
+  assert.equal((await get(url, `/api/stats/${USER_C}?days=28`)).status, 503);
+  assert.equal((await get(url, `/api/heights/${USER_C}`)).status, 503);
 });
 
 dbTest('stats and heights: numbers for a user with rows yesterday, empty answers for a user with none', async () => {
@@ -372,17 +334,7 @@ dbTest('stats and heights: numbers for a user with rows yesterday, empty answers
   const rows = [['sitting', y(9), 740], ['standing', y(10), 1100], ['sitting', y(11), 742], ['standing', y(11, 30), 1105], ['sitting', y(12), 745]];
   for (const [position, at, mm] of rows) await db.query('insert into health (user_id, position, recorded_at, height_mm) values ($1, $2, $3, $4)', [USER_C, position, at, mm]);
 
-  // a bad days value is 400 (checked after the login: a real user id is involved)
-  assert.equal((await get(url, `/api/stats/${USER_C}?days=5`, USER_C)).status, 400);
-  assert.equal((await get(url, `/api/stats/${USER_C}?days=abc`, USER_C)).status, 400);
-  // only Cy may read Cy's history and heights: not another worker, not an admin
-  for (const path of [`/api/stats/${USER_C}`, `/api/heights/${USER_C}`]) {
-    assert.equal((await get(url, path, USER_A)).status, 403, path);
-    assert.equal((await get(url, path, ADMIN)).status, 403, path);
-    assert.equal((await get(url, path)).status, 401, path);
-  }
-
-  const stats = await (await get(url, `/api/stats/${USER_C}`, USER_C)).json();
+  const stats = await (await get(url, `/api/stats/${USER_C}`)).json();
   assert.equal(stats.days.length, 7);
   assert.deepEqual(stats.days.at(-2), { day: stats.days.at(-2).day, sittingMin: 60 + 30 + 180, standingMin: 90, transitions: 4, goalMet: false });
   assert.equal(stats.days.at(-1).transitions, 0);
@@ -390,18 +342,18 @@ dbTest('stats and heights: numbers for a user with rows yesterday, empty answers
   assert.deepEqual(stats.recommendation, { goalMin: 115, sitBoutMin: 45, baselineMin: 90, reason: 'You stood 90 min a day on average last week. Aim for 115 today.' });
   assert.equal(stats.streak, 0);
   assert.equal(stats.rhythm.length, 11);
-  assert.equal((await (await get(url, `/api/stats/${USER_C}?days=28`, USER_C)).json()).days.length, 28);
+  assert.equal((await (await get(url, `/api/stats/${USER_C}?days=28`)).json()).days.length, 28);
 
-  const heights = await (await get(url, `/api/heights/${USER_C}`, USER_C)).json();
+  const heights = await (await get(url, `/api/heights/${USER_C}`)).json();
   assert.ok(Math.abs(heights.sit.mm - 742) <= 5);
   assert.equal(heights.sit.n, 3);
   assert.equal(heights.stand, null); // 2 samples
   assert.equal(heights.previousMm, 1105); // the newest recorded height is 745 (sitting), the last one far from it is 1105
 
-  const none = await (await get(url, `/api/stats/${USER_A}`, USER_A)).json();
+  const none = await (await get(url, `/api/stats/${USER_A}`)).json();
   assert.equal(none.goalMin, 120);
   assert.equal(none.recommendation.baselineMin, null);
-  assert.deepEqual(await (await get(url, `/api/heights/${USER_A}`, USER_A)).json(), { sit: null, stand: null, previousMm: null });
+  assert.deepEqual(await (await get(url, `/api/heights/${USER_A}`)).json(), { sit: null, stand: null, previousMm: null });
   await db.query('delete from users where user_id = $1', [USER_C]);
 });
 
@@ -416,13 +368,13 @@ dbTest('health reminder: with no routine the sit limit follows the person own si
   for (const d of [3, 2]) for (const [pos, h, m] of [['sitting', 9, 0], ['standing', 9, 25], ['sitting', 10, 5], ['standing', 10, 30], ['sitting', 11, 10], ['standing', 11, 35], ['sitting', 12, 15]])
     await db.query('insert into health (user_id, position, recorded_at) values ($1, $2, $3)', [D, pos, new Date(ago(d, h).getTime() + m * 60_000)]);
   await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '25 minutes')`, [D]);
-  const body = await (await get(url, `/api/health/${D}`, D)).json();
+  const body = await (await get(url, `/api/health/${D}`)).json();
   assert.equal(body.reminder?.limitMinutes, 20);
   assert.equal(body.reminder?.source, 'personal');
   // the limit is cached for 10 min per user: more data does not change it at once
   for (const d of [4, 5, 6, 7, 8]) for (const [pos, h, m] of [['sitting', 9, 0], ['standing', 10, 0], ['sitting', 11, 0], ['standing', 12, 0]])
     await db.query('insert into health (user_id, position, recorded_at) values ($1, $2, $3)', [D, pos, new Date(ago(d, h).getTime() + m * 60_000)]);
-  assert.equal((await (await get(url, `/api/health/${D}`, D)).json()).reminder?.limitMinutes, 20);
+  assert.equal((await (await get(url, `/api/health/${D}`)).json()).reminder?.limitMinutes, 20);
   await db.query('delete from users where user_id = $1', [D]);
 });
 
@@ -434,7 +386,7 @@ dbTest('health reminder: a gap in polling is a break, the at-desk clock restarts
   await db.query(`insert into ${AUTH}.users (id) values ($1)`, [E]);
   await db.query(`insert into users (user_id, name, email, role) values ($1, 'Eve', 'e@x.io', 'worker')`, [E]);
   await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '60 minutes')`, [E]);
-  const poll = async () => (await get(url, `/api/health/${E}`, E)).json();
+  const poll = async () => (await get(url, `/api/health/${E}`)).json();
   const first = await poll(); // first poll since start: no break assumed
   assert.equal(first.reminder?.action, 'stand');
   assert.ok(first.atDeskMinutes >= 60);
@@ -458,7 +410,7 @@ dbTest('at desk end to end: heartbeats are written in a batch, a stored break re
   // 1. a heartbeat, then sharing off: the closed interval lands in the table in one batch
   assert.equal((await post(url, { userId: F, state: 'active' })).status, 204);
   await new Promise((r) => setTimeout(r, 100));
-  assert.equal((await del(url, { userId: F })).status, 204);
+  assert.equal((await fetch(`${url}/api/presence/heartbeat`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: F }) })).status, 204);
   await until(async () => (await db.query('select 1 from presence_intervals where user_id = $1', [F])).rowCount === 1);
   await db.query('delete from presence_intervals where user_id = $1', [F]);
   // 2. sitting for 70 min; at the desk 25 min, then 30 min away (a break), then 15 min (the last 2 s are the heartbeat below)
@@ -469,7 +421,7 @@ dbTest('at desk end to end: heartbeats are written in a batch, a stored break re
     [F],
   );
   assert.equal((await post(url, { userId: F, state: 'active' })).status, 204); // the person is at the desk now
-  const poll = async () => (await get(url, `/api/health/${F}`, F)).json();
+  const poll = async () => (await get(url, `/api/health/${F}`)).json();
   const a = await poll();
   assert.equal(a.reminder, null); // 45 min since the position changed, but only about 15 min since the break
   assert.ok(a.atDeskMinutes >= 14 && a.atDeskMinutes <= 16, `atDeskMinutes ${a.atDeskMinutes}`);
@@ -485,7 +437,7 @@ dbTest('at desk end to end: heartbeats are written in a batch, a stored break re
   assert.equal(b.reminder?.action, 'stand');
   assert.ok(b.atDeskMinutes >= 63 && b.atDeskMinutes <= 65, `atDeskMinutes ${b.atDeskMinutes}`);
   // 4. the admin list says at desk and the minutes at desk today
-  const list = await (await get(url, '/api/presence', ADMIN)).json();
+  const list = await (await get(url, '/api/presence')).json();
   assert.deepEqual(list.map((r) => [r.name, r.desk]), [['Fay', 'at_desk']]);
   assert.ok(list[0].atDeskMinutes >= 60);
   await db.query('delete from users where user_id = $1', [F]);
@@ -504,7 +456,7 @@ dbTest('at desk: raw before the earliest interval ever, raw when not sharing, no
   await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '70 minutes')`, [H]);
   await db.query(`insert into presence_intervals (user_id, started_at, ended_at) values ($1, now() - interval '2 days', now() - interval '2 days' + interval '1 hour')`, [H]);
   const url = await startApi(env);
-  const today = async () => (await (await get(url, `/api/health/${H}`, H)).json()).today;
+  const today = async () => (await (await get(url, `/api/health/${H}`)).json()).today;
   // not sharing (no heartbeat): the old rule, all 70 min count
   assert.ok((await today()).sittingMinutes >= 68);
   // sharing: no interval since 2 days ago, so the 70 min before the first beat are away time, not raw
@@ -517,11 +469,11 @@ dbTest('at desk: raw before the earliest interval ever, raw when not sharing, no
   await db.query('delete from presence_intervals where user_id = $1', [H]);
   await db.query(`insert into presence_intervals (user_id, started_at, ended_at) values ($1, now() - interval '70 minutes', now() - interval '1 minute')`, [H]);
   const fresh = await startApi(env);
-  assert.equal((await (await get(fresh, `/api/health/${H}`, H)).json()).reminder, null);
+  assert.equal((await (await get(fresh, `/api/health/${H}`)).json()).reminder, null);
   // control: the same person with nothing stored lately gets the reminder (70 min over the 45 min limit)
   await db.query('delete from presence_intervals where user_id = $1', [H]);
   const other = await startApi(env);
-  assert.equal((await (await get(other, `/api/health/${H}`, H)).json()).reminder?.action, 'stand');
+  assert.equal((await (await get(other, `/api/health/${H}`)).json()).reminder?.action, 'stand');
   await db.query('delete from users where user_id = $1', [H]);
 });
 

@@ -13,7 +13,6 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { testDbProblem } from './testDb.js';
-import { startFakeSupabase } from './fakeSupabase.js';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 const SKIP = DB_URL ? false : 'TEST_DATABASE_URL is not set (needs a throwaway Postgres on localhost)';
@@ -24,14 +23,6 @@ const D2 = '22222222-2222-4222-8222-222222222222';
 const D3 = '33333333-3333-4333-8333-333333333333';
 const MISSING = '99999999-9999-4999-8999-999999999999';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-// Every admin route needs a logged-in admin. reset() puts this admin in the users table and call() sends
-// its login cookie (made by the fake Supabase in fakeSupabase.js). Tests that count or list users leave
-// it out with OTHER_USERS, so they only see the users the test made.
-const ADMIN = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const OTHER_USERS = `select * from users where user_id <> '${ADMIN}'`;
-let supabase; // the fake Supabase Auth
-let adminCookie;
 
 let db; // test-side connection, for seeding and for checking what the API did to the tables
 let api; // server with the admin API on
@@ -59,8 +50,6 @@ async function startApi(env = {}) {
       SIMULATOR_API_KEY: 'testkey123',
       DATABASE_URL: '',
       ENABLE_USER_ADMIN_API: '',
-      SUPABASE_URL: supabase.url,
-      SUPABASE_PUBLISHABLE_KEY: 'test-publishable-key',
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -85,9 +74,7 @@ async function startApi(env = {}) {
   return server;
 }
 
-// Sends the admin's login cookie unless the test gives its own Cookie header (or cookie: '' for none).
-const call = (path, options = {}, server = api) =>
-  fetch(server.url + path, { ...options, headers: { cookie: adminCookie, ...options.headers } });
+const call = (path, options, server = api) => fetch(server.url + path, options);
 const send = (method, path, body, server = api) =>
   call(path, { method, headers: { 'Content-Type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) }, server);
 const post = (body) => send('POST', '/api/users', body);
@@ -108,15 +95,11 @@ async function addUser(name, email, role = 'worker', deskId = null) {
 
 async function reset() {
   await q('truncate routines, presets, health, desks, users cascade');
-  await q(`insert into users (user_id, name, email, role) values ('${ADMIN}', 'Test Admin', 'admin@test.dk', 'admin')`);
   await q(`insert into desks (desk_id, user_id, manufacturer, last_height) values
     ('${D1}', null, 'Linak', 700), ('${D2}', null, 'Linak', 800), ('${D3}', null, 'Flexispot', 900)`);
 }
 
 before(async () => {
-  // Started even without a database: the login tests below need no Postgres.
-  supabase = await startFakeSupabase();
-  adminCookie = supabase.loginCookie(ADMIN);
   if (SKIP) return;
   const problem = testDbProblem(DB_URL);
   if (problem) throw new Error(`refusing to drop tables: ${problem}`);
@@ -137,7 +120,6 @@ before(async () => {
 after(async () => {
   await Promise.all(children.map((c) => (c.exitCode === null ? new Promise((r) => (c.once('exit', r), c.kill())) : null)));
   await db?.end();
-  await supabase?.close();
 });
 
 // ===== The guard around the DROP TABLEs =====
@@ -186,99 +168,6 @@ dbTest('gate on does not break other /api URLs: unknown one is still 404', async
   assert.equal((await call('/api/nope')).status, 404);
 });
 
-// ===== Login and role (SCRUM-75) =====
-// The login is checked before the database is touched, so the 401 tests use a database that is down
-// and need no Postgres (they run in CI too). The 403 tests need real users, so they need Postgres.
-
-const ADMIN_ROUTES = [['GET', '/api/users'], ['GET', '/api/db/desks'], ['POST', '/api/users'], ['PATCH', `/api/users/${MISSING}`], ['DELETE', `/api/users/${MISSING}`]];
-
-test('admin routes: no login or a forged token is 401, and the database is never asked', async () => {
-  const dead = await freePort();
-  const server = await startApi({ ENABLE_USER_ADMIN_API: '1', DATABASE_URL: `postgresql://user:pw@127.0.0.1:${dead}/postgres` });
-  const forged = supabase.loginCookie(ADMIN, { valid: false }); // looks right, but Supabase rejects it
-  for (const cookie of ['', forged]) {
-    for (const [method, path] of ADMIN_ROUTES) {
-      const res = await call(path, { method, headers: { cookie } }, server);
-      assert.equal(res.status, 401, `${method} ${path} with ${cookie ? 'forged token' : 'no login'}`);
-      assert.deepEqual(await res.json(), { error: 'Unauthorized' });
-    }
-  }
-  assert.ok(!/Users API error|Login lookup error/.test(server.out), 'the database was asked before the login was checked');
-});
-
-test('admin routes: 503 "Login not configured" without the Supabase settings', async () => {
-  const dead = await freePort();
-  const server = await startApi({
-    ENABLE_USER_ADMIN_API: '1',
-    DATABASE_URL: `postgresql://user:pw@127.0.0.1:${dead}/postgres`,
-    SUPABASE_URL: '',
-  });
-  const res = await call('/api/users', {}, server);
-  assert.equal(res.status, 503);
-  assert.deepEqual(await res.json(), { error: 'Login not configured' });
-  // Routes that don't need login still work without the Supabase settings
-  assert.equal((await call('/api/nope', {}, server)).status, 404);
-});
-
-dbTest('admin routes: a worker or maintenance worker is 403 and changes nothing', async () => {
-  await reset();
-  const target = await addUser('Amy', 'amy@x.dk', 'worker');
-  for (const role of ['worker', 'maintenance_worker']) {
-    const id = await addUser(`Not admin ${role}`, `${role}@x.dk`, role);
-    const cookie = supabase.loginCookie(id);
-    for (const [method, path] of ADMIN_ROUTES) {
-      const res = await call(path, { method, headers: { cookie } });
-      assert.equal(res.status, 403, `${role}: ${method} ${path}`);
-      assert.deepEqual(await res.json(), { error: 'Forbidden' });
-    }
-    // Trying to make themselves admin or delete somebody must not work either
-    const self = await call(`/api/users/${id}`, {
-      method: 'PATCH',
-      headers: { cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: 'admin' }),
-    });
-    assert.equal(self.status, 403);
-    assert.equal((await q('select role from users where user_id = $1', [id]))[0].role, role);
-    assert.equal((await call(`/api/users/${target}`, { method: 'DELETE', headers: { cookie } })).status, 403);
-  }
-  assert.equal((await q('select * from users where user_id = $1', [target])).length, 1);
-});
-
-dbTest('admin routes: logged in with Google but not in the users table is 403', async () => {
-  await reset();
-  const cookie = supabase.loginCookie(MISSING);
-  const res = await call('/api/users', { headers: { cookie } });
-  assert.equal(res.status, 403);
-  assert.deepEqual(await res.json(), { error: 'No HeightHub account for this login' }); // same as /api/auth/me
-});
-
-dbTest('an admin cannot delete themselves or remove their own admin role (409), and nothing changes', async () => {
-  await reset();
-  const del = await call(`/api/users/${ADMIN}`, { method: 'DELETE' });
-  assert.equal(del.status, 409);
-  assert.deepEqual(await del.json(), { error: 'You cannot delete your own account' });
-  for (const role of ['worker', 'maintenance_worker']) {
-    const res = await patch(ADMIN, { role });
-    assert.equal(res.status, 409);
-    assert.deepEqual(await res.json(), { error: 'You cannot remove your own admin role' });
-  }
-  assert.deepEqual((await q('select role from users where user_id = $1', [ADMIN]))[0], { role: 'admin' });
-  // keeping the role, or changing your own desk, is fine; and another admin can still be demoted
-  assert.equal((await patch(ADMIN, { role: 'admin' })).status, 200);
-  assert.equal((await patch(ADMIN, { desk_id: D1 })).status, 200);
-  const other = await addUser('Oli', 'oli@x.dk', 'admin');
-  assert.equal((await patch(other, { role: 'worker' })).status, 200);
-  assert.equal((await call(`/api/users/${other}`, { method: 'DELETE' })).status, 204);
-});
-
-dbTest('admin routes: an admin who is demoted loses access on the next request', async () => {
-  await reset();
-  assert.equal((await call('/api/users')).status, 200);
-  await q('update users set role = $1 where user_id = $2', ['worker', ADMIN]);
-  // Same cookie, same token: the role is read from the database every time, not from the token
-  assert.equal((await call('/api/users')).status, 403);
-});
-
 // ===== Reading =====
 
 dbTest('GET /api/users: shape, desk_id, ordered by name', async () => {
@@ -287,7 +176,7 @@ dbTest('GET /api/users: shape, desk_id, ordered by name', async () => {
   const amy = await addUser('Amy', 'amy@x.dk', 'maintenance_worker', D2);
   const res = await call('/api/users');
   assert.equal(res.status, 200);
-  const body = (await res.json()).filter((u) => u.user_id !== ADMIN);
+  const body = await res.json();
   assert.deepEqual(body.map((u) => u.name), ['Amy', 'Zed']);
   assert.deepEqual(Object.keys(body[0]).sort(), ['created_at', 'desk_id', 'email', 'name', 'role', 'user_id']);
   assert.deepEqual([body[0].user_id, body[0].desk_id, body[0].role], [amy, D2, 'maintenance_worker']);
@@ -338,7 +227,7 @@ dbTest('POST: duplicate email in a different case is 409, only one row stays', a
   const res = await post({ name: 'Other', email: 'aMY@x.DK', role: 'worker' });
   assert.equal(res.status, 409);
   assert.ok((await res.json()).error);
-  assert.equal((await q(OTHER_USERS)).length, 1);
+  assert.equal((await q('select * from users')).length, 1);
 });
 
 dbTest('POST: a taken desk is 409 and no user is created; a missing desk is 422', async () => {
@@ -346,7 +235,7 @@ dbTest('POST: a taken desk is 409 and no user is created; a missing desk is 422'
   await addUser('Amy', 'amy@x.dk', 'worker', D1);
   assert.equal((await post({ name: 'Bob', email: 'bob@x.dk', role: 'worker', desk_id: D1 })).status, 409);
   assert.equal((await post({ name: 'Bob', email: 'bob@x.dk', role: 'worker', desk_id: MISSING })).status, 422);
-  assert.equal((await q(OTHER_USERS)).length, 1);
+  assert.equal((await q('select * from users')).length, 1);
 });
 
 dbTest('POST: bad name, email, role or desk_id is 400 and nothing is stored', async () => {
@@ -369,7 +258,7 @@ dbTest('POST: bad name, email, role or desk_id is 400 and nothing is stored', as
   ];
   for (const body of bad) assert.equal((await post(body)).status, 400, JSON.stringify(body));
   assert.equal((await post('{"name":')).status, 400); // broken JSON
-  assert.equal((await q(OTHER_USERS)).length, 0);
+  assert.equal((await q('select * from users')).length, 0);
   // name of exactly 100 characters is fine
   assert.equal((await post({ ...ok, name: 'x'.repeat(100) })).status, 201);
 });
@@ -379,7 +268,7 @@ dbTest('POST with an UPPERCASE desk_id works and assigns the desk', async () => 
   const res = await post({ name: 'Amy', email: 'amy@x.dk', role: 'worker', desk_id: D1.toUpperCase() });
   assert.equal(res.status, 201);
   assert.equal((await res.json()).desk_id, D1);
-  assert.equal(await deskOwner(D1), (await q(OTHER_USERS))[0].user_id);
+  assert.equal(await deskOwner(D1), (await q('select user_id from users'))[0].user_id);
 });
 
 dbTest('POST without a JSON content type is 400', async () => {
@@ -387,7 +276,7 @@ dbTest('POST without a JSON content type is 400', async () => {
   const res = await call('/api/users', { method: 'POST', body: JSON.stringify({ name: 'Amy', email: 'amy@x.dk', role: 'worker' }) });
   assert.equal(res.status, 400);
   assert.ok((await res.json()).error);
-  assert.equal((await q(OTHER_USERS)).length, 0);
+  assert.equal((await q('select * from users')).length, 0);
 });
 
 dbTest('SQL-injection-looking name and email are stored literally', async () => {
@@ -483,7 +372,7 @@ dbTest('race: two POSTs with the same email (different letter case) give one 201
       post({ name: 'B', email: 'amy@X.dk', role: 'worker' }),
     ]);
     assert.deepEqual(statuses(res), [201, 409], `round ${i}`);
-    assert.equal((await q(OTHER_USERS)).length, 1, `round ${i}`);
+    assert.equal((await q('select * from users')).length, 1, `round ${i}`);
   }
 });
 
@@ -495,7 +384,7 @@ dbTest('race: two POSTs for different users with the same free desk give one 201
       post({ name: 'B', email: 'b@x.dk', role: 'worker', desk_id: D1 }),
     ]);
     assert.deepEqual(statuses(res), [201, 409], `round ${i}`);
-    assert.equal((await q(OTHER_USERS)).length, 1, `round ${i}`);
+    assert.equal((await q('select * from users')).length, 1, `round ${i}`);
   }
 });
 
@@ -588,6 +477,6 @@ test('database down is 503, password and host nowhere (answer, logs)', async () 
   }
   const created = await send('POST', '/api/users', { name: 'A', email: 'a@x.dk', role: 'admin' }, server);
   assert.equal(created.status, 503);
-  assert.ok(/Users API error|Login lookup error/.test(server.out), 'expected a log line');
+  assert.ok(server.out.includes('Users API error'), 'expected a log line');
   assert.ok(!server.out.includes('secretpw123'), 'database password found in the server logs');
 });
