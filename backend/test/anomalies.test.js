@@ -174,7 +174,7 @@ test('GET /api/maintenance/anomalies: 404 unless the admin API is on', { skip: S
 
 test('GET /api/maintenance/anomalies: returns the flagged desk with its reason, plus live stuck desks', { skip: SKIP }, async () => {
   const stuck = createStuckWatch(async () => 800, fakeClock());
-  server = await listen(appWith({ adminApi: true, db, stuck }));
+  server = await listen(appWith({ adminApi: true, db, stuck, now: () => Date.parse(`${TODAY}T12:00:00`) }));
   base = `http://127.0.0.1:${server.address().port}`;
   let body = await (await fetch(`${base}/api/maintenance/anomalies`)).json();
   assert.equal(body.length, 1);

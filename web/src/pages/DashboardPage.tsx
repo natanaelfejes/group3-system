@@ -98,12 +98,11 @@ function useHeights(userId: string | undefined, refreshKey: unknown): Heights | 
   return stored && stored.userId === userId ? stored.heights : null
 }
 
-// Eases a shown number towards its latest value (~300 ms). Starts at the first value, so there is no count-up on mount.
-// Only a changed value starts a tween; polls that return the same number do nothing.
+// Eases a shown number towards its latest value (~300 ms). No count-up on mount; an unchanged value starts no tween.
 function useTween(value: number, ms = 300) {
   const [shown, setShown] = useState(value)
   const from = useRef(value)
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches // no tween, show the value as is
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   useEffect(() => {
     const start = from.current
     if (start === value || reduced) return
@@ -172,8 +171,8 @@ function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo |
 type DeskShared = {
   found: DeskInfo | 'offline' | null
   target: number | null // where the desk was last told to go, null once it is there or after 30 s
-  moved: (mm: number) => void // call after a move was accepted
-  failed: () => void // call after a move was refused
+  moved: (mm: number) => void
+  failed: () => void
 }
 
 function DeskControl({ deskId, shared }: { deskId: string; shared: DeskShared }) {
@@ -244,7 +243,7 @@ export function DashboardPage() {
     const timer = setTimeout(() => setTarget(null), MOVE_GIVE_UP_MS)
     return () => clearTimeout(timer)
   }, [target])
-  // ...and as soon as it is there
+  // Forget it as soon as the desk arrives
   useEffect(() => {
     if (arrived) setTarget(null)
   }, [arrived])

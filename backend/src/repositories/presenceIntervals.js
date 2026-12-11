@@ -1,5 +1,5 @@
 // ===== presence_intervals table (backend/sql/005-presence-intervals.sql) =====
-// If the table does not exist yet, the functions return null (and warn once), so everything keeps today's behaviour.
+// If the table does not exist yet, the functions return null (and warn once), and presence falls back to desk-height tracking.
 import { pool } from '../db.js';
 import { rows } from './helpers.js';
 
@@ -40,7 +40,7 @@ export const getIntervalsMany = (userIds, fromMs, toMs, db = pool) =>
 
 // One multi-row upsert: an interval already stored with the same start (a checkpoint) gets the later end.
 // Returns the number written, or null when the table is missing.
-export const insertIntervals = (list, db = pool) => {
+export const insertIntervals = async (list, db = pool) => {
   const latest = new Map(); // one row per (user, start): Postgres cannot update a row twice in one statement
   for (const i of list) {
     const key = `${i.userId}|${i.a}`;

@@ -29,7 +29,7 @@ const switchedOffForMove = (id) => (pool ? isPoweredOff(id).catch((err) => {
   }
   return false;
 }) : false);
-// TODO(SCRUM-75): no login on these two write routes yet. Until requireAuth and a maintenance role land, they answer 404 unless ENABLE_USER_ADMIN_API=1.
+// TODO(SCRUM-75): add requireAuth and a maintenance role. Until then these write routes 404 unless ENABLE_USER_ADMIN_API=1.
 const maintenanceWrites = (_req, res, next) => (process.env.ENABLE_USER_ADMIN_API === '1' ? next() : res.status(404).json({ error: 'Not found' }));
 // Write routes: no database or table missing is a 503, not a 500.
 const unavailable = (res) => res.status(503).json({ error: 'Maintenance data not available' });
@@ -116,8 +116,8 @@ desksRouter.put('/:deskId/power', maintenanceWrites, async (req, res, next) => {
     if (typeof req.body?.on !== 'boolean') throw new RangeError('on must be true or false, e.g. {"on": false}');
     if (!pool) return unavailable(res);
     const id = req.params.deskId;
-    await simulator.getDeskState(id); // 400 for a bad id, 404 for an unknown desk
-    await setPoweredOff(id, !req.body.on);
+    const { config } = await simulator.getDesk(id); // 400 for a bad id, 404 for an unknown desk
+    await setPoweredOff(id, !req.body.on, config?.manufacturer ?? 'unknown');
     res.json({ on: req.body.on });
   } catch (err) {
     if (noMaintenanceTable(err)) return unavailable(res);

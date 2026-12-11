@@ -39,6 +39,11 @@ export class AuthenticatorService {
                         },
 
                         setAll(cookiesToSet, cacheHeaders) {
+                            // Supabase can fire a sign-in event after the response went out. Writing a header then throws and kills the process.
+                            if (res.headersSent) {
+                                console.warn('Auth cookie update skipped: response already sent');
+                                return;
+                            }
                             for (const { name, value, options } of cookiesToSet) {
                                 cookies.set(name, value);
 
