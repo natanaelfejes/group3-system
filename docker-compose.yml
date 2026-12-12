@@ -48,7 +48,7 @@ services:
       HEALTH_LOOP: ${HEALTH_LOOP:-}
       HEALTH_ACTIVE_WINDOW_MIN: ${HEALTH_ACTIVE_WINDOW_MIN:-}
       HEALTH_PRESENCE_STALE_MIN: ${HEALTH_PRESENCE_STALE_MIN:-}
-      # Empty = off. Set to 1 in .env only for a local demo: the admin lists have no auth (see .env.example).
+      # Empty = off. Set to 1 in .env only for a local demo: logins need HTTPS before this can be on in public (see .env.example).
       ENABLE_USER_ADMIN_API: ${ENABLE_USER_ADMIN_API:-}
       SIMULATOR_API_KEY: ${SIMULATOR_API_KEY:?copy .env.example to .env and set a key}
       # Google login (optional; without them /api/auth/* answers 503 and everything else works)
@@ -58,7 +58,7 @@ services:
       WEB_CLIENT_URL: ${WEB_CLIENT_URL:-}
       PRODUCTION: ${PRODUCTION:-}
     # Localhost only, also on the VM (prod does not change this). The Pico gets in through web on port 80.
-    # There is no auth yet, so never publish this on all interfaces.
+    # The desk routes need no login (the Pico uses them), so never publish this on all interfaces.
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

@@ -1,6 +1,6 @@
 export const config = Object.freeze({
     server: {
-        // 127.0.0.1 allows this computer only (there is no auth yet).
+        // 127.0.0.1 allows this computer only (the desk routes the Pico uses need no login).
         // Set HOST=0.0.0.0 in .env to let the Pico W connect over Wi-Fi.
         host: process.env.HOST ?? '127.0.0.1',
         port: Number(process.env.PORT ?? 3000),

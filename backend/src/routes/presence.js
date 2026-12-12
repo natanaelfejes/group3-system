@@ -11,15 +11,23 @@ import { getIntervalsMany } from '../repositories/presenceIntervals.js';
 // POST /api/presence/heartbeat { userId, state?, idleMs? }  active, idle or locked (default active); idleMs = how long it was idle already
 // DELETE /api/presence/heartbeat { userId }  the user switched sharing off: the entry is removed
 // GET  /api/presence                        one row per user who sent a heartbeat: { name, state, confidence, minutesAgo, desk, deskId, atDeskMinutes }
-// No auth yet, so GET (a list of named people) is only mounted when ENABLE_USER_ADMIN_API=1, like the users admin
-// routes, and has no user ids. It must go behind the admin role, and POST behind the login, when the routes check the login.
-// Mounted before the app-wide express.json(), so the small body limit below applies.
+// GET (a list of named people, without user ids) is only mounted when ENABLE_USER_ADMIN_API=1 and is for admins only.
+// POST and DELETE need the person's own login. Both are checked in server.js.
 const STATES = ['active', 'idle', 'locked'];
+
+// Runs in server.js before the login check, which needs the userId. Too big -> 413, broken JSON -> 400.
+const parseJson = express.json({ limit: '1kb' });
+export const heartbeatBody = (req, res, next) =>
+  parseJson(req, res, (err) => {
+    if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Body too large' });
+    if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Body is not valid JSON' });
+    next(err);
+  });
 
 export function presenceRouter({ presence, monitor, config, atDesk = null, now = Date.now, adminApi = false }) {
   const router = Router();
 
-  router.post('/heartbeat', express.json({ limit: '1kb' }), (req, res) => {
+  router.post('/heartbeat', (req, res) => {
     const userId = req.body?.userId;
     if (typeof userId !== 'string' || !UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
     const state = req.body.state ?? 'active'; // old clients send no state
@@ -30,8 +38,8 @@ export function presenceRouter({ presence, monitor, config, atDesk = null, now =
     res.status(204).end();
   });
 
-  // Sharing switched off in the browser: forget the person at once (same body and limit as the heartbeat)
-  router.delete('/heartbeat', express.json({ limit: '1kb' }), (req, res) => {
+  // Sharing switched off in the browser: forget the person at once (same body as the heartbeat)
+  router.delete('/heartbeat', (req, res) => {
     const userId = req.body?.userId;
     if (typeof userId !== 'string' || !UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
     presence.remove(userId.toLowerCase());
@@ -62,13 +70,6 @@ export function presenceRouter({ presence, monitor, config, atDesk = null, now =
       console.error(`Presence error: ${err.message || err.code}`);
       res.status(503).json({ error: 'Presence data not available' });
     }
-  });
-
-  // Body problems on this route: too big -> 413, broken JSON -> 400 (the app-wide handler would say 500 for too big)
-  router.use((err, _req, res, next) => {
-    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Body too large' });
-    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Body is not valid JSON' });
-    next(err);
   });
 
   return router;
