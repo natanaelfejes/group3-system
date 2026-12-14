@@ -29,9 +29,9 @@ type HealthState = { kind: 'loading' } | { kind: 'error'; message: string; isErr
 // A 400 (the demo user is not a real uuid) or 503 (no database) is not a crash, just a line of text.
 // Answers that arrive late (an older request, or one for a user who is no longer logged in) are ignored,
 // and an answer stored for another user is never shown.
-function useHealth(paused: boolean): HealthState {
+function useHealth(paused: boolean): [HealthState, string | null] {
   const userId = loadUser()?.user_id
-  const [stored, setStored] = useState<{ userId: string; state: HealthState } | null>(null)
+  const [stored, setStored] = useState<{ userId: string; state: HealthState; lastDesk: string | null } | null>(null)
 
   useEffect(() => {
     if (!userId || paused) return // paused: the server sees the gap and starts a break
@@ -40,7 +40,12 @@ function useHealth(paused: boolean): HealthState {
     async function load() {
       const mine = ++latest
       const show = (state: HealthState) => {
-        if (mine === latest && !controller.signal.aborted) setStored({ userId: userId!, state })
+        if (mine === latest && !controller.signal.aborted) setStored((prev) => ({
+            userId: userId!,
+            state,
+            // keep the last known desk for this user, so one failed poll does not hide the control
+            lastDesk: (state.kind === 'ok' && state.health.deskId) || (prev && prev.userId === userId ? prev.lastDesk : null),
+          }))
       }
       try {
         const res = await fetch(`/api/health/${encodeURIComponent(userId!)}`, { signal: controller.signal })
@@ -64,8 +69,8 @@ function useHealth(paused: boolean): HealthState {
     }
   }, [userId, paused])
 
-  if (!userId) return { kind: 'error', message: 'Log in to see health data.', isError: false }
-  return stored?.userId === userId ? stored.state : { kind: 'loading' }
+  if (!userId) return [{ kind: 'error', message: 'Log in to see health data.', isError: false }, null]
+  return stored?.userId === userId ? [stored.state, stored.lastDesk] : [{ kind: 'loading' }, null]
 }
 
 const OFF_TEXT = 'Desk is switched off by maintenance.'
@@ -136,7 +141,7 @@ const MOVE_GIVE_UP_MS = 30000 // stop waiting for the desk to arrive
 type DeskInfo = { name: string; mm: number; poweredOff: boolean }
 
 // The assigned desk's name and live height, polled like the health card. null until the first answer.
-function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo | 'offline' | null {
+function useDesk(deskId: string, refreshKey: number, pollMs: number, setTarget: (fn: (t: number | null) => number | null) => void): DeskInfo | 'offline' | null {
   const [stored, setStored] = useState<{ deskId: string; info: DeskInfo | 'offline' } | null>(null)
   useEffect(() => {
     if (!deskId) return
@@ -153,6 +158,8 @@ function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo |
         const desk = await res.json()
         if (mine !== latest || controller.signal.aborted) return // a newer poll was started
         setStored({ deskId, info: { name: desk.config.name, mm: desk.state.position_mm, poweredOff: desk.poweredOff === true } })
+        // Forget the target as soon as the desk arrives
+        setTarget((t) => (t !== null && Math.abs(desk.state.position_mm - t) <= ARRIVED_MM ? null : t))
       } catch {
         // keep the last reading
       }
@@ -163,7 +170,7 @@ function useDesk(deskId: string, refreshKey: number, pollMs: number): DeskInfo |
       controller.abort()
       clearInterval(timer)
     }
-  }, [deskId, refreshKey, pollMs])
+  }, [deskId, refreshKey, pollMs, setTarget])
   return stored?.deskId === deskId ? stored.info : null
 }
 
@@ -223,30 +230,19 @@ function DeskControl({ deskId, shared }: { deskId: string; shared: DeskShared })
 
 export function DashboardPage() {
   const away = useAway()
-  const health = useHealth(away)
+  const [health, deskId] = useHealth(away)
   const today = health.kind === 'ok' ? health.health.today : null
-  // Keep the last known desk for this user, so one failed poll does not hide the control
-  const userId = loadUser()?.user_id
-  const [lastDesk, setLastDesk] = useState<{ userId?: string; deskId: string } | null>(null)
-  const freshDesk = health.kind === 'ok' ? health.health.deskId : null
-  if (freshDesk && (lastDesk?.userId !== userId || lastDesk?.deskId !== freshDesk)) setLastDesk({ userId, deskId: freshDesk })
-  const deskId = freshDesk ?? (lastDesk?.userId === userId ? lastDesk?.deskId : null) ?? null
   const minutes = (n?: number) => (n === undefined ? EMPTY : `${n} min`)
   const [moves, setMoves] = useState(0)
   const [target, setTarget] = useState<number | null>(null)
-  const found = useDesk(deskId ?? '', moves, target === null ? DESK_POLL_MS : MOVING_POLL_MS)
+  const found = useDesk(deskId ?? '', moves, target === null ? DESK_POLL_MS : MOVING_POLL_MS, setTarget)
   const shared: DeskShared = { found, target, moved: (mm) => (setTarget(mm), setMoves((n) => n + 1)), failed: () => setTarget(null) }
-  const arrived = found && found !== 'offline' && target !== null && Math.abs(found.mm - target) <= ARRIVED_MM
   // Forget the target after 30 s if the desk never gets there (depends on the target only, so polls do not reset it)
   useEffect(() => {
     if (target === null) return
     const timer = setTimeout(() => setTarget(null), MOVE_GIVE_UP_MS)
     return () => clearTimeout(timer)
   }, [target])
-  // Forget it as soon as the desk arrives
-  useEffect(() => {
-    if (arrived) setTarget(null)
-  }, [arrived])
 
   return (
     <>
