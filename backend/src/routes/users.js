@@ -2,15 +2,15 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { forgetUser } from './health.js';
 import { transaction, UUID } from '../repositories/helpers.js';
+import { ROLES } from '../middleware/roles.js';
 import { deleteLoginAccount } from '../services/supabaseAdmin.js';
 
 // ===== User admin endpoints: /api/users and /api/db/desks =====
-// Only mounted when ENABLE_USER_ADMIN_API=1 (see server.js). There is no authentication yet.
+// Only mounted when ENABLE_USER_ADMIN_API=1, and only for admins (checked in server.js).
 // Errors: the routes throw HttpError (or a pg error) and the error handler at the bottom of this
 // file turns it into JSON {error}. It never sends SQL or connection details, and logs err.message only.
 export const usersRouter = Router();
 
-const ROLES = ['admin', 'worker', 'maintenance_worker'];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 class HttpError extends Error {
@@ -36,10 +36,13 @@ async function lockFreeDesk(client, deskId, userId = null) {
   if (rows[0].user_id && rows[0].user_id !== userId) throw new HttpError(409, 'Desk is already taken');
 }
 
-// Locks the user row or throws 404.
-async function lockUser(client, userId) {
-  const { rows } = await client.query('select user_id from users where user_id = $1 for update', [userId]);
-  if (!rows.length) throw new HttpError(404, 'User not found');
+// Locks the user row (404 if it is gone) and the admin's own row (403 if they are no longer an admin),
+// so two admins can't remove each other at the same moment. In id order, to avoid a deadlock.
+async function lockUser(client, userId, req) {
+  const adminId = req.dbUser?.user_id ?? null;
+  const { rows } = await client.query('select user_id, role from users where user_id in ($1, $2) order by user_id for update', [userId, adminId]);
+  if (!rows.some((u) => u.user_id === adminId && u.role === 'admin')) throw new HttpError(403, 'Forbidden');
+  if (!rows.some((u) => u.user_id === userId)) throw new HttpError(404, 'User not found');
 }
 
 const isObject = (b) => b !== null && typeof b === 'object' && !Array.isArray(b);
@@ -48,6 +51,9 @@ const isUuid = (v) => typeof v === 'string' && UUID.test(v);
 function checkRole(role) {
   if (!ROLES.includes(role)) throw new HttpError(400, `role must be one of: ${ROLES.join(', ')}`);
 }
+
+// Admins can't delete or demote themselves, so there is always one left
+const isSelf = (req, userId) => Boolean(req.dbUser) && req.dbUser.user_id.toLowerCase() === userId;
 
 // No pool = no DATABASE_URL. Only for our own paths: the router is mounted on /api, other /api URLs must still 404.
 usersRouter.use(['/users', '/db/desks'], (_req, _res, next) => {
@@ -119,8 +125,9 @@ usersRouter.patch('/users/:user_id', async (req, res, next) => {
     if ('desk_id' in req.body && desk_id !== null && !isUuid(desk_id)) throw new HttpError(400, 'desk_id must be a uuid or null');
 
     const userId = req.params.user_id.toLowerCase();
+    if ('role' in req.body && role !== 'admin' && isSelf(req, userId)) throw new HttpError(409, 'You cannot remove your own admin role');
     const user = await tx(async (client) => {
-      await lockUser(client, userId);
+      await lockUser(client, userId, req);
       if ('desk_id' in req.body) {
         const deskId = desk_id?.toLowerCase() ?? null;
         if (deskId) await lockFreeDesk(client, deskId, userId);
@@ -141,8 +148,9 @@ usersRouter.delete('/users/:user_id', async (req, res, next) => {
   try {
     if (!isUuid(req.params.user_id)) throw new HttpError(400, 'user_id must be a uuid');
     const userId = req.params.user_id.toLowerCase();
+    if (isSelf(req, userId)) throw new HttpError(409, 'You cannot delete your own account');
     await tx(async (client) => {
-      await lockUser(client, userId);
+      await lockUser(client, userId, req);
       await client.query('update desks set user_id = null where user_id = $1', [userId]);
       // routines reference presets, so they go first
       for (const table of ['routines', 'presets', 'health']) {

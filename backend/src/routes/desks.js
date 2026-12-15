@@ -29,7 +29,7 @@ const switchedOffForMove = (id) => (pool ? isPoweredOff(id).catch((err) => {
   }
   return false;
 }) : false);
-// TODO(SCRUM-75): add requireAuth and a maintenance role. Until then these write routes 404 unless ENABLE_USER_ADMIN_API=1.
+// The maintenance write routes answer 404 unless ENABLE_USER_ADMIN_API=1. Their role check is in server.js.
 const maintenanceWrites = (_req, res, next) => (process.env.ENABLE_USER_ADMIN_API === '1' ? next() : res.status(404).json({ error: 'Not found' }));
 // Write routes: no database or table missing is a 503, not a 500.
 const unavailable = (res) => res.status(503).json({ error: 'Maintenance data not available' });
