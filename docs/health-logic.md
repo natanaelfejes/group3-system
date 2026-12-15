@@ -164,9 +164,9 @@ Every rule is in one list, "Who may call what" in `backend/src/server.js` (check
 4. Open: `PUT /api/desks/:id/position` (and the desk reads the Pico uses) still need no login. Locking them needs desk ownership checks and a device token for the Pico: a team decision.
 5. Open: consent on the server: `users.share_activity boolean not null default false`, toggled by `PATCH /api/me`, heartbeat answers 403 while false, `GET /api/presence` filters on it, then remove the localStorage switch.
 
-## Not built
+## Not now (snooze)
 
-Reminder escalation levels, snooze/repeat (needs stored state and a POST), a demo-timings badge.
+The reminder has a "Not now" button that hides the reminder for 10 min (`SNOOZE_MIN` in `web/src/reminderAlert.ts`). It is browser-only, kept in localStorage per user, nothing is sent to the backend. If the reminder is still due afterwards, it shows and alerts again. The snooze ends early when the person moves the desk or the reminder turns into the other action (a "stand" snooze never hides a "sit" reminder).
 
 ## My data (export and delete)
 
