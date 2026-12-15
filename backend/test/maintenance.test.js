@@ -1,4 +1,5 @@
-// Tests for "mark errors as fixed" and "power off" (routes/desks.js, sql/004-maintenance.sql). Run with: npm test (in backend/)
+// Tests for the desk routes that use the database: "mark errors as fixed", "power off" (sql/004-maintenance.sql)
+// and the saved positions for the Pico's return button (routes/desks.js). Run with: npm test (in backend/)
 // Needs a throwaway Postgres on localhost (TEST_DATABASE_URL, see the top of users.test.js), skipped without it.
 // The tables live in their own Postgres schema (maint_test). The real server runs as a child process with a fake simulator.
 import { test, before, after } from 'node:test';
@@ -176,5 +177,60 @@ test('maintenance writes answer 404 when ENABLE_USER_ADMIN_API is not 1', { skip
     assert.equal((await gated('POST', `/api/desks/${DESK}/errors/fixed`, ALL)).status, 404);
   } finally {
     off.kill();
+  }
+});
+
+const pico = (body) => call(`/api/desks/${DESK}/position`, {
+  method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Desk-Client': 'pico' }, body: JSON.stringify(body),
+});
+const lastHeight = async (mac) => (await admin.query('select last_height from desks where mac_address = $1', [mac])).rows[0]?.last_height;
+
+test('a move from the website saves last_height, a move from the Pico does not', { skip: SKIP }, async () => {
+  await admin.query('alter table desks add column if not exists last_height integer');
+  await admin.query("insert into desks (manufacturer, mac_address) values ('Linak', $1) on conflict do nothing", [DESK]);
+  await admin.query('update desks set last_height = null');
+  assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
+  assert.equal(await lastHeight(DESK), 1000);
+  puts = 0;
+  assert.equal((await pico({ position_mm: 1200 })).status, 200);
+  assert.equal(puts, 1); // the Pico's move still reached the desk
+  assert.equal(await lastHeight(DESK), 1000);
+});
+
+test('a move from the website works for a desk without a row, nothing is saved', { skip: SKIP }, async () => {
+  await admin.query('delete from desks where mac_address = $1', [DESK]);
+  assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
+  assert.equal((await admin.query('select 1 from desks')).rowCount, 0);
+});
+
+test('GET saved-positions lists every desk with a MAC address and a saved height', { skip: SKIP }, async () => {
+  await admin.query('truncate desks');
+  await admin.query(`insert into desks (manufacturer, mac_address, last_height) values
+    ('Linak', 'ee:62:5b:b8:73:1d', 1100), ('Linak', $1, 750), ('Linak', 'aa:bb:cc:dd:ee:ff', null), ('Linak', null, 900)`, [DESK]);
+  const res = await call('/api/desks/saved-positions');
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), [{ id: DESK, position_mm: 750 }, { id: 'ee:62:5b:b8:73:1d', position_mm: 1100 }]);
+});
+
+test('GET saved-positions is 503 when the database cannot be read', { skip: SKIP }, async () => {
+  await admin.query('alter table desks rename column last_height to broken');
+  try {
+    const res = await call('/api/desks/saved-positions');
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { error: 'Database not reachable' });
+  } finally {
+    await admin.query('alter table desks rename column broken to last_height');
+  }
+});
+
+test('the move still answers 200 when last_height cannot be written', { skip: SKIP }, async () => {
+  await admin.query("insert into desks (manufacturer, mac_address) values ('Linak', $1) on conflict do nothing", [DESK]);
+  await admin.query('alter table desks rename column last_height to broken');
+  try {
+    puts = 0;
+    assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 })).status, 200);
+    assert.equal(puts, 1);
+  } finally {
+    await admin.query('alter table desks rename column broken to last_height');
   }
 });

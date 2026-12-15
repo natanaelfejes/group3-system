@@ -28,3 +28,16 @@ export const updateDesk = (deskId, changes, db = pool) =>
   updateRow(db, 'desks', 'desk_id', deskId, COLUMNS, lowerMac(changes));
 
 export const deleteDesk = (deskId, db = pool) => deleteRow(db, 'desks', 'desk_id', deskId);
+
+// last_height is the height the user last moved the desk to, read by the return button on the Pico.
+// Does nothing for a desk without a row.
+export const setLastHeight = (mac, heightMm, db = pool) =>
+  rows(db, 'update desks set last_height = $2 where mac_address = $1', [String(mac).toLowerCase(), heightMm]);
+
+// [{ id, position_mm }] for every desk with a saved height. id is the MAC address.
+export const getSavedPositions = (db = pool) =>
+  rows(
+    db,
+    `select mac_address as id, last_height as position_mm from desks
+     where mac_address is not null and last_height is not null order by mac_address`,
+  );
