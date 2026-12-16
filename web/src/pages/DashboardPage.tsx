@@ -9,12 +9,17 @@ import {
   askNotifications,
   beep,
   canAskNotifications,
+  isSnoozed,
+  loadSnooze,
   notifyReminder,
   primeAudio,
   reminderAppeared,
+  saveSnooze,
   setSoundEnabled,
   setTitleAlert,
+  SNOOZE_MIN,
   soundEnabled,
+  type Snooze,
 } from '../reminderAlert.ts'
 import type { HealthStatus, Heights } from '../types.ts'
 import { useStats } from '../stats.ts'
@@ -289,19 +294,31 @@ function HealthCard({ state, shared, away }: { state: HealthState; shared: DeskS
 
   const [sound, setSound] = useState(soundEnabled)
   const [canAsk, setCanAsk] = useState(canAskNotifications)
+  const [snooze, setSnooze] = useState(() => loadSnooze(userId))
+  function changeSnooze(next: Snooze | null) {
+    saveSnooze(userId, next)
+    setSnooze(next)
+  }
   const prevAction = useRef<'stand' | 'sit' | null>(null)
   useEffect(() => {
     if (state.kind !== 'ok' || away) return // no alerts while the screen is locked or idle; a failed or loading poll must not reset the transition check
     const reminder = state.health.reminder
-    const action = reminder?.action ?? null
+    const due = reminder?.action ?? null
+    // The snooze ends early when the reminder goes away (the person moved) or turns into the other action
+    if (snooze && (snooze.action !== due || Date.now() >= snooze.until)) {
+      saveSnooze(userId, null)
+      setSnooze(null)
+    }
+    // A snoozed reminder counts as not shown, so it alerts again when the snooze is over
+    const action = isSnoozed(snooze, due, Date.now()) ? null : due
     // A page load with a reminder already active alerts once on purpose: a returning user should be told.
-    if (reminder && reminderAppeared(prevAction.current, action)) {
+    if (reminder && action && reminderAppeared(prevAction.current, action)) {
       notifyReminder(reminder.action, reminder.minutesInPosition)
       if (soundEnabled()) beep()
     }
     setTitleAlert(action)
     prevAction.current = action
-  }, [state, away])
+  }, [state, away, snooze, userId])
   useEffect(() => () => setTitleAlert(null), [])
 
   if (state.kind === 'loading')
@@ -324,7 +341,8 @@ function HealthCard({ state, shared, away }: { state: HealthState; shared: DeskS
     }
   }
 
-  const reminder = health.reminder
+  const due = health.reminder
+  const reminder = due && !isSnoozed(snooze, due.action, Date.now()) ? due : null
   // Hidden when a value is null
   const chips: [string, number][] = []
   if (heights?.sit) chips.push(['Sit', heights.sit.mm])
@@ -357,8 +375,25 @@ function HealthCard({ state, shared, away }: { state: HealthState; shared: DeskS
               {reminder.limitMinutes} min{reminder.source === 'adaptive' ? ', adapted to you' : ''}.
             </p>
           </div>
-          {standDue && standNow(true)}
+          <div className="flex flex-wrap gap-2">
+            {standDue && standNow(true)}
+            <button
+              type="button"
+              className="btn"
+              onClick={() => changeSnooze({ action: reminder.action, until: Date.now() + SNOOZE_MIN * 60_000 })}
+            >
+              Not now
+            </button>
+          </div>
         </div>
+      )}
+      {!reminder && due && snooze && (
+        <p className="text-sm text-neutral-600">
+          Reminder snoozed. It comes back in {Math.max(1, Math.ceil((snooze.until - Date.now()) / 60_000))} min.{' '}
+          <button type="button" className="underline" onClick={() => changeSnooze(null)}>
+            Show it now
+          </button>
+        </p>
       )}
       <div className="text-sm tabular-nums">
         <p>
@@ -366,7 +401,7 @@ function HealthCard({ state, shared, away }: { state: HealthState; shared: DeskS
             ? `Desk at ${health.position} height for ${health.minutesInPosition} min`
             : 'No desk height data yet'}
         </p>
-        {!reminder && health.position === 'sitting' && health.limitMinutes != null && health.atDeskMinutes != null && (
+        {!due && health.position === 'sitting' && health.limitMinutes != null && health.atDeskMinutes != null && (
           <p>Stand up in {Math.max(0, health.limitMinutes - health.atDeskMinutes)} min</p>
         )}
         <p className="text-neutral-600">
