@@ -91,9 +91,9 @@ Checked on 2026-11-15: web returns 200 from outside, port 8000 isn't reachable f
 - nginx limits `/api/` to 10 requests per second per IP (burst 20), then answers 429. That slows abuse a bit and doesn't replace auth. Everyone on SDU Wi-Fi probably shares one IP, so if the demo hits 429s, raise it in `web/nginx.conf`.
 - Base images (`node`, `nginx`, `python`) aren't pinned to a digest and every deploy rebuilds them, so a deploy can pick up a newer patch version than CI tested. Each deploy also clones the simulator from source.coderefinery.org, so if that's down, the deploy fails. Rerun it later.
 - No memory limits on the containers. If the 1 GB VM runs out, check `sudo docker stats` first.
-- Login must be Google-only in Supabase (other providers disabled, "Confirm email" on). `/api/auth/me` matches an admin-created user by email only for Google logins; with email+password enabled, anyone could sign up with an admin's address.
+- Login must be Google-only in Supabase (other providers disabled, "Confirm email" on). Accounts are only created by the Supabase trigger on the first sign-in, so any login provider that is switched on can make an account.
 - The users API is admins only, and the server also refuses an admin deleting themselves or removing their own admin role (409), not only the Users page. It is still off unless `ENABLE_USER_ADMIN_API=1`; keep it off on the VM until HTTPS, because the login cookie travels in plain text over port 80.
-- `users.user_id` has a foreign key to `auth.users` on production, so "New user" on the Users page fails there until there is an invite flow.
+- `users.user_id` has a foreign key to `auth.users` on production. Accounts are made by the Supabase trigger on the first Google sign-in, with the same id; there is no other way to create one.
 
 ## Open points
 

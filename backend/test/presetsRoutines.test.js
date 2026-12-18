@@ -19,8 +19,6 @@ const USER_A = '11111111-1111-4111-8111-111111111111';
 const USER_B = '22222222-2222-4222-8222-222222222222';
 const MISSING = '99999999-9999-4999-8999-999999999999';
 const USER_C = '33333333-3333-4333-8333-333333333333'; // starts with 49 presets and 49 routines, for the cap of 50
-const ADMIN_MADE = '44444444-4444-4444-8444-444444444444'; // a row an admin created: its id is not the login's sub
-const NEW_SUB = '55555555-5555-4555-8555-555555555555'; // a Google login with no users row of its own
 
 let db;
 let supabase;
@@ -56,7 +54,7 @@ async function startApi(env) {
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 // The cookie @supabase/ssr reads for SUPABASE_URL http://127.0.0.1:<port>: an unsigned HS256 token the fake accepts
-// who: a user id, or claims ({ sub, email, app_metadata }) for the email fallback
+// who: a user id
 function sessionCookie(who) {
   const claims = typeof who === 'string' ? { sub: who } : who;
   const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -76,12 +74,11 @@ before(async () => {
   await admin.end();
   db = new pg.Pool({ connectionString: DB_URL, options: `-c search_path=${SCHEMA}`, max: 2 });
   await db.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8').replaceAll('auth.users', `${AUTH}.users`));
-  await db.query(`insert into ${AUTH}.users (id) values ($1), ($2), ($3), ($4)`, [USER_A, USER_B, USER_C, ADMIN_MADE]);
+  await db.query(`insert into ${AUTH}.users (id) values ($1), ($2), ($3)`, [USER_A, USER_B, USER_C]);
   await db.query(`insert into users (user_id, name, email, role) values ($1, 'Amy', 'a@x.io', 'worker'), ($2, 'Bob', 'b@x.io', 'worker'),
-    ($3, 'Cat', 'c@x.io', 'worker'), ($4, 'Eve', 'eve@x.io', 'worker')`, [USER_A, USER_B, USER_C, ADMIN_MADE]);
+    ($3, 'Cat', 'c@x.io', 'worker')`, [USER_A, USER_B, USER_C]);
   await db.query(`insert into presets (user_id, position_name, value) select $1, 'p' || i, 100 from generate_series(1, 49) i`, [USER_C]);
   await db.query(`insert into routines (user_id, routine_name, sit_minutes, stand_minutes) select $1, 'r' || i, 30, 10 from generate_series(1, 49) i`, [USER_C]);
-  await db.query(`insert into presets (user_id, position_name, value) values ($1, 'Eve desk', 90)`, [ADMIN_MADE]);
   // Fake Supabase Auth: GET /auth/v1/user answers with the token's own sub
   supabase = await new Promise((resolve) => {
     const s = http.createServer((req, res) => {
@@ -148,10 +145,6 @@ dbTest('presets and routines: create, list, update, activate, delete, only for t
     [USER_C, 'POST', '/api/presets', { position_name: 'p51', value: 100 }, 409],
     [USER_C, 'POST', '/api/routines', { routine_name: 'r50', sit_minutes: 30, stand_minutes: 10 }, 201],
     [USER_C, 'POST', '/api/routines', { routine_name: 'r51', sit_minutes: 30, stand_minutes: 10 }, 409],
-    // Email fallback: a Google login with no row of its own gets the admin-made row with its email; other providers don't
-    [{ sub: NEW_SUB, email: 'EVE@x.io', app_metadata: { provider: 'google' } }, 'GET', '/api/presets', undefined, 200,
-      (list) => assert.deepEqual(list.map((p) => [p.user_id, p.position_name]), [[ADMIN_MADE, 'Eve desk']])],
-    [{ sub: NEW_SUB, email: 'eve@x.io', app_metadata: { provider: 'email' } }, 'GET', '/api/presets', undefined, 403],
     [A, 'POST', () => `/api/routines/${id.focus}/deactivate`, undefined, 200, (r) => assert.equal(r.is_active, false)],
     [A, 'DELETE', () => `/api/presets/${id.stand}`, undefined, 204],
     [A, 'DELETE', () => `/api/routines/${id.focus}`, undefined, 204],

@@ -1,5 +1,4 @@
 import express from 'express';
-import cors from "cors"
 import { desksRouter, stuckWatch } from './routes/desks.js';
 import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
 import {AuthenticatorService} from "./services/authenticatorService.js";
@@ -30,12 +29,6 @@ import { supabaseAdmin } from './services/supabaseAdmin.js';
 
 const app = express();
 
-// Set up cors policy and allow the web client to send cookies
-// - Configures express to allow cross origin requests from the specified url, permitting cookies, authorization headers or certificates
-app.use(cors({
-  origin: config.client.url,
-  credentials: true,
-}));
 app.set('trust proxy', 1); // behind nginx in compose, so req.ip is the real client (nginx sets X-Forwarded-For)
 // Without SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY login is off: req.supabase stays unset and auth routes answer 503,
 // while the desk, health and Pico routes keep working (tests and CI run without Supabase).

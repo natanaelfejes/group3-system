@@ -68,6 +68,3 @@ export const recordReminder = (userId, firedAt, armMin, db = pool) =>
   orNull(() =>
     db.query('insert into reminder_events (user_id, fired_at, arm_min) values ($1, $2, $3) on conflict (user_id, fired_at) do nothing', [userId, firedAt, armMin]),
   );
-
-export const getReminderEvents = (userId, db = pool) =>
-  orNull(() => rows(db, 'select fired_at, arm_min, stood_within_10 from reminder_events where user_id = $1 order by fired_at', [userId]));
