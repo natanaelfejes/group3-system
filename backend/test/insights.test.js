@@ -54,23 +54,20 @@ test('streak: a missed day breaks it, a day with under 60 tracked minutes is ski
   assert.equal(streak([], 120), 0);
 });
 
-test('rhythmProfile: 11 hours from 08 to 18, no data is 0, a stand-heavy hour is higher', () => {
-  const empty = rhythmProfile([], DAY, NOW);
-  assert.equal(empty.length, 11);
-  assert.deepEqual([empty[0].hour, empty[10].hour], [8, 18]);
-  assert.ok(empty.every((h) => h.p === 0));
+test('rhythmProfile: 11 hours from 08 to 18 with the share of time standing, [] with no data', () => {
+  assert.deepEqual(rhythmProfile([], DAY, NOW), []);
   const rows = [row('sitting', at(25, 8)), row('standing', at(25, 10)), row('sitting', at(25, 11))];
   const r = rhythmProfile(rows, DAY, NOW);
   const p = (h) => r.find((x) => x.hour === h).p;
-  assert.ok(p(10) > p(8), `10:00 ${p(10)} should beat 08:00 ${p(8)}`);
-  assert.equal(p(10), Math.round(((60 + (60 / 360) * 60) / (60 + 60)) * 1000) / 1000); // prior mean = 60 stand of 360 tracked
+  assert.deepEqual([r.length, r[0].hour, r[10].hour], [11, 8, 18]);
+  assert.deepEqual([p(8), p(10), p(11)], [0, 1, 0]);
 });
 
 test('rhythmProfile: with desk data a long period is not cut at 180 min', () => {
   const rows = [row('standing', at(25, 8)), row('sitting', at(25, 12))];
   const desk = makeDesk([{ a: at(25, 8), b: at(25, 15) }]); // at the desk 08:00-15:00 only
-  const p14 = rhythmProfile(rows, DAY, NOW, 60, desk).find((x) => x.hour === 14).p;
-  assert.equal(p14, 0.286); // 4 h standing of 7 h tracked is the prior; without desk data the standing period would stop at 11:00 and give 0.25
+  const p11 = rhythmProfile(rows, DAY, NOW, desk).find((x) => x.hour === 11).p;
+  assert.equal(p11, 1); // without desk data the standing period would stop at 11:00 and give 0
 });
 
 test('recommendation: no data is the starting goal', () => {
@@ -130,9 +127,9 @@ test('buildStats: the sit limit comes from the bouts of the baseline days, not f
 });
 
 const sample = (position, ...mm) => mm.map((height_mm) => ({ position, height_mm }));
-test('favouriteHeights: mode of the density, null under 3 samples, outliers do not win', () => {
+test('favouriteHeights: median rounded to 5 mm, null under 3 samples, outliers do not win', () => {
   const f = favouriteHeights([...sample('sitting', 740, 742, 745, 744, 741, 900), ...sample('standing', 1100, 1105)]);
-  assert.ok(Math.abs(f.sit.mm - 743) <= 5, `sit ${f.sit.mm}`);
+  assert.equal(f.sit.mm, 745); // median 743.5
   assert.equal(f.sit.n, 6);
   assert.equal(f.stand, null);
   assert.deepEqual(favouriteHeights([]), { sit: null, stand: null });

@@ -1,6 +1,5 @@
 // Stats and favourite heights (pure: no database, no HTTP, no timers).
 // Rules and chosen numbers: docs/health-logic.md. Times are milliseconds since the epoch, the clock is passed in.
-import { kernelDensityEstimation, median } from 'simple-statistics';
 import { countedMs } from './atDesk.js';
 
 const MIN = 60_000;
@@ -9,14 +8,18 @@ export const HISTORY_DAYS = 28; // how much history the stats and the recommenda
 const MIN_TRACKED_MIN = 60; // a day with less is skipped by the streak and the recommendation
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const round5 = (x) => Math.round(x / 5) * 5;
+const median = (x) => {
+  const s = [...x].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const byTime = (rows) => [...rows].sort((x, y) => new Date(x.recorded_at) - new Date(y.recorded_at));
 
-// Rows (oldest first or not) -> [{ position, a, b, ms }] between fromMs and toMs, each period capped at 180 min.
+// Rows (oldest first) -> [{ position, a, b, ms }] between fromMs and toMs, each period capped at 180 min.
 // The row before fromMs supplies the position at fromMs. ms is the part of it that counts: with desk (the person's
 // at-desk intervals, see atDesk.js makeDesk) only the time at the desk, else all of it.
 export function periods(healthRows, fromMs, toMs, nowMs, capMin = MAX_PERIOD_MIN, desk = null) {
-  const sorted = healthRows
-    .map((r) => ({ position: r.position, t: new Date(r.recorded_at).getTime() }))
-    .sort((x, y) => x.t - y.t);
+  const sorted = healthRows.map((r) => ({ position: r.position, t: new Date(r.recorded_at).getTime() }));
   const out = [];
   sorted.forEach((row, i) => {
     // no cap when the desk data covers the period: time away is already left out
@@ -39,16 +42,15 @@ const dayLabel = (ms) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-// One day: minutes sitting and standing, and how many times the position changed.
+// One day: minutes sitting and standing, and how many times the position changed. Rows oldest first.
 export function dailySummary(healthRows, dayStartMs, nowMs, desk = null) {
   const next = new Date(dayStartMs);
   const endMs = new Date(next.getFullYear(), next.getMonth(), next.getDate() + 1).getTime();
   const ms = { sitting: 0, standing: 0 };
   for (const p of periods(healthRows, dayStartMs, endMs, nowMs, MAX_PERIOD_MIN, desk)) ms[p.position] += p.ms;
-  const sorted = [...healthRows].sort((x, y) => new Date(x.recorded_at) - new Date(y.recorded_at));
-  const transitions = sorted.filter((r, i) => {
+  const transitions = healthRows.filter((r, i) => {
     const t = new Date(r.recorded_at).getTime();
-    return i > 0 && t >= dayStartMs && t < endMs && sorted[i - 1].position !== r.position;
+    return i > 0 && t >= dayStartMs && t < endMs && healthRows[i - 1].position !== r.position;
   }).length;
   return { sittingMin: Math.floor(ms.sitting / MIN), standingMin: Math.floor(ms.standing / MIN), transitions };
 }
@@ -67,8 +69,8 @@ export function streak(days, goalMin) {
   return n;
 }
 
-// P(standing) per hour 08..18. Beta-Binomial: prior mean = overall stand ratio, strength 60 min.
-export function rhythmProfile(healthRows, fromMs, nowMs, strengthMin = 60, desk = null) {
+// Share of time standing per hour 08..18, [] when there is no data in those hours. Rows oldest first.
+export function rhythmProfile(healthRows, fromMs, nowMs, desk = null) {
   const stand = new Array(24).fill(0);
   const total = new Array(24).fill(0);
   for (const p of periods(healthRows, fromMs, nowMs, nowMs, MAX_PERIOD_MIN, desk))
@@ -81,12 +83,9 @@ export function rhythmProfile(healthRows, fromMs, nowMs, strengthMin = 60, desk 
       if (p.position === 'standing') stand[d.getHours()] += counted;
       t = end;
     }
-  const all = total.reduce((s, x) => s + x, 0);
-  const mean = all ? stand.reduce((s, x) => s + x, 0) / all : 0;
-  return Array.from({ length: 11 }, (_, i) => {
-    const hour = 8 + i;
-    return { hour, p: Math.round(((stand[hour] + mean * strengthMin) / (total[hour] + strengthMin)) * 1000) / 1000 };
-  });
+  const hours = Array.from({ length: 11 }, (_, i) => 8 + i);
+  if (!hours.some((h) => total[h] > 0)) return [];
+  return hours.map((hour) => ({ hour, p: total[hour] ? Math.round((stand[hour] / total[hour]) * 1000) / 1000 : 0 }));
 }
 
 // Standing goal and sit-bout limit from the last 7 tracked days (before today). Rules: docs/health-logic.md.
@@ -104,9 +103,10 @@ export function recommendation(days) {
   return { goalMin, sitBoutMin, baselineMin, reason: `You stood ${baselineMin} min a day on average last week. Aim for ${goalMin} today.` };
 }
 
-// The whole GET /api/stats answer from HISTORY_DAYS days of rows (oldest first or not). nDays = 7 or 28.
+// The whole GET /api/stats answer from HISTORY_DAYS days of rows (any order). nDays = 7 or 28.
 // The goal of today is used for every day, so a changed goal moves the whole history with it.
-export function buildStats(healthRows, nowMs, nDays, desk = null) {
+export function buildStats(rows, nowMs, nDays, desk = null) {
+  const healthRows = byTime(rows);
   const starts = dayStarts(nowMs, HISTORY_DAYS);
   const all = starts.map((s) => ({ s, ...dailySummary(healthRows, s, nowMs, desk), bouts: [] }));
   // a sitting bout belongs to the day it starts on
@@ -125,11 +125,11 @@ export function buildStats(healthRows, nowMs, nDays, desk = null) {
       goalMet: d.standingMin >= goalMin,
     })),
     streak: streak(all, goalMin),
-    rhythm: rhythmProfile(healthRows, starts[0], nowMs, 60, desk),
+    rhythm: rhythmProfile(healthRows, starts[0], nowMs, desk),
   };
 }
 
-// Grid mode of a Gaussian KDE (bandwidth 15 mm, 5 mm steps, 600-1400 mm, the range of the column) per position, null under 3 samples.
+// Median height per position, rounded to 5 mm, null under 3 samples.
 // samples = [{ position, height_mm, recorded_at? }]. With desk, a sample counts only if the person was at the desk
 // within 2 min of it (the row time is when the change began).
 export function favouriteHeights(samples, desk = null) {
@@ -137,10 +137,7 @@ export function favouriteHeights(samples, desk = null) {
   const one = (position) => {
     const x = samples.filter((s) => s.position === position && s.height_mm != null).map((s) => s.height_mm);
     if (x.length < 3) return null;
-    const f = kernelDensityEstimation(x, 'gaussian', 15);
-    let best = 600;
-    for (let mm = 600; mm <= 1400; mm += 5) if (f(mm) > f(best)) best = mm;
-    return { mm: best, n: x.length };
+    return { mm: round5(median(x)), n: x.length };
   };
   return { sit: one('sitting'), stand: one('standing') };
 }
