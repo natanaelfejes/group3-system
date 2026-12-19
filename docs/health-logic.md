@@ -11,9 +11,9 @@ The backend turns desk height into sit/stand periods, stores them in the `health
 | Repository | `backend/src/repositories/health.js` | `recordPositionAt`, `getLastHealth`, `getHealthWithPrevious` on the `health` table. |
 | Routes | `backend/src/routes/health.js` | `GET /api/health/:userId` and `GET /api/health/activity` (admin switch, see Endpoints). |
 | Insights | `services/insights.js`, `routes/insights.js` | Pure stats, goal recommendation, favourite heights. See "Insights". |
-| Presence | `routes/presence.js`, `services/presence.js`, `web/src/presence.ts` | Heartbeat route, in-memory store, browser hook. See "Presence signal". |
+| Presence | `routes/presence.js`, `services/atDesk.js`, `web/src/presence.ts` | Heartbeat route, in-memory store, browser hook. See "Presence signal". |
 | Dashboard card | `web/src/pages/DashboardPage.tsx` | Polls the status every 5 s, shows desk height time, last movement, the reminder and the "Stand now" button. |
-| Admin lists | `web/src/pages/admin/AdminDesksPage.tsx` | Desk activity ("moved N min ago", "idle N min", "no data") and user activity. Shows "Admin data is switched off." on 404 or 503. |
+| Admin lists | `web/src/pages/admin/AdminDesksPage.tsx` | Desk activity and user activity ("At desk", "Away", "On a break"). Shows "Admin data is switched off." on 404 or 503. |
 
 ## Data flow
 
@@ -62,7 +62,7 @@ Due when the current period reaches its limit: the active routine's `sit_minutes
 
 ### Sit limit
 
-Order: active routine, personal limit (`sitBoutMin`, see "Goal recommendation"), 45 min default. `reminder.source` says which one: `routine`, `personal` or `default`. The limit is fixed; it does not learn from how people react to reminders.
+Order: active routine, personal limit (`sitBoutMin`, see "Goal recommendation"), 45 min default. `reminder.limitMinutes` is the limit in use. The limit is fixed; it does not learn from how people react to reminders.
 
 ## Endpoints
 
@@ -70,7 +70,7 @@ Order: active routine, personal limit (`sitBoutMin`, see "Goal recommendation"),
 
 ```json
 { "userId": "uuid", "position": "sitting", "since": "2026-11-30T08:00:00.000Z", "minutesInPosition": 52, "atDeskMinutes": 52,
-  "reminder": { "action": "stand", "limitMinutes": 45, "minutesInPosition": 52, "source": "default" },
+  "reminder": { "action": "stand", "limitMinutes": 45, "minutesInPosition": 52 },
   "today": { "sittingMinutes": 40, "standingMinutes": 20 },
   "deskId": "cd:fb:1a:53:fb:e6", "standHeightMm": 1100,
   "lastMovedAt": "2026-11-30T08:00:00.000Z", "lastMovedMinutesAgo": 52 }
@@ -88,13 +88,13 @@ Order: active routine, personal limit (`sitBoutMin`, see "Goal recommendation"),
 
 ## Presence signal
 
-Answers one question for an admin: did this person use HeightHub recently? People who have not turned sharing off and sent a heartbeat in the last 30 min are listed; one with no beat for 30 min or more is listed as Away, not hidden.
+Answers one question for an admin: did this person use HeightHub recently? People who have not turned sharing off and sent a heartbeat in the last 30 min are listed; one with no beat for 30 min or more is no longer listed.
 
 - **Measured:** that the HeightHub tab is open and sending heartbeats, and, only where lock detection is allowed, the browser's idle state (no input for 5 min, from IdleDetector). The time the desk last moved (from the monitor) is used only for people who also have a fresh heartbeat. Input events themselves are not read.
 - **Also sent, only if the person allowed it ("Allow lock detection" button, Chromium only):** whether this computer's screen is locked. The admin sees that as "Away".
 - **Not measured:** which keys, any text, pointer coordinates, screenshots, other tabs or apps, where the person is. No history, no per-day totals, no ranking (the list is sorted by name).
-- **Status rule** (`presenceStatus` in `healthLogic.js`): `unknown` without an app heartbeat, or one over 30 min old (desk movement alone never shows a person). Otherwise `active` if app input or a desk move is under 5 min old, else `idle`. `minutesAgo` counts from the newer of the two and `source` (`app` or `desk`) names it. Env: `HEALTH_ACTIVE_WINDOW_MIN` (5), `HEALTH_PRESENCE_STALE_MIN` (30).
-- **Flow:** every 30 s the browser posts `{userId, state, idleMs?}` to `POST /api/presence/heartbeat` (`state` is `active`, `idle` or `locked`, default `active` for old clients; `idleMs` is how long it was idle already, so away starts exactly 5 min after the last input; 204, 400 for a bad uuid, body or state, 413 over 1 kB). Switching off sends `DELETE /api/presence/heartbeat` with the same body (204), which removes the entry at once. The backend keeps one timestamp per user in memory (at most 5000): the last `active` beat (the first beat counts as one). `idle` and `locked` beats do not refresh it, so `minutesAgo` and the 30 min forgetting count from the last input. `GET /api/presence` returns `[{name, minutesAgo, desk, deskId, atDeskMinutes}]` (no user id). `desk` is the plain rule from "Time at the desk" (`at_desk`, `away`, `break`), shown as "At desk", "Away" or "On a break". The stored intervals for all listed people are read in one query. The route is only mounted when `ENABLE_USER_ADMIN_API=1`.
+- **Status rule:** the `desk` value from "Time at the desk" (`deskLabel` in `atDesk.js`). A person whose last heartbeat is 30 min old or more is left out (desk movement alone never shows a person). `minutesAgo` counts from the last `active` beat. Env: `HEALTH_PRESENCE_STALE_MIN` (30).
+- **Flow:** every 30 s the browser posts `{userId, state, idleMs?}` to `POST /api/presence/heartbeat` (`state` is `active`, `idle` or `locked`, default `active` for old clients; `idleMs` is how long it was idle already, so away starts exactly 5 min after the last input; 204, 400 for a bad uuid, body or state, 413 over 1 kB). Switching off sends `DELETE /api/presence/heartbeat` with the same body (204), which removes the entry at once. The backend keeps one record per user in memory (`atDesk.js`): the last beat and the last `active` beat (the first beat counts as one). `idle` and `locked` beats do not refresh it, so `minutesAgo` and the 30 min forgetting count from the last input. `GET /api/presence` returns `[{name, minutesAgo, desk, deskId, atDeskMinutes}]` (no user id). `desk` is the plain rule from "Time at the desk" (`at_desk`, `away`, `break`), shown as "At desk", "Away" or "On a break". The stored intervals for all listed people are read in one query. The route is only mounted when `ENABLE_USER_ADMIN_API=1`.
 - **Consent:** on by default, per user (see "Time at the desk"); Settings stores the switch under `heighthub.shareActivity.<userId>` in the browser and only the current user's flag is read. The key `heighthub.shareActivity.<userId>` set to `0` means off. While off, no listener is attached and nothing is sent. While on, the health card says "Your admin can see whether you are active."
 
 ## Insights
