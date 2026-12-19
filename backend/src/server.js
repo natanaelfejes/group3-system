@@ -1,7 +1,7 @@
 import express from 'express';
 import { desksRouter, stuckWatch } from './routes/desks.js';
 import { getDesk, getDeskState, listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
-import {AuthenticatorService} from "./services/authenticatorService.js";
+import { createSupabaseClient } from './services/supabaseClient.js';
 import {config} from "./config/var.js";
 import {authRouter, requireAuth} from "./routes/auth.js";
 import { loadUser, requireRole, requireSelf, requireSelfInBody } from './middleware/roles.js';
@@ -31,8 +31,7 @@ const authConfigured = Boolean(config.supaBase.url && config.supaBase.publishabl
 app.use((req, res, next) => {
   if (!authConfigured) return next();
   try {
-    const authService = new AuthenticatorService(config.supaBase.publishableKey, config.supaBase.url);
-    req.supabase = authService.getClient(req, res);
+    req.supabase = createSupabaseClient(req, res);
 
     next();
   } catch(err) {

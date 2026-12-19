@@ -1,4 +1,3 @@
-import { urlNoPath } from "../helpers/urlHelper.js";
 import {Router} from "express";
 import {config} from "../config/var.js";
 import { pool } from "../db.js";
@@ -12,7 +11,7 @@ export const authRouter = Router();
 authRouter.use("/auth", (req, res, next) => req.supabase ? next() : res.status(503).json({ error: "Login not configured" }));
 
 authRouter.get("/auth/google", async (req, res) => {
-    const currentUrl = config.client.url || urlNoPath(req); // the public address; the request's own Host is the fallback
+    const currentUrl = config.client.url || `${req.protocol}://${req.get('host')}`; // the public address; the request's own Host is the fallback
     const supabase = req.supabase;
 
     const {data, error} = await supabase.auth.signInWithOAuth({
