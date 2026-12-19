@@ -372,7 +372,7 @@ function HealthCard({ state, shared, away }: { state: HealthState; shared: DeskS
             <p className="font-semibold">Time to {reminder.action === 'stand' ? 'stand up' : 'sit down'}</p>
             <p className="text-neutral-600 tabular-nums">
               The desk has been at {health.position} height for {reminder.minutesInPosition} min. The limit is{' '}
-              {reminder.limitMinutes} min{reminder.source === 'adaptive' ? ', adapted to you' : ''}.
+              {reminder.limitMinutes} min.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

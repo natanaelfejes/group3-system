@@ -1,12 +1,12 @@
-// ===== Stats, favourite heights and presence model (pure: no database, no HTTP, no timers) =====
+// Stats and favourite heights (pure: no database, no HTTP, no timers).
 // Rules and chosen numbers: docs/health-logic.md. Times are milliseconds since the epoch, the clock is passed in.
 import { kernelDensityEstimation, median } from 'simple-statistics';
 import { countedMs } from './atDesk.js';
 
 const MIN = 60_000;
-export const MAX_PERIOD_MIN = 180; // a period longer than this is not counted beyond it (desk left alone overnight)
+const MAX_PERIOD_MIN = 180; // a period longer than this is not counted beyond it (desk left alone overnight)
 export const HISTORY_DAYS = 28; // how much history the stats and the recommendation read
-export const MIN_TRACKED_MIN = 60; // a day with less is skipped by the streak and the recommendation
+const MIN_TRACKED_MIN = 60; // a day with less is skipped by the streak and the recommendation
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const round5 = (x) => Math.round(x / 5) * 5;
 
@@ -34,7 +34,7 @@ export function dayStarts(nowMs, n) {
   return Array.from({ length: n }, (_, i) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - (n - 1 - i)).getTime());
 }
 
-export const dayLabel = (ms) => {
+const dayLabel = (ms) => {
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
@@ -150,37 +150,4 @@ export function favouriteHeights(samples, desk = null) {
 export function previousHeight(rows, currentMm) {
   if (currentMm == null) return null;
   return rows.find((r) => r.height_mm != null && Math.abs(r.height_mm - currentMm) > 20)?.height_mm ?? null;
-}
-
-// ===== Presence: HMM forward filter, 30 s ticks =====
-// States AWAY, ACTIVE, IDLE. Observations: app state (active / idle / locked) and "desk moved this tick".
-// A missing observation has likelihood 1. Numbers: docs/health-logic.md.
-const TRANSITION = [
-  [0.98, 0.015, 0.005],
-  [0.01, 0.95, 0.04],
-  [0.02, 0.03, 0.95],
-];
-const APP = { active: [0.02, 0.85, 0.05], idle: [0.6, 0.1, 0.8], locked: [0.38, 0.05, 0.15] };
-const MOVED = [0.002, 0.03, 0.03];
-export const UNIFORM = [1 / 3, 1 / 3, 1 / 3];
-const NAMES = ['away', 'active', 'idle'];
-
-// belief = [pAway, pActive, pIdle], obs = { app?: 'active' | 'idle' | 'locked', moved?: boolean }. Returns the new belief.
-export function hmmStep(belief, obs = {}) {
-  const next = [0, 1, 2].map((j) => belief.reduce((s, b, i) => s + b * TRANSITION[i][j], 0));
-  for (let j = 0; j < 3; j++) next[j] *= (APP[obs.app]?.[j] ?? 1) * (obs.moved ? MOVED[j] : 1);
-  const sum = next.reduce((s, x) => s + x, 0);
-  return next.map((x) => x / sum);
-}
-
-// What to show. shown = the state shown so far (index or null). A new state is shown only at posterior >= 0.8;
-// "uncertain" when the shown state is under 0.6, or when the app has been silent for 4 ticks (2 min): a missing
-// observation alone only fades the belief slowly (0.64 after 5 min), which would keep showing a stale state.
-// Returns { shown, state, confidence }, pass shown back in next time.
-export function presenceDecision(belief, shown = null, silentTicks = 0) {
-  const best = belief.indexOf(Math.max(...belief));
-  if (belief[best] >= 0.8) shown = best;
-  const p = belief[shown ?? best];
-  const unsure = shown === null || p < 0.6 || silentTicks >= 4;
-  return { shown, state: unsure ? 'uncertain' : NAMES[shown], confidence: Math.round(p * 100) / 100 };
 }

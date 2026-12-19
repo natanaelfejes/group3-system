@@ -1,10 +1,9 @@
-// Tests for "at desk" (services/atDesk.js) and where it is used: the stats, the reward of the adaptive reminders,
+// Tests for "at desk" (services/atDesk.js) and where it is used: the stats,
 // the favourite heights, the missing-table fallback. No database, no network, injectable clock.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deskStatus, deskLabel, mergeIntervals, makeDesk, countedMs, atDeskStretch, createAtDesk } from '../src/services/atDesk.js';
 import { dailySummary, periods, favouriteHeights, buildStats } from '../src/services/insights.js';
-import { rewardOutcome } from '../src/services/adaptive.js';
 import { minutesBetween, DEFAULTS } from '../src/services/healthLogic.js';
 import { getIntervals, getIntervalsMany, insertIntervals } from '../src/repositories/presenceIntervals.js';
 
@@ -144,15 +143,6 @@ test('favourite heights: heights set while away are not learned', () => {
   const samples = [s('sitting', 740, at(25, 9, 10)), s('sitting', 742, at(25, 9, 20)), s('sitting', 744, at(25, 9, 30)), s('sitting', 1000, at(25, 12)), s('sitting', 1000, at(25, 13)), s('sitting', 1000, at(25, 14))];
   assert.equal(favouriteHeights(samples, desk).sit.n, 3);
   assert.equal(favouriteHeights(samples, null).sit.n, 6);
-});
-
-test('adaptive reward: standing wins; not standing while away is left out; not standing at the desk loses', () => {
-  const w = 10 * MIN;
-  assert.equal(rewardOutcome({ stood: true, deskMs: 0, tracked: true }), true);
-  assert.equal(rewardOutcome({ stood: false, deskMs: w, tracked: true }), false); // stayed and did not stand
-  assert.equal(rewardOutcome({ stood: false, deskMs: 3 * MIN, tracked: true }), null); // left: nobody to stand up
-  assert.equal(rewardOutcome({ stood: false, deskMs: 0, tracked: false }), false); // no at-desk data: the old rule
-  assert.equal(rewardOutcome({ stood: false, deskMs: w - 2 * MIN, tracked: true }), false); // up to 2 min away is fine
 });
 
 test('defaults: break is 10 min, sit and stand limits 45', () => {

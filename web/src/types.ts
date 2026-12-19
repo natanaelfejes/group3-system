@@ -62,7 +62,7 @@ export type HealthStatus = {
   position: 'sitting' | 'standing' | null
   since: string | null
   minutesInPosition: number | null
-  reminder: { action: 'stand' | 'sit'; limitMinutes: number; minutesInPosition: number; source: 'routine' | 'adaptive' | 'personal' | 'default' } | null
+  reminder: { action: 'stand' | 'sit'; limitMinutes: number; minutesInPosition: number; source: 'routine' | 'personal' | 'default' } | null
   // sit limit while sitting (countdown), else null
   limitMinutes: number | null
   // minutes since the position changed or the last break (what the reminder counts)
@@ -91,7 +91,6 @@ export type Stats = {
   streak: number
   recommendation: { goalMin: number; sitBoutMin: number; baselineMin: number | null; reason: string }
   rhythm: { hour: number; p: number }[]
-  adaptive: { bestMin: number } | null
 }
 
 // GET /api/heights/:userId

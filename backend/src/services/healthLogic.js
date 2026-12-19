@@ -1,4 +1,4 @@
-// ===== Sit/stand decisions (pure: no database, no HTTP, no timers) =====
+// Sit/stand decisions (pure: no database, no HTTP, no timers)
 // Rules and chosen numbers: docs/health-logic.md.
 // Times are milliseconds since the epoch. The clock is passed in, so tests can fake it.
 
@@ -80,8 +80,8 @@ export function createTracker(config = {}, seed = null) {
 }
 
 // What to tell the user now, or null. period = { position, since }, routine = active routine or null.
-// Returns { action: 'stand' | 'sit', limitMinutes, minutesInPosition, source: 'routine' | 'adaptive' | 'personal' | 'default' }.
-// config.sitSource names what set config.defaultSitMin (see services/adaptive.js sitLimit); no routine and no sitSource is 'default'.
+// Returns { action: 'stand' | 'sit', limitMinutes, minutesInPosition, source: 'routine' | 'personal' | 'default' }.
+// config.sitSource names what set config.defaultSitMin (routes/health.js); no routine and no sitSource is 'default'.
 export function dueReminder(period, routine, nowMs, config = {}) {
   if (!period?.position || period.since == null) return null;
   const { defaultSitMin, defaultStandMin } = { ...DEFAULTS, ...config };
@@ -98,7 +98,7 @@ export function dueReminder(period, routine, nowMs, config = {}) {
   };
 }
 
-// ===== Time at the desk =====
+// Time at the desk
 // The route notes every dashboard poll. A gap of breakMin or more means the person was away (lunch, home, laptop
 // closed), so the clock for the reminder restarts when they come back. entry = { lastSeenAt, breakEndedAt } or undefined
 // (first poll since the backend started: no break is assumed). Returns the new entry. Memory only.
@@ -138,7 +138,7 @@ export function standTargetMm(standingPreset) {
   return Number.isFinite(mm) ? Math.min(1320, Math.max(680, mm)) : 1100;
 }
 
-// ===== Presence status =====
+// Presence status
 // "Active in the app or the desk moved recently". It says nothing about where the person is.
 // appAt = last time the browser sent an input heartbeat, movedAt = last time the desk moved (ms, or null).
 // A person is only known while they have a fresh app heartbeat (they opted in): without one, or with one older than

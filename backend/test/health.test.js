@@ -11,8 +11,6 @@ import pg from 'pg';
 import { readFileSync } from 'node:fs';
 import { testDbProblem } from './testDb.js';
 import { getBounds, getIntervals, insertIntervals, purgeOlderThan } from '../src/repositories/presenceIntervals.js';
-import { getArmStats } from '../src/repositories/reminderEvents.js';
-import { makeDesk } from '../src/services/atDesk.js';
 import { startFakeSupabase } from './fakeSupabase.js';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
@@ -207,7 +205,7 @@ dbTest('a health row stamped in the future never gives negative minutes', async 
   }
 });
 
-// ===== presence heartbeat =====
+// presence heartbeat
 // The heartbeat is sent by the person themselves, so by default it logs in as body.userId. user = null sends it without a login.
 const loginFor = (body, user) => (user === undefined ? body?.userId : user);
 const beatHeaders = (headers, user) => ({ ...headers, ...(typeof user === 'string' && user ? as(user) : {}) });
@@ -284,9 +282,9 @@ dbTest('presence heartbeat: state is active, idle or locked (default active), an
   assert.equal((await post(url, { userId: USER_A, state: 3 })).status, 400);
 });
 
-dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, state, confidence and minutesAgo', async () => {
+dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, minutesAgo and desk status', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
-  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1', PRESENCE_TICK_MS: '300' });
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1' });
   const list = async () => (await get(url, '/api/presence', ADMIN)).json();
   assert.deepEqual(await list(), []); // nobody opted in, nobody is listed
   assert.equal((await post(url, { userId: USER_A, state: 'active' })).status, 204);
@@ -294,16 +292,9 @@ dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, sta
   // only admins see the list of named people
   assert.equal((await get(url, '/api/presence', USER_A)).status, 403);
   assert.equal((await get(url, '/api/presence')).status, 401);
-  const first = await list();
-  assert.deepEqual(first, [{ name: 'Amy', state: 'uncertain', confidence: 0, minutesAgo: 0, desk: 'at_desk', deskId: MAC_A, atDeskMinutes: 0 }]); // before the first tick
-  const rows = await until(async () => {
-    const r = await list();
-    return r[0]?.state === 'active' && r;
-  });
-  assert.deepEqual(Object.keys(rows[0]), ['name', 'state', 'confidence', 'minutesAgo', 'desk', 'deskId', 'atDeskMinutes']);
-  assert.ok(rows[0].confidence >= 0.9);
-  // no more heartbeats: uncertain after 4 silent ticks
-  await until(async () => (await list())[0].state === 'uncertain', 4000);
+  assert.deepEqual(await list(), [{ name: 'Amy', minutesAgo: 0, desk: 'at_desk', deskId: MAC_A, atDeskMinutes: 0 }]);
+  assert.equal((await post(url, { userId: USER_A, state: 'locked' })).status, 204);
+  assert.equal((await list())[0].desk, 'away');
 });
 
 dbTest('GET /api/health/activity: movement is shown also for a desk whose person does not share activity', async () => {
@@ -343,7 +334,7 @@ dbTest('GET /api/health/:userId: lastMovedAt is shown also when the person does 
   }
 });
 
-// ===== stats and heights =====
+// stats and heights
 const USER_C = '33333333-3333-4333-8333-333333333333';
 // user: who is logged in (null = nobody)
 const get = (url, path, user = null) => fetch(`${url}${path}`, { headers: user ? as(user) : {} });
@@ -573,32 +564,4 @@ dbTest('presence intervals: a later write of the same start extends it, and the 
   assert.equal(await purgeOlderThan(90, db), 1);
   assert.equal((await getBounds(L, db)).first, t - 600_000);
   await db.query('delete from users where user_id = $1', [L]);
-});
-
-dbTest('adaptive reward ignores away time: a reminder whose 10 min were spent away is not learned from, one at the desk is a loss', async () => {
-  const G = '77777777-7777-4777-8777-777777777777';
-  await db.query(`insert into ${AUTH}.users (id) values ($1)`, [G]);
-  await db.query(`insert into users (user_id, name, email, role) values ($1, 'Gus', 'g@x.io', 'worker')`, [G]);
-  const fired = (h) => new Date(Date.now() - h * 3_600_000);
-  await db.query('insert into reminder_events (user_id, fired_at, arm_min) values ($1, $2, 30), ($1, $3, 30)', [G, fired(5), fired(3)]); // none stood up
-  const hour = 3_600_000;
-  // at the desk from 6 h ago to 4 h ago and from 3.1 h ago to 2 h ago: the first reminder (5 h ago) at the desk, the second (3 h ago) too
-  const desk = makeDesk([{ a: Date.now() - 6 * hour, b: Date.now() - 4 * hour }, { a: Date.now() - 3.1 * hour, b: Date.now() - 2 * hour }]);
-  assert.deepEqual(await getArmStats(G, { desk }, db), { resolved: 2, arms: { 30: { wins: 0, losses: 2 } } });
-  await db.query('update reminder_events set stood_within_10 = null, resolved = false where user_id = $1', [G]);
-  // away at the second reminder: nobody was there to stand up, so it does not count
-  const gap = makeDesk([{ a: Date.now() - 6 * hour, b: Date.now() - 4 * hour }, { a: Date.now() - 2.9 * hour, b: Date.now() - 2 * hour }]);
-  assert.deepEqual(await getArmStats(G, { desk: gap }, db), { resolved: 1, arms: { 30: { wins: 0, losses: 1 } } });
-  assert.equal((await db.query('select count(*)::int as n from reminder_events where user_id = $1 and stood_within_10 is null', [G])).rows[0].n, 1);
-  // a null result is final: asking again with the person at the desk does not turn it into a loss
-  assert.deepEqual(await getArmStats(G, { desk }, db), { resolved: 1, arms: { 30: { wins: 0, losses: 1 } } });
-  // loadDesk is asked once, from the oldest pending event (so a desk window that is too short cannot misjudge it)
-  await db.query('update reminder_events set stood_within_10 = null, resolved = false where user_id = $1', [G]);
-  let asked = [];
-  await getArmStats(G, { loadDesk: async (from) => (asked.push(from), desk) }, db);
-  assert.equal(asked.length, 1);
-  assert.ok(Math.abs(asked[0] - fired(5).getTime()) < 5000);
-  await db.query('update reminder_events set stood_within_10 = null, resolved = false where user_id = $1', [G]);
-  assert.deepEqual(await getArmStats(G, {}, db), { resolved: 2, arms: { 30: { wins: 0, losses: 2 } } }); // without at-desk data: the old rule
-  await db.query('delete from users where user_id = $1', [G]);
 });

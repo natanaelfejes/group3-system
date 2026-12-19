@@ -13,9 +13,7 @@ import { userDataRouter } from './routes/userData.js';
 import { presetsRoutinesRouter } from './routes/presetsRoutines.js';
 import { insightsRouter } from './routes/insights.js';
 import { maintenanceRouter } from './routes/maintenance.js';
-import { snapshotUsage } from './services/usageSnapshot.js';
 import { getDesk } from './services/deskSimulatorClient.js';
-import { upsertUsage } from './repositories/usage.js';
 import { heartbeatBody, presenceRouter } from './routes/presence.js';
 import { createPresence } from './services/presence.js';
 import { createAtDesk, FLUSH_MS } from './services/atDesk.js';
@@ -60,7 +58,7 @@ const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // same switch as th
 const presence = createPresence();
 const atDesk = createAtDesk(); // the one at-desk signal: reminders, stats and the admin list all read it
 
-// ===== Who may call what (SCRUM-75) =====
+// Who may call what (SCRUM-75)
 // A route without a rule here is open to everybody. Open on purpose: /api/health, /api/auth/* and the desk routes the Pico calls.
 //   signedIn         any logged-in user, their row is in req.dbUser
 //   only('admin')    only these roles
@@ -84,7 +82,6 @@ if (adminApi) {
 app.use('/api/presence', presenceRouter({ presence, monitor, config: healthConfig, atDesk, adminApi }));
 
 app.use(express.json()); // lets us read JSON sent in requests
-// ===== Routes =====
 
 // Checks if the API, the simulator and the database are working.
 // The database does not change the status code: the Pico only needs the simulator.
@@ -128,7 +125,6 @@ app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
-// ===== Error handling =====
 app.use((err, _req, res, _next) => {
   if (err instanceof RangeError || err.type === 'entity.parse.failed') {
     // 400 = bad desk id, bad position, or broken JSON
@@ -148,7 +144,6 @@ app.use((err, _req, res, _next) => {
   }
 });
 
-// ===== Start the server =====
 app.listen(config.server.port, config.server.host, (error) => {
   if (error) {
     // EADDRINUSE: the port is taken (change PORT in .env). EADDRNOTAVAIL: HOST in .env is not an address of this computer.
@@ -156,15 +151,7 @@ app.listen(config.server.port, config.server.host, (error) => {
     process.exit(1);
   }
   console.log(`API listening on http://${config.server.host}:${config.server.port}`);
-  // Presence filter: one step per user every 30 s (PRESENCE_TICK_MS is for tests)
-  const tickMs = Number(process.env.PRESENCE_TICK_MS) > 0 ? Number(process.env.PRESENCE_TICK_MS) : 30_000;
-  let lastTick = Date.now();
-  setInterval(() => {
-    const since = lastTick;
-    lastTick = Date.now();
-    presence.tick((userId) => (monitor.snapshot(userId)?.lastMovedAt ?? 0) > since);
-    atDesk.tick();
-  }, tickMs).unref();
+  setInterval(() => atDesk.tick(), 30_000).unref(); // heartbeats stop when a laptop closes, so time has to move the state
   if (pool) {
     // Every flush writes the queued intervals plus the open ones up to now (same start, later end), so a crash loses under 5 min.
     const flush = () => {
@@ -185,9 +172,5 @@ app.listen(config.server.port, config.server.host, (error) => {
   if (pool && process.env.HEALTH_LOOP !== '0') {
     const pollMs = Number(process.env.HEALTH_POLL_MS) > 0 ? Number(process.env.HEALTH_POLL_MS) : 10_000;
     startLoop(monitor, pollMs);
-    // Usage snapshot for the anomaly flags: at start, then hourly (each run overwrites today's row, so the last one wins and lands within an hour of midnight)
-    const snapshot = () => snapshotUsage({ listDesks: getAllDesks, getDesk, save: upsertUsage });
-    snapshot();
-    setInterval(snapshot, 3_600_000).unref();
   }
 });
