@@ -16,11 +16,9 @@ type UserActivity = {
   minutesAgo: number | null
   desk: 'at_desk' | 'away' | 'break'
   deskId: string | null
-  atDeskMinutes: number // today
 }
 
 // Being away is never described as not working. A break is away for 10 min or more.
-const hoursMin = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`)
 
 // Only a 404 means the backend has the admin API switched off; a 503 (no database) is a load error
 const OFF_TEXT = 'Admin data is switched off.'
@@ -120,7 +118,7 @@ export function AdminDesksPage() {
           <p className="mt-2">
             "At desk" means HeightHub is open and the person was active or idle for under 5 min, and (where the browser allows) the screen is unlocked.
             "Away" means locked, idle for 5 min or more, or no signal for 2 min. "On a break" is away for 10 min or more.
-            "At desk today" is the total time at the desk. It says nothing about work.
+            It says nothing about work.
           </p>
         </details>
         {users === 'off' ? (
@@ -134,7 +132,7 @@ export function AdminDesksPage() {
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-neutral-200 text-xs font-medium text-neutral-600">
-                  {['Name', 'Status', 'At desk today', 'Last signal'].map((heading) => (
+                  {['Name', 'Status', 'Last signal'].map((heading) => (
                     <th key={heading} className="px-3 py-3 font-medium">{heading}</th>
                   ))}
                 </tr>
@@ -144,7 +142,6 @@ export function AdminDesksPage() {
                   <tr key={`${row.name}-${i}`} className={`border-b border-neutral-200 ${row.desk === 'break' ? 'text-neutral-500' : ''}`}>
                     <td className="px-3 py-3">{row.name}</td>
                     <td className="px-3 py-3">{PRESENCE_TEXT[presenceFromDesk(row.desk)]}</td>
-                    <td className="px-3 py-3 tabular-nums">{hoursMin(row.atDeskMinutes)}</td>
                     <td className="px-3 py-3 tabular-nums">{row.minutesAgo === null ? EMPTY : ago(row.minutesAgo)}</td>
                   </tr>
                 ))}

@@ -10,7 +10,6 @@ import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
 import { testDbProblem } from './testDb.js';
-import { getBounds, getIntervals, insertIntervals, purgeOlderThan } from '../src/repositories/presenceIntervals.js';
 import { startFakeSupabase } from './fakeSupabase.js';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
@@ -292,7 +291,7 @@ dbTest('GET /api/presence: one row per user who sent a heartbeat, with name, min
   // only admins see the list of named people
   assert.equal((await get(url, '/api/presence', USER_A)).status, 403);
   assert.equal((await get(url, '/api/presence')).status, 401);
-  assert.deepEqual(await list(), [{ name: 'Amy', minutesAgo: 0, desk: 'at_desk', deskId: MAC_A, atDeskMinutes: 0 }]);
+  assert.deepEqual(await list(), [{ name: 'Amy', minutesAgo: 0, desk: 'at_desk', deskId: MAC_A }]);
   assert.equal((await post(url, { userId: USER_A, state: 'locked' })).status, 204);
   assert.equal((await list())[0].desk, 'away');
 });
@@ -442,126 +441,35 @@ dbTest('health reminder: a gap in polling is a break, the at-desk clock restarts
   await db.query('delete from users where user_id = $1', [E]);
 });
 
-dbTest('at desk end to end: heartbeats are written in a batch, a stored break resets the clock, a short absence only pauses it', async () => {
+dbTest('at desk end to end: a break in the heartbeats restarts the clock, a short absence does not', async () => {
   const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
-  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1', PRESENCE_FLUSH_MS: '300' });
+  // 0.02 min = 1.2 s stands in for the 10 min break
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1', HEALTH_BREAK_MIN: '0.02' });
   const F = '66666666-6666-4666-8666-666666666666';
   await db.query(`insert into ${AUTH}.users (id) values ($1)`, [F]);
   await db.query(`insert into users (user_id, name, email, role) values ($1, 'Fay', 'f@x.io', 'worker')`, [F]);
-  // 1. a heartbeat, then sharing off: the closed interval lands in the table in one batch
-  assert.equal((await post(url, { userId: F, state: 'active' })).status, 204);
-  await new Promise((r) => setTimeout(r, 100));
-  assert.equal((await del(url, { userId: F })).status, 204);
-  await until(async () => (await db.query('select 1 from presence_intervals where user_id = $1', [F])).rowCount === 1);
-  await db.query('delete from presence_intervals where user_id = $1', [F]);
-  // 2. sitting for 70 min; at the desk 25 min, then 30 min away (a break), then 15 min (the last 2 s are the heartbeat below)
   await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '70 minutes')`, [F]);
-  await db.query(
-    `insert into presence_intervals (user_id, started_at, ended_at) values
-       ($1, now() - interval '70 minutes', now() - interval '45 minutes'), ($1, now() - interval '15 minutes', now() - interval '1 minute')`,
-    [F],
-  );
-  assert.equal((await post(url, { userId: F, state: 'active' })).status, 204); // the person is at the desk now
   const poll = async () => (await get(url, `/api/health/${F}`, F)).json();
+  const beat = async (state) => assert.equal((await post(url, { userId: F, state })).status, 204);
+  await beat('active');
   const a = await poll();
-  assert.equal(a.reminder, null); // 45 min since the position changed, but only about 15 min since the break
-  assert.ok(a.atDeskMinutes >= 14 && a.atDeskMinutes <= 16, `atDeskMinutes ${a.atDeskMinutes}`);
-  assert.ok(a.minutesInPosition >= 70);
-  // 3. a 5 min absence pauses the clock: 25 at the desk, 5 away, 40 at the desk = 65, over the limit
-  await db.query('delete from presence_intervals where user_id = $1', [F]);
-  await db.query(
-    `insert into presence_intervals (user_id, started_at, ended_at) values
-       ($1, now() - interval '70 minutes', now() - interval '45 minutes'), ($1, now() - interval '40 minutes', now() - interval '1 minute')`,
-    [F],
-  );
-  const b = await poll();
-  assert.equal(b.reminder?.action, 'stand');
-  assert.ok(b.atDeskMinutes >= 63 && b.atDeskMinutes <= 65, `atDeskMinutes ${b.atDeskMinutes}`);
-  // 4. the admin list says at desk and the minutes at desk today
-  const list = await (await get(url, '/api/presence', ADMIN)).json();
-  assert.deepEqual(list.map((r) => [r.name, r.desk]), [['Fay', 'at_desk']]);
-  assert.ok(list[0].atDeskMinutes >= 60);
-  await db.query('delete from users where user_id = $1', [F]);
-});
-
-const mkUser = async (id, name) => {
-  await db.query(`insert into ${AUTH}.users (id) values ($1)`, [id]);
-  await db.query(`insert into users (user_id, name, email, role) values ($1, $2, $3, 'worker')`, [id, name, `${name}@x.io`]);
-};
-
-dbTest('at desk: raw before the earliest interval ever, raw when not sharing, no reminder until the first beat after a restart', async () => {
-  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
-  const env = { DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1' };
-  const H = '88888888-8888-4888-8888-888888888888';
-  await mkUser(H, 'Hal');
-  await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '70 minutes')`, [H]);
-  await db.query(`insert into presence_intervals (user_id, started_at, ended_at) values ($1, now() - interval '2 days', now() - interval '2 days' + interval '1 hour')`, [H]);
-  const url = await startApi(env);
-  const today = async () => (await (await get(url, `/api/health/${H}`, H)).json()).today;
-  // not sharing (no heartbeat): the old rule, all 70 min count
-  assert.ok((await today()).sittingMinutes >= 68);
-  // sharing: no interval since 2 days ago, so the 70 min before the first beat are away time, not raw
-  assert.equal((await post(url, { userId: H, state: 'active' })).status, 204);
-  assert.ok((await today()).sittingMinutes <= 2, 'before the first interval ever must not count raw');
-  // opting out: back to counting everything
-  assert.equal((await del(url, { userId: H })).status, 204);
-  assert.ok((await today()).sittingMinutes >= 68, 'opted out counts raw, not zero');
-  // restart (a fresh server) with an interval that ended 1 min ago: no reminder until the first beat
-  await db.query('delete from presence_intervals where user_id = $1', [H]);
-  await db.query(`insert into presence_intervals (user_id, started_at, ended_at) values ($1, now() - interval '70 minutes', now() - interval '1 minute')`, [H]);
-  const fresh = await startApi(env);
-  assert.equal((await (await get(fresh, `/api/health/${H}`, H)).json()).reminder, null);
-  // control: the same person with nothing stored lately gets the reminder (70 min over the 45 min limit)
-  await db.query('delete from presence_intervals where user_id = $1', [H]);
-  const other = await startApi(env);
-  assert.equal((await (await get(other, `/api/health/${H}`, H)).json()).reminder?.action, 'stand');
-  await db.query('delete from users where user_id = $1', [H]);
-});
-
-dbTest('SIGTERM writes the open interval, and a flush checkpoints it before the person has gone', async () => {
-  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
-  const env = { DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1' };
-  const K = '99999999-9999-4999-8999-999999999999';
-  await mkUser(K, 'Kim');
-  // a checkpoint on every flush: the open interval is in the table while the person is still there
-  const url = await startApi({ ...env, PRESENCE_FLUSH_MS: '200' });
-  assert.equal((await post(url, { userId: K, state: 'active' })).status, 204);
-  await new Promise((r) => setTimeout(r, 100));
-  await until(async () => (await db.query('select 1 from presence_intervals where user_id = $1', [K])).rowCount === 1);
-  const first = (await db.query('select started_at, ended_at from presence_intervals where user_id = $1', [K])).rows[0];
-  await until(async () => new Date((await db.query('select ended_at from presence_intervals where user_id = $1', [K])).rows[0].ended_at) > new Date(first.ended_at));
-  assert.equal((await db.query('select count(*)::int as n from presence_intervals where user_id = $1', [K])).rows[0].n, 1); // same row, later end
-  const first200 = children.at(-1);
-  const gone = new Promise((r) => first200.once('exit', r));
-  first200.kill('SIGKILL'); // no signal handler runs: the checkpoint is all that is left
-  await gone;
-  assert.equal((await db.query('select 1 from presence_intervals where user_id = $1', [K])).rowCount, 1);
-  await db.query('delete from presence_intervals where user_id = $1', [K]);
-  // a flush every hour: only the signal writes it
-  const child2 = await startApi({ ...env, PRESENCE_FLUSH_MS: '3600000' });
-  const child = children.at(-1);
-  assert.equal((await post(child2, { userId: K, state: 'active' })).status, 204);
+  assert.equal(a.reminder?.action, 'stand');
+  assert.ok(a.atDeskMinutes >= 70);
+  // a short absence: locked for 0.3 s, then back
+  await beat('locked');
   await new Promise((r) => setTimeout(r, 300));
-  assert.equal((await db.query('select 1 from presence_intervals where user_id = $1', [K])).rowCount, 0);
-  const exited = new Promise((r) => child.once('exit', r));
-  child.kill('SIGTERM');
-  await exited;
-  assert.equal((await db.query('select 1 from presence_intervals where user_id = $1', [K])).rowCount, 1);
-  await db.query('delete from users where user_id = $1', [K]);
-});
-
-dbTest('presence intervals: a later write of the same start extends it, and the retention keeps 90 days', async () => {
-  const L = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-  await mkUser(L, 'Lee');
-  const t = Date.now();
-  await insertIntervals([{ userId: L, a: t - 600_000, b: t - 300_000 }], db);
-  await insertIntervals([{ userId: L, a: t - 600_000, b: t - 120_000 }, { userId: L, a: t - 600_000, b: t - 200_000 }], db); // a duplicate start in one batch is fine
-  await insertIntervals([{ userId: L, a: t - 600_000, b: t - 400_000 }], db); // an earlier end never shortens it
-  const stored = await getIntervals(L, t - 3_600_000, t, db);
-  assert.deepEqual(stored, [{ a: t - 600_000, b: t - 120_000 }]);
-  const day = 86_400_000;
-  await insertIntervals([{ userId: L, a: t - 100 * day, b: t - 100 * day + 60_000 }], db);
-  assert.equal(await purgeOlderThan(90, db), 1);
-  assert.equal((await getBounds(L, db)).first, t - 600_000);
-  await db.query('delete from users where user_id = $1', [L]);
+  await beat('active');
+  assert.equal((await poll()).reminder?.action, 'stand', 'a short absence is not a break');
+  // locked for longer than the break: 0 during it, and the clock starts again when the person is back
+  await beat('locked');
+  await new Promise((r) => setTimeout(r, 1500));
+  const during = await poll();
+  assert.deepEqual([during.reminder, during.atDeskMinutes], [null, 0]);
+  const list = await (await get(url, '/api/presence', ADMIN)).json();
+  assert.deepEqual(list.map((r) => [r.name, r.desk]), [['Fay', 'break']]);
+  await beat('active');
+  const after = await poll();
+  assert.deepEqual([after.reminder, after.atDeskMinutes], [null, 0]);
+  assert.ok(after.minutesInPosition >= 70); // desk height history is unchanged
+  await db.query('delete from users where user_id = $1', [F]);
 });

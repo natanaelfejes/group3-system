@@ -169,7 +169,7 @@ dbTest('delete: 400 without the confirm body, nothing deleted; with it, counts c
 
   const { status, body } = await json(await del(target, { confirm: 'DELETE' }, GONE));
   assert.equal(status, 200);
-  assert.deepEqual(body, { deleted: { health: 1, presenceIntervals: 0 } });
+  assert.deepEqual(body, { deleted: { health: 1 } });
   assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [GONE])).rows[0].n, 0);
   for (const t of ['routines', 'presets']) // settings, not history: they stay
     assert.equal((await db.query(`select count(*)::int as n from ${t} where user_id = $1`, [GONE])).rows[0].n, 1, t);

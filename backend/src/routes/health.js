@@ -6,9 +6,7 @@ import { getActiveRoutine } from '../repositories/routines.js';
 import { getAllDesks, getDeskByUser } from '../repositories/desks.js';
 import { getPresetById } from '../repositories/presets.js';
 import { atDeskSince, DEFAULTS, dueReminder, minutesBetween, noteSeen, standTargetMm } from '../services/healthLogic.js';
-import { atDeskStretch } from '../services/atDesk.js';
-import { getBounds } from '../repositories/presenceIntervals.js';
-import { loadDesk, loadIntervals } from '../services/deskData.js';
+import { deskLabel } from '../services/atDesk.js';
 import { buildStats, dayStarts, HISTORY_DAYS } from '../services/insights.js';
 
 // GET /api/health/:userId and GET /api/health/activity. Never calls the simulator, so it works while it is down.
@@ -17,8 +15,6 @@ const LIMIT_TTL_MS = 10 * 60_000;
 const MAX_CACHED = 5000;
 const sitLimits = new Map(); // userId -> { at, sitBoutMin (null = no data yet) }
 const seen = new Map(); // userId -> { lastSeenAt, breakEndedAt }: when the dashboard last polled, see noteSeen
-
-const STARTED_AT = Date.now();
 
 // Called when a user's data is erased, so the next poll does not reuse a limit worked out from it.
 export function forgetUser(userId) {
@@ -32,7 +28,7 @@ export function healthRouter(monitor, config, { atDesk = null } = {}) {
     const hit = sitLimits.get(userId);
     if (hit && now - hit.at < LIMIT_TTL_MS) return hit.sitBoutMin;
     const from = dayStarts(now, HISTORY_DAYS)[0];
-    const rec = buildStats(await getHealthWithPrevious(userId, new Date(from)), now, 7, await loadDesk(atDesk, userId, from, now)).recommendation;
+    const rec = buildStats(await getHealthWithPrevious(userId, new Date(from)), now, 7).recommendation;
     const sitBoutMin = rec.baselineMin == null ? null : rec.sitBoutMin;
     sitLimits.delete(userId);
     sitLimits.set(userId, { at: now, sitBoutMin });
@@ -69,11 +65,10 @@ export function healthRouter(monitor, config, { atDesk = null } = {}) {
       const now = Date.now();
       const startOfDay = new Date(now).setHours(0, 0, 0, 0);
       const live = monitor.snapshot(userId);
-      const [last, routine, todayRows, todayDesk, desk] = await Promise.all([
+      const [last, routine, todayRows, desk] = await Promise.all([
         live?.position ? null : getLastHealth(userId),
         getActiveRoutine(userId),
         getHealthWithPrevious(userId, new Date(startOfDay)),
-        loadDesk(atDesk, userId, startOfDay, now),
         getDeskByUser(userId),
       ]);
       const period = live?.position ? live : last && { position: last.position, since: new Date(last.recorded_at).getTime() };
@@ -81,33 +76,26 @@ export function healthRouter(monitor, config, { atDesk = null } = {}) {
       const sitting = period?.position === 'sitting';
       const minutes = (!routine && sitting && (await personalSitMin(userId, now))) || config.defaultSitMin;
       const limits = routine ? config : { ...config, defaultSitMin: minutes };
-      const today = minutesBetween(todayRows, startOfDay, now, live?.firstSeenAt, todayDesk);
+      const today = minutesBetween(todayRows, startOfDay, now, live?.firstSeenAt);
       const standing = routine?.standing_preset_id ? await getPresetById(routine.standing_preset_id) : null;
       const lastMovedAt = live?.lastMovedAt ?? null;
-      // The clock only counts time at the desk. With a presence signal (heartbeats): the at-desk intervals, a short
-      // absence pauses it and a break resets it. Without one (sharing off): a gap in dashboard polling is a break.
+      // The clock restarts after a break. With a presence signal (heartbeats): a break seen in the live record, and 0
+      // during one. Without one (sharing off): a gap in dashboard polling is a break.
       const breakMin = config.breakMin ?? DEFAULTS.breakMin;
       const visit = noteSeen(seen.get(userId), now, breakMin);
       seen.delete(userId);
       seen.set(userId, visit);
       if (seen.size > MAX_CACHED) seen.delete(seen.keys().next().value);
-      let atDeskMs = null;
-      if (period) {
-        const list = atDesk?.known(userId) ? await loadIntervals(atDesk, userId, period.since, now) : null;
-        atDeskMs = list ? atDeskStretch(list, period.since, now, breakMin * 60_000).atDeskMs : now - atDeskSince(period.since, visit.breakEndedAt);
-      }
-      const deskSince = period ? now - atDeskMs : null;
-      // Backend just restarted (first break window only, so there is no query per poll later, and people who turned
-      // sharing off get the desk-height rule): wait for the first heartbeat instead of counting the gap as desk time
-      const storedEnd = atDesk && now - STARTED_AT < breakMin * 60_000 && !atDesk.known(userId) ? (await getBounds(userId))?.last : null;
-      const waitingForBeat = storedEnd != null && now - storedEnd < breakMin * 60_000;
-      const reminder = waitingForBeat ? null : dueReminder(period && { ...period, since: deskSince }, routine, now, limits);
+      const rec = atDesk?.get(userId);
+      const onBreak = rec && deskLabel(rec, now, breakMin) === 'break';
+      const deskSince = period && (onBreak ? now : atDeskSince(period.since, rec ? rec.breakEndedAt : visit.breakEndedAt));
+      const reminder = dueReminder(period && { ...period, since: deskSince }, routine, now, limits);
       res.json({
         userId,
         position: period?.position ?? null,
         since: period ? new Date(period.since).toISOString() : null,
         minutesInPosition: period ? Math.max(0, Math.floor((now - period.since) / 60_000)) : null, // not negative if the row's clock is ahead
-        atDeskMinutes: period ? Math.max(0, Math.floor(atDeskMs / 60_000)) : null, // time at the desk since the position changed or the last break
+        atDeskMinutes: period ? Math.max(0, Math.floor((now - deskSince) / 60_000)) : null, // time at the desk since the position changed or the last break
         reminder,
         // the sit limit in minutes while sitting (for the dashboard countdown), else null
         limitMinutes: (sitting && (routine ? routine.sit_minutes : minutes)) || null,

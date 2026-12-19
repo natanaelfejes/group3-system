@@ -1,9 +1,8 @@
 // Stats and favourite heights (pure: no database, no HTTP, no timers).
 // Rules and chosen numbers: docs/health-logic.md. Times are milliseconds since the epoch, the clock is passed in.
-import { countedMs } from './atDesk.js';
 
 const MIN = 60_000;
-const MAX_PERIOD_MIN = 180; // a period longer than this is not counted beyond it (desk left alone overnight)
+export const MAX_PERIOD_MIN = 180; // a period longer than this is not counted beyond it (desk left alone overnight)
 export const HISTORY_DAYS = 28; // how much history the stats and the recommendation read
 const MIN_TRACKED_MIN = 60; // a day with less is skipped by the streak and the recommendation
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -15,18 +14,16 @@ const median = (x) => {
 };
 const byTime = (rows) => [...rows].sort((x, y) => new Date(x.recorded_at) - new Date(y.recorded_at));
 
-// Rows (oldest first) -> [{ position, a, b, ms }] between fromMs and toMs, each period capped at 180 min.
-// The row before fromMs supplies the position at fromMs. ms is the part of it that counts: with desk (the person's
-// at-desk intervals, see atDesk.js makeDesk) only the time at the desk, else all of it.
-export function periods(healthRows, fromMs, toMs, nowMs, capMin = MAX_PERIOD_MIN, desk = null) {
+// Rows (oldest first) -> [{ position, a, b }] between fromMs and toMs, each period capped at 180 min.
+// The row before fromMs supplies the position at fromMs.
+export function periods(healthRows, fromMs, toMs, nowMs, capMin = MAX_PERIOD_MIN) {
   const sorted = healthRows.map((r) => ({ position: r.position, t: new Date(r.recorded_at).getTime() }));
   const out = [];
   sorted.forEach((row, i) => {
-    // no cap when the desk data covers the period: time away is already left out
-    const end = Math.min(sorted[i + 1]?.t ?? nowMs, nowMs, desk && desk.from <= row.t ? Infinity : row.t + capMin * MIN);
+    const end = Math.min(sorted[i + 1]?.t ?? nowMs, nowMs, row.t + capMin * MIN);
     const a = Math.max(row.t, fromMs);
     const b = Math.min(end, toMs);
-    if (b > a) out.push({ position: row.position, a, b, ms: countedMs(a, b, desk) });
+    if (b > a) out.push({ position: row.position, a, b });
   });
   return out;
 }
@@ -43,11 +40,11 @@ const dayLabel = (ms) => {
 };
 
 // One day: minutes sitting and standing, and how many times the position changed. Rows oldest first.
-export function dailySummary(healthRows, dayStartMs, nowMs, desk = null) {
+export function dailySummary(healthRows, dayStartMs, nowMs) {
   const next = new Date(dayStartMs);
   const endMs = new Date(next.getFullYear(), next.getMonth(), next.getDate() + 1).getTime();
   const ms = { sitting: 0, standing: 0 };
-  for (const p of periods(healthRows, dayStartMs, endMs, nowMs, MAX_PERIOD_MIN, desk)) ms[p.position] += p.ms;
+  for (const p of periods(healthRows, dayStartMs, endMs, nowMs)) ms[p.position] += p.b - p.a;
   const transitions = healthRows.filter((r, i) => {
     const t = new Date(r.recorded_at).getTime();
     return i > 0 && t >= dayStartMs && t < endMs && healthRows[i - 1].position !== r.position;
@@ -70,15 +67,15 @@ export function streak(days, goalMin) {
 }
 
 // Share of time standing per hour 08..18, [] when there is no data in those hours. Rows oldest first.
-export function rhythmProfile(healthRows, fromMs, nowMs, desk = null) {
+export function rhythmProfile(healthRows, fromMs, nowMs) {
   const stand = new Array(24).fill(0);
   const total = new Array(24).fill(0);
-  for (const p of periods(healthRows, fromMs, nowMs, nowMs, MAX_PERIOD_MIN, desk))
+  for (const p of periods(healthRows, fromMs, nowMs, nowMs))
     for (let t = p.a; t < p.b; ) {
       const d = new Date(t);
       const nextHour = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1).getTime();
       const end = Math.min(nextHour, p.b);
-      const counted = countedMs(t, end, desk) / MIN;
+      const counted = (end - t) / MIN;
       total[d.getHours()] += counted;
       if (p.position === 'standing') stand[d.getHours()] += counted;
       t = end;
@@ -105,13 +102,13 @@ export function recommendation(days) {
 
 // The whole GET /api/stats answer from HISTORY_DAYS days of rows (any order). nDays = 7 or 28.
 // The goal of today is used for every day, so a changed goal moves the whole history with it.
-export function buildStats(rows, nowMs, nDays, desk = null) {
+export function buildStats(rows, nowMs, nDays) {
   const healthRows = byTime(rows);
   const starts = dayStarts(nowMs, HISTORY_DAYS);
-  const all = starts.map((s) => ({ s, ...dailySummary(healthRows, s, nowMs, desk), bouts: [] }));
+  const all = starts.map((s) => ({ s, ...dailySummary(healthRows, s, nowMs), bouts: [] }));
   // a sitting bout belongs to the day it starts on
-  for (const p of periods(healthRows, starts[0], nowMs, nowMs, MAX_PERIOD_MIN, desk))
-    if (p.position === 'sitting' && p.ms > 0) all.findLast((d) => d.s <= p.a).bouts.push(p.ms / MIN);
+  for (const p of periods(healthRows, starts[0], nowMs, nowMs))
+    if (p.position === 'sitting') all.findLast((d) => d.s <= p.a).bouts.push((p.b - p.a) / MIN);
   const recommendationNow = recommendation(all);
   const { goalMin } = recommendationNow;
   return {
@@ -125,15 +122,13 @@ export function buildStats(rows, nowMs, nDays, desk = null) {
       goalMet: d.standingMin >= goalMin,
     })),
     streak: streak(all, goalMin),
-    rhythm: rhythmProfile(healthRows, starts[0], nowMs, desk),
+    rhythm: rhythmProfile(healthRows, starts[0], nowMs),
   };
 }
 
 // Median height per position, rounded to 5 mm, null under 3 samples.
-// samples = [{ position, height_mm, recorded_at? }]. With desk, a sample counts only if the person was at the desk
-// within 2 min of it (the row time is when the change began).
-export function favouriteHeights(samples, desk = null) {
-  if (desk) samples = samples.filter((s) => !s.recorded_at || countedMs(new Date(s.recorded_at).getTime() - 2 * MIN, new Date(s.recorded_at).getTime() + 2 * MIN, desk) > 0);
+// samples = [{ position, height_mm }].
+export function favouriteHeights(samples) {
   const one = (position) => {
     const x = samples.filter((s) => s.position === position && s.height_mm != null).map((s) => s.height_mm);
     if (x.length < 3) return null;

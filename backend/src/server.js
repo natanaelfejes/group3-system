@@ -14,8 +14,7 @@ import { presetsRoutinesRouter } from './routes/presetsRoutines.js';
 import { insightsRouter } from './routes/insights.js';
 import { maintenanceRouter } from './routes/maintenance.js';
 import { heartbeatBody, presenceRouter } from './routes/presence.js';
-import { createAtDesk, FLUSH_MS } from './services/atDesk.js';
-import { insertIntervals, PRESENCE_KEEP_DAYS, purgeOlderThan } from './repositories/presenceIntervals.js';
+import { createAtDesk } from './services/atDesk.js';
 import { createMonitor, startLoop } from './services/healthMonitor.js';
 import { configFromEnv } from './services/healthLogic.js';
 import { getAllDesks } from './repositories/desks.js';
@@ -51,7 +50,7 @@ const monitor = createMonitor(
   healthConfig,
 );
 const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // admin-only routes: off unless exactly "1"
-const atDesk = createAtDesk(); // the one at-desk signal: reminders, stats and the admin list all read it
+const atDesk = createAtDesk(Date.now, healthConfig.breakMin); // live presence in memory: the reminder break reset and the admin list
 
 // Who may call what (SCRUM-75)
 // A route without a rule here is open to everybody. Open on purpose: /api/health, /api/auth/* and the desk routes the Pico calls.
@@ -108,7 +107,7 @@ app.use("/api/", authRouter);
 app.use('/api', presetsRoutinesRouter());
 
 app.use('/api/health', healthRouter(monitor, healthConfig, { atDesk }));
-app.use('/api', insightsRouter(monitor, { atDesk }));
+app.use('/api', insightsRouter(monitor));
 
 // User admin (/api/users, /api/db/desks), the GDPR routes and maintenance: off unless ENABLE_USER_ADMIN_API=1.
 if (adminApi) {
@@ -149,23 +148,6 @@ app.listen(config.server.port, config.server.host, (error) => {
     process.exit(1);
   }
   console.log(`API listening on http://${config.server.host}:${config.server.port}`);
-  setInterval(() => atDesk.tick(), 30_000).unref(); // heartbeats stop when a laptop closes, so time has to move the state
-  if (pool) {
-    // Every flush writes the queued intervals plus the open ones up to now (same start, later end), so a crash loses under 5 min.
-    const flush = () => {
-      const batch = atDesk.takeQueue();
-      return insertIntervals([...batch, ...atDesk.checkpoints()]).catch((err) => {
-        console.error(`Presence intervals write error: ${err.message || err.code}`);
-        atDesk.putBack(batch);
-      });
-    };
-    setInterval(flush, Number(process.env.PRESENCE_FLUSH_MS) > 0 ? Number(process.env.PRESENCE_FLUSH_MS) : FLUSH_MS).unref();
-    for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => Promise.race([flush(), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(0))); // 3 s at most: an unreachable database must not block a stop
-    // Retention: 90 days of intervals, checked at start and then daily
-    const purge = () => purgeOlderThan(PRESENCE_KEEP_DAYS).catch((err) => console.error(`Presence retention error: ${err.message || err.code}`));
-    purge();
-    setInterval(purge, 86_400_000).unref();
-  }
   // The health loop needs the database. HEALTH_LOOP=0 turns it off.
   if (pool && process.env.HEALTH_LOOP !== '0') {
     const pollMs = Number(process.env.HEALTH_POLL_MS) > 0 ? Number(process.env.HEALTH_POLL_MS) : 10_000;

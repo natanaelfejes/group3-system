@@ -4,13 +4,12 @@ import { UUID } from '../repositories/helpers.js';
 import { getAllUsers } from '../repositories/users.js';
 import { getAllDesks } from '../repositories/desks.js';
 import { DEFAULTS } from '../services/healthLogic.js';
-import { countedMs, deskLabel, makeDesk } from '../services/atDesk.js';
-import { getIntervalsMany } from '../repositories/presenceIntervals.js';
+import { deskLabel } from '../services/atDesk.js';
 
 // Presence signal (docs/health-logic.md).
 // POST /api/presence/heartbeat { userId, state?, idleMs? }  active, idle or locked (default active); idleMs = how long it was idle already
 // DELETE /api/presence/heartbeat { userId }  the user switched sharing off: the entry is removed
-// GET  /api/presence                        one row per user with a heartbeat in the last 30 min: { name, minutesAgo, desk, deskId, atDeskMinutes }
+// GET  /api/presence                        one row per user with a heartbeat in the last 30 min: { name, minutesAgo, desk, deskId }
 // GET (a list of named people, without user ids) is only mounted when ENABLE_USER_ADMIN_API=1 and is for admins only.
 // POST and DELETE need the person's own login. Both are checked in server.js.
 const STATES = ['active', 'idle', 'locked'];
@@ -51,16 +50,12 @@ export function presenceRouter({ config, atDesk, now = Date.now }) {
       const names = new Map((await getAllUsers()).map((u) => [u.user_id, u.name]));
       const deskOf = new Map((await getAllDesks()).filter((d) => d.user_id).map((d) => [d.user_id, d.mac_address])); // desks.user_id
       const at = now();
-      const startOfDay = new Date(at).setHours(0, 0, 0, 0);
       const staleMs = (config.presenceStaleMin ?? DEFAULTS.presenceStaleMin) * 60_000;
       const shown = atDesk.all().filter(([userId, rec]) => names.has(userId) && at - rec.lastBeatAt <= staleMs);
-      const stored = (await getIntervalsMany(shown.map(([userId]) => userId), startOfDay, at)) ?? new Map(); // one query for everyone
       const rows = shown.map(([userId, rec]) => {
         const minutesAgo = Math.floor((at - rec.lastActiveAt) / 60_000); // since the last input in the app
         const desk = deskLabel(rec, at, config.breakMin ?? DEFAULTS.breakMin);
-        const list = [...(stored.get(userId) ?? []), ...atDesk.memory(userId)];
-        const today = makeDesk(list.map((i) => ({ a: Math.max(i.a, startOfDay), b: Math.min(i.b, at) })).filter((i) => i.b > i.a));
-        return { name: names.get(userId), minutesAgo, desk, deskId: deskOf.get(userId) ?? null, atDeskMinutes: today ? Math.floor(countedMs(today.from, at, today) / 60_000) : 0 };
+        return { name: names.get(userId), minutesAgo, desk, deskId: deskOf.get(userId) ?? null };
       });
       rows.sort((a, b) => a.name.localeCompare(b.name)); // by name, not by activity
       res.json(rows);

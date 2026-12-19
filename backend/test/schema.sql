@@ -78,12 +78,3 @@ create table routines (
 
 create unique index routines_one_active_per_user on routines (user_id) where is_active;
 
--- presence_intervals: backend/sql/005-presence-intervals.sql
-create table if not exists presence_intervals (
-  id bigint generated always as identity primary key,
-  user_id uuid not null references users (user_id) on delete cascade,
-  started_at timestamp with time zone not null,
-  ended_at timestamp with time zone not null,
-  check (ended_at > started_at)
-);
-create unique index if not exists presence_intervals_user_time on presence_intervals (user_id, started_at);

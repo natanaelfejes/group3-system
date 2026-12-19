@@ -3,7 +3,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { periods, dayStarts, dailySummary, streak, rhythmProfile, recommendation, buildStats, favouriteHeights, previousHeight } from '../src/services/insights.js';
-import { makeDesk } from '../src/services/atDesk.js';
 
 const MIN = 60_000;
 const at = (d, h, m = 0) => new Date(2026, 10, d, h, m).getTime(); // 2026-11-<d> h:m local
@@ -61,13 +60,6 @@ test('rhythmProfile: 11 hours from 08 to 18 with the share of time standing, [] 
   const p = (h) => r.find((x) => x.hour === h).p;
   assert.deepEqual([r.length, r[0].hour, r[10].hour], [11, 8, 18]);
   assert.deepEqual([p(8), p(10), p(11)], [0, 1, 0]);
-});
-
-test('rhythmProfile: with desk data a long period is not cut at 180 min', () => {
-  const rows = [row('standing', at(25, 8)), row('sitting', at(25, 12))];
-  const desk = makeDesk([{ a: at(25, 8), b: at(25, 15) }]); // at the desk 08:00-15:00 only
-  const p11 = rhythmProfile(rows, DAY, NOW, desk).find((x) => x.hour === 11).p;
-  assert.equal(p11, 1); // without desk data the standing period would stop at 11:00 and give 0
 });
 
 test('recommendation: no data is the starting goal', () => {

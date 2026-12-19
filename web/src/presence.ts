@@ -77,7 +77,7 @@ export async function requestLockDetection(): Promise<boolean> {
   }
 }
 
-export const DESK_NOTICE = "HeightHub counts time only while you're at your desk. Your admin sees At desk / On a break / Away."
+export const DESK_NOTICE = 'HeightHub restarts your stand reminder after a break. Your admin sees At desk / On a break / Away.'
 
 const LOCK_EVENT = 'heighthub:lock-permission'
 const IDLE_MS = 5 * 60_000
