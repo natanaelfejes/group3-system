@@ -3,7 +3,7 @@ import { Section } from '../../../components/Section.tsx'
 
 const POLL_MS = 30_000
 
-type Flag = { deskId: string; name: string | null; mac: string; reason: string }
+type Flag = { mac: string; name: string | null; reason: string }
 
 // Desks that stopped short of their target. Hidden when there are none, or when the API is off (404) or fails:
 // it is a hint, not a page.
@@ -12,7 +12,7 @@ export function NeedsAttention() {
   useEffect(() => {
     const controller = new AbortController()
     const load = () =>
-      fetch('/api/maintenance/anomalies', { signal: controller.signal })
+      fetch('/api/maintenance/stuck', { signal: controller.signal })
         .then((res) => (res.ok ? res.json() : []))
         .then((data) => Array.isArray(data) && setFlags(data))
         .catch(() => {})
@@ -32,7 +32,7 @@ export function NeedsAttention() {
     >
       <ul className="mt-2 divide-y divide-neutral-200 text-sm">
         {flags.map((d) => (
-          <li key={d.deskId} className="flex justify-between gap-4 py-2">
+          <li key={d.mac} className="flex justify-between gap-4 py-2">
             <span>
               <span className="font-medium">{d.name ?? d.mac}</span>
               {d.name && <span className="ml-2 text-xs text-neutral-500">{d.mac}</span>}

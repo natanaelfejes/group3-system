@@ -74,7 +74,7 @@ if (adminApi) {
   app.all(['/api/presence', '/api/health/activity'], only('admin'));
   app.all('/api/stats/:userId', ownOr());
   app.all(['/api/users/:userId/export', '/api/users/:userId/data'], ownOr('admin'));
-  app.all(['/api/maintenance/anomalies', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], only('maintenance_worker', 'admin'));
+  app.all(['/api/maintenance/stuck', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], only('maintenance_worker', 'admin'));
 }
 
 app.use('/api/presence', presenceRouter({ config: healthConfig, atDesk, adminApi }));
@@ -116,7 +116,7 @@ app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk })
 
 app.use('/api', insightsRouter(monitor, { adminApi, atDesk }));
 
-app.use('/api', maintenanceRouter({ adminApi, stuck: stuckWatch, deskName: async (mac) => (await getDesk(mac)).config?.name }));
+app.use('/api', maintenanceRouter({ adminApi, stuck: stuckWatch, deskName: async (mac) => (await getDesk(mac)).config?.name ?? null }));
 
 // Any other URL gets a 404
 app.use((_req, res) => {

@@ -117,7 +117,7 @@ Migration, run by hand in Supabase **before deploying** the code: `backend/sql/0
 
 ## Stuck desks
 
-`GET /api/maintenance/anomalies` (needs `ENABLE_USER_ADMIN_API=1`, 404 otherwise) lists desks that did not reach their target: `[{ deskId, mac, name, metric: "stuck", reason }]`. The card "Needs attention" on the maintenance desks page shows it and hides itself when the list is empty or the call fails.
+`GET /api/maintenance/stuck` (needs `ENABLE_USER_ADMIN_API=1`, 404 otherwise; maintenance workers and admins only) lists desks that did not reach their target: `[{ mac, name, reason }]`. The card "Needs attention" on the maintenance desks page shows it and hides itself when the list is empty or the call fails.
 
 - When the backend moves a desk (`PUT /api/desks/:id/position`) it checks once, after |distance| / 32 mm/s + 5 s (+ 1 s), whether the desk is within 2 mm of the target. If not, the desk is flagged `stuck` until its next move. A newer move of the same desk cancels the earlier check, and a later check that finds the desk at its target clears the flag. The flag is in memory and is lost on restart.
 - Desks have no name in the database, so `name` is the simulator's desk name, or `null` when that lookup fails. A desk moved by the Pico directly at the simulator, not through this backend, is not checked.
