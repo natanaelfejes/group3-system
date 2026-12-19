@@ -11,10 +11,10 @@ import { buildStats, dayStarts, favouriteHeights, HISTORY_DAYS, previousHeight }
 // See docs/health-logic.md.
 const DAY = 86_400_000;
 
-export function insightsRouter(monitor, { adminApi = false, atDesk = null } = {}) {
+export function insightsRouter(monitor, { atDesk = null } = {}) {
   const router = Router();
 
-  if (adminApi) router.get('/stats/:userId', async (req, res) => {
+  router.get('/stats/:userId', async (req, res) => {
     const userId = String(req.params.userId).toLowerCase();
     if (!UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
     const days = req.query.days === undefined ? 7 : Number(req.query.days);

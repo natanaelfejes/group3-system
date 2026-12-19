@@ -24,7 +24,7 @@ export const heartbeatBody = (req, res, next) =>
     next(err);
   });
 
-export function presenceRouter({ config, atDesk, now = Date.now, adminApi = false }) {
+export function presenceRouter({ config, atDesk, now = Date.now }) {
   const router = Router();
 
   router.post('/heartbeat', (req, res) => {
@@ -45,7 +45,7 @@ export function presenceRouter({ config, atDesk, now = Date.now, adminApi = fals
     res.status(204).end();
   });
 
-  if (adminApi) router.get('/', async (_req, res) => {
+  router.get('/', async (_req, res) => {
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
       const names = new Map((await getAllUsers()).map((u) => [u.user_id, u.name]));

@@ -50,7 +50,7 @@ const monitor = createMonitor(
   },
   healthConfig,
 );
-const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // same switch as the users admin routes below
+const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // admin-only routes: off unless exactly "1"
 const atDesk = createAtDesk(); // the one at-desk signal: reminders, stats and the admin list all read it
 
 // Who may call what (SCRUM-75)
@@ -74,7 +74,14 @@ if (adminApi) {
   app.all(['/api/maintenance/stuck', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], only('maintenance_worker', 'admin'));
 }
 
-app.use('/api/presence', presenceRouter({ config: healthConfig, atDesk, adminApi }));
+// Off: the admin-only routes inside the shared routers answer 404.
+if (!adminApi) {
+  app.all(['/api/presence', '/api/health/activity', '/api/stats/:userId', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], (_req, res) =>
+    res.status(404).json({ error: 'Not found' }),
+  );
+}
+
+app.use('/api/presence', presenceRouter({ config: healthConfig, atDesk }));
 
 app.use(express.json());
 
@@ -100,19 +107,16 @@ app.use('/api/desks', desksRouter);
 app.use("/api/", authRouter);
 app.use('/api', presetsRoutinesRouter());
 
-// User admin (/api/users, /api/db/desks) and the GDPR routes: off unless ENABLE_USER_ADMIN_API=1.
+app.use('/api/health', healthRouter(monitor, healthConfig, { atDesk }));
+app.use('/api', insightsRouter(monitor, { atDesk }));
+
+// User admin (/api/users, /api/db/desks), the GDPR routes and maintenance: off unless ENABLE_USER_ADMIN_API=1.
 if (adminApi) {
   app.use('/api', userDataRouter({ monitor, atDesk }));
-  Object.assign(app.locals, { monitor, atDesk }); // usersRouter DELETE clears them
-  app.use('/api', usersRouter);
+  app.use('/api', usersRouter({ monitor, atDesk }));
+  app.use('/api', maintenanceRouter({ stuck: stuckWatch, deskName: async (mac) => (await getDesk(mac)).config?.name ?? null }));
   if (!supabaseAdmin) console.warn('SUPABASE_SERVICE_ROLE_KEY is not set: deleting a user keeps their Google login account.');
 }
-
-app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk }));
-
-app.use('/api', insightsRouter(monitor, { adminApi, atDesk }));
-
-app.use('/api', maintenanceRouter({ adminApi, stuck: stuckWatch, deskName: async (mac) => (await getDesk(mac)).config?.name ?? null }));
 
 // Any other URL gets a 404
 app.use((_req, res) => {
