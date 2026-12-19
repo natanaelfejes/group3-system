@@ -1,4 +1,4 @@
-// ===== Loop that polls the assigned desks and writes sit/stand periods to the health table =====
+// Loop that polls the assigned desks and writes sit/stand periods to the health table
 // The decisions are in healthLogic.js. This file only does the I/O, and gets its helpers as `deps`
 // so a test can pass fakes:
 //   listAssignedDesks() -> [{ user_id, mac_address }]

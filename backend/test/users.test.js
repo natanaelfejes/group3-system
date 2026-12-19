@@ -136,8 +136,7 @@ after(async () => {
   await supabase?.close();
 });
 
-// ===== The guard around the DROP TABLEs =====
-
+// The guard around the DROP TABLEs
 test('guard accepts only localhost with a *_test database', () => {
   assert.equal(testDbProblem('postgresql://u:p@localhost:5432/group3_test'), null);
   assert.equal(testDbProblem('postgresql://u:p@127.0.0.1:55432/group3_test'), null);
@@ -160,8 +159,7 @@ test('guard refuses other hosts, host tricks and databases not ending in _test',
   }
 });
 
-// ===== The gate =====
-
+// The gate
 test('gate off (default): /api/users and /api/db/desks are the normal JSON 404, even with a database', async () => {
   // DATABASE_URL points nowhere: if the routes were mounted we would get 503, not 404
   const dead = await freePort();
@@ -180,7 +178,7 @@ dbTest('gate on does not break other /api URLs: unknown one is still 404', async
   assert.equal((await call('/api/nope')).status, 404);
 });
 
-// ===== Login and role (SCRUM-75) =====
+// Login and role (SCRUM-75)
 // The 401 tests use a database that is down, so they run without Postgres.
 
 const ADMIN_ROUTES = [['GET', '/api/users'], ['GET', '/api/db/desks'], ['PATCH', `/api/users/${MISSING}`], ['DELETE', `/api/users/${MISSING}`]];
@@ -298,8 +296,7 @@ dbTest('admin routes: an admin who is demoted loses access on the next request',
   assert.equal((await call('/api/users')).status, 403);
 });
 
-// ===== Reading =====
-
+// Reading
 dbTest('GET /api/users: shape, desk_id, ordered by name', async () => {
   await reset();
   const zed = await addUser('Zed', 'zed@x.dk', 'admin');
@@ -324,8 +321,7 @@ dbTest('GET /api/db/desks: shape and owner', async () => {
   assert.equal(body.find((d) => d.desk_id === D3).user_id, null);
 });
 
-// ===== Patch =====
-
+// Patch
 dbTest('PATCH role', async () => {
   await reset();
   const id = await addUser('Amy', 'amy@x.dk', 'worker');
@@ -388,9 +384,7 @@ dbTest('PATCH: 404 for a missing user, 422 for a missing desk, 400 for bad bodie
   assert.equal(noType.status, 400);
 });
 
-// ===== Delete =====
-
-// ===== Two requests at the same time =====
+// Two requests at the same time
 // Each race is repeated a few times, because without the locks it only goes wrong some of the time.
 const ROUNDS = 8;
 const statuses = (responses) => responses.map((r) => r.status).sort();
@@ -456,8 +450,7 @@ dbTest('a failure in the middle rolls everything back (DELETE with a table that 
   }
 });
 
-// ===== Database problems =====
-
+// Database problems
 test('no DATABASE_URL is 503 "Database not configured"', async () => {
   const server = await startApi({ ENABLE_USER_ADMIN_API: '1' });
   for (const [method, path] of [['GET', '/api/users'], ['GET', '/api/db/desks'], ['DELETE', `/api/users/${MISSING}`]]) {

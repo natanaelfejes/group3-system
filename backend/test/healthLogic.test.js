@@ -104,13 +104,10 @@ test('reminder: default is 45 min sitting and 45 min standing', () => {
     action: 'stand',
     limitMinutes: 45,
     minutesInPosition: 45,
-    source: 'default',
   });
   const stand = { position: 'standing', since: T0 };
   assert.equal(dueReminder(stand, null, T0 + 44 * MIN), null);
-  assert.deepEqual(dueReminder(stand, null, T0 + 45 * MIN), { action: 'sit', limitMinutes: 45, minutesInPosition: 45, source: 'default' });
-  // sitSource names the sit limit only
-  assert.equal(dueReminder(stand, null, T0 + 45 * MIN, { sitSource: 'adaptive' }).source, 'default');
+  assert.deepEqual(dueReminder(stand, null, T0 + 45 * MIN), { action: 'sit', limitMinutes: 45, minutesInPosition: 45 });
   assert.equal(dueReminder(stand, null, T0 + 20 * MIN, { defaultStandMin: 20 }).limitMinutes, 20);
   assert.equal(configFromEnv({ HEALTH_DEFAULT_STAND_MIN: '30' }).defaultStandMin, 30);
   assert.equal(dueReminder({ position: null, since: null }, null, T0), null);
@@ -119,7 +116,7 @@ test('reminder: default is 45 min sitting and 45 min standing', () => {
 test('reminder: the active routine sets both limits', () => {
   const routine = { sit_minutes: 30, stand_minutes: 10 };
   assert.equal(dueReminder({ position: 'sitting', since: T0 }, routine, T0 + 29 * MIN), null);
-  assert.equal(dueReminder({ position: 'sitting', since: T0 }, routine, T0 + 30 * MIN).source, 'routine');
+  assert.equal(dueReminder({ position: 'sitting', since: T0 }, routine, T0 + 30 * MIN).limitMinutes, 30);
   const stand = dueReminder({ position: 'standing', since: T0 }, routine, T0 + 11 * MIN);
   assert.deepEqual([stand.action, stand.limitMinutes, stand.minutesInPosition], ['sit', 10, 11]);
 });
@@ -167,7 +164,7 @@ test('config: env overrides the defaults, bad values fall back', () => {
   assert.equal(configFromEnv({ HEALTH_SETTLE_S: '-5' }).settleMs, DEFAULTS.settleMs);
 });
 
-// ===== monitor (the loop's I/O, with fake helpers) =====
+// monitor (the loop's I/O, with fake helpers)
 
 function fakeMonitor(heightOf, { last = null, failRecord = false } = {}) {
   const flags = { failRecord, desks: [{ user_id: 'u1', mac_address: 'cd:fb:1a:53:fb:e6' }] };
@@ -350,5 +347,5 @@ test('breaks: the reminder counts from the later of the position change and the 
   // the routine's limit applies to the at-desk time
   const routine = { sit_minutes: 30, stand_minutes: 10 };
   assert.equal(dueReminder({ ...sitting, since }, routine, breakAt + 29 * MIN), null);
-  assert.equal(dueReminder({ ...sitting, since }, routine, breakAt + 30 * MIN).source, 'routine');
+  assert.equal(dueReminder({ ...sitting, since }, routine, breakAt + 30 * MIN).limitMinutes, 30);
 });

@@ -1,4 +1,4 @@
-// ===== Functions for talking to the desk simulator =====
+// Functions for talking to the desk simulator
 // "Simulator" = the WiFi2BLE box simulator, which pretends to be the real desks for us.
 // The rest of the backend uses these functions instead of calling the simulator directly.
 // Every failed call throws a SimulatorError (below), so callers get one kind of error to handle.
@@ -13,7 +13,7 @@
 //   lastErrors: [ { time_s, errorCode } ]   // newest first, errorCode 93 = collision
 // }
 
-// ===== Settings (from .env) =====
+// Settings (from .env)
 const SIMULATOR_URL = process.env.SIMULATOR_URL ?? 'http://localhost:8000';
 const API_KEY = process.env.SIMULATOR_API_KEY;
 
@@ -40,8 +40,7 @@ export class SimulatorError extends Error {
   }
 }
 
-// ===== Get data =====
-
+// Get data
 // Ids of all desks that are turned on
 export async function listDeskIds() {
   return request('GET', '');
@@ -73,8 +72,7 @@ export async function getDeskErrors(deskId) {
   return (await getDesk(deskId)).lastErrors ?? [];
 }
 
-// ===== Set data =====
-
+// Set data
 // Moves a desk to a height in mm.
 // - The desk moves slowly (32 mm per second). Check getDeskState() until speed_mms is 0.
 // - Only 680-1320 mm is allowed. The simulator would silently clamp other values,
@@ -88,8 +86,7 @@ export async function setDeskPosition(deskId, positionMm) {
   return result.position_mm;
 }
 
-// ===== Helpers =====
-
+// Helpers
 // Sends a request to the simulator and returns its JSON answer.
 // Throws a SimulatorError if something goes wrong.
 async function request(method, path, body) {

@@ -3,14 +3,13 @@ import { pool } from '../db.js';
 import { UUID } from '../repositories/helpers.js';
 import { getAllUsers } from '../repositories/users.js';
 import { getAllDesks } from '../repositories/desks.js';
-import { DEFAULTS, presenceStatus } from '../services/healthLogic.js';
-import { countedMs, makeDesk } from '../services/atDesk.js';
-import { getIntervalsMany } from '../repositories/presenceIntervals.js';
+import { DEFAULTS } from '../services/healthLogic.js';
+import { deskLabel } from '../services/atDesk.js';
 
-// ===== Presence signal (docs/health-logic.md) =====
+// Presence signal (docs/health-logic.md).
 // POST /api/presence/heartbeat { userId, state?, idleMs? }  active, idle or locked (default active); idleMs = how long it was idle already
 // DELETE /api/presence/heartbeat { userId }  the user switched sharing off: the entry is removed
-// GET  /api/presence                        one row per user who sent a heartbeat: { name, state, confidence, minutesAgo, desk, deskId, atDeskMinutes }
+// GET  /api/presence                        one row per user with a heartbeat in the last 30 min: { name, minutesAgo, desk, deskId }
 // GET (a list of named people, without user ids) is only mounted when ENABLE_USER_ADMIN_API=1 and is for admins only.
 // POST and DELETE need the person's own login. Both are checked in server.js.
 const STATES = ['active', 'idle', 'locked'];
@@ -24,7 +23,7 @@ export const heartbeatBody = (req, res, next) =>
     next(err);
   });
 
-export function presenceRouter({ presence, monitor, config, atDesk = null, now = Date.now, adminApi = false }) {
+export function presenceRouter({ config, atDesk, now = Date.now }) {
   const router = Router();
 
   router.post('/heartbeat', (req, res) => {
@@ -33,8 +32,7 @@ export function presenceRouter({ presence, monitor, config, atDesk = null, now =
     const state = req.body.state ?? 'active'; // old clients send no state
     if (!STATES.includes(state)) return res.status(400).json({ error: 'state must be active, idle or locked' });
     const idleMs = Number.isFinite(req.body.idleMs) ? req.body.idleMs : 0;
-    presence.beat(userId.toLowerCase(), state);
-    atDesk?.beat(userId.toLowerCase(), state, idleMs);
+    atDesk.beat(userId.toLowerCase(), state, idleMs);
     res.status(204).end();
   });
 
@@ -42,27 +40,22 @@ export function presenceRouter({ presence, monitor, config, atDesk = null, now =
   router.delete('/heartbeat', (req, res) => {
     const userId = req.body?.userId;
     if (typeof userId !== 'string' || !UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
-    presence.remove(userId.toLowerCase());
-    atDesk?.remove(userId.toLowerCase());
+    atDesk.forget(userId.toLowerCase());
     res.status(204).end();
   });
 
-  if (adminApi) router.get('/', async (_req, res) => {
+  router.get('/', async (_req, res) => {
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
       const names = new Map((await getAllUsers()).map((u) => [u.user_id, u.name]));
       const deskOf = new Map((await getAllDesks()).filter((d) => d.user_id).map((d) => [d.user_id, d.mac_address])); // desks.user_id
       const at = now();
-      const startOfDay = new Date(at).setHours(0, 0, 0, 0);
-      const shown = presence.all().filter(([userId]) => names.has(userId)); // heartbeats for ids we do not know are not shown
-      const stored = (await getIntervalsMany(shown.map(([userId]) => userId), startOfDay, at)) ?? new Map(); // one query for everyone
-      const rows = shown.map(([userId, appAt]) => {
-        const { status, minutesAgo } = presenceStatus({ appAt, movedAt: monitor.snapshot(userId)?.lastMovedAt ?? null }, at, config);
-        // no fresh app heartbeat (30 min by default): listed as away, not hidden
-        const desk = status === 'unknown' ? 'away' : atDesk?.label(userId, config.breakMin ?? DEFAULTS.breakMin) ?? 'away';
-        const list = [...(stored.get(userId) ?? []), ...(atDesk?.memory(userId) ?? [])];
-        const today = makeDesk(list.map((i) => ({ a: Math.max(i.a, startOfDay), b: Math.min(i.b, at) })).filter((i) => i.b > i.a));
-        return { name: names.get(userId), ...presence.view(userId), minutesAgo, desk, deskId: deskOf.get(userId) ?? null, atDeskMinutes: today ? Math.floor(countedMs(today.from, at, today) / 60_000) : 0 };
+      const staleMs = (config.presenceStaleMin ?? DEFAULTS.presenceStaleMin) * 60_000;
+      const shown = atDesk.all().filter(([userId, rec]) => names.has(userId) && at - rec.lastBeatAt <= staleMs);
+      const rows = shown.map(([userId, rec]) => {
+        const minutesAgo = Math.floor((at - rec.lastActiveAt) / 60_000); // since the last input in the app
+        const desk = deskLabel(rec, at, config.breakMin ?? DEFAULTS.breakMin);
+        return { name: names.get(userId), minutesAgo, desk, deskId: deskOf.get(userId) ?? null };
       });
       rows.sort((a, b) => a.name.localeCompare(b.name)); // by name, not by activity
       res.json(rows);

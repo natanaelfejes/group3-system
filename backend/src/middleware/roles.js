@@ -1,4 +1,4 @@
-// ===== Role checks (SCRUM-75) =====
+// Role checks (SCRUM-75)
 // Used in the "Who may call what" list in server.js, after requireAuth.
 // The role comes from our users table: the role in the Supabase token is always "authenticated".
 import { pool } from '../db.js';

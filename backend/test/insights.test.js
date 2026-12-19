@@ -1,10 +1,8 @@
-// Tests for the pure insight functions (services/insights.js) and the presence filter in the memory store.
+// Tests for the pure insight functions (services/insights.js).
 // No database, no network. Times are built from local dates, so the tests do not depend on the time zone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { periods, dayStarts, dailySummary, streak, rhythmProfile, recommendation, buildStats, favouriteHeights, previousHeight, hmmStep, presenceDecision, UNIFORM } from '../src/services/insights.js';
-import { makeDesk } from '../src/services/atDesk.js';
-import { createPresence } from '../src/services/presence.js';
+import { periods, dayStarts, dailySummary, streak, rhythmProfile, recommendation, buildStats, favouriteHeights, previousHeight } from '../src/services/insights.js';
 
 const MIN = 60_000;
 const at = (d, h, m = 0) => new Date(2026, 10, d, h, m).getTime(); // 2026-11-<d> h:m local
@@ -55,23 +53,13 @@ test('streak: a missed day breaks it, a day with under 60 tracked minutes is ski
   assert.equal(streak([], 120), 0);
 });
 
-test('rhythmProfile: 11 hours from 08 to 18, no data is 0, a stand-heavy hour is higher', () => {
-  const empty = rhythmProfile([], DAY, NOW);
-  assert.equal(empty.length, 11);
-  assert.deepEqual([empty[0].hour, empty[10].hour], [8, 18]);
-  assert.ok(empty.every((h) => h.p === 0));
+test('rhythmProfile: 11 hours from 08 to 18 with the share of time standing, [] with no data', () => {
+  assert.deepEqual(rhythmProfile([], DAY, NOW), []);
   const rows = [row('sitting', at(25, 8)), row('standing', at(25, 10)), row('sitting', at(25, 11))];
   const r = rhythmProfile(rows, DAY, NOW);
   const p = (h) => r.find((x) => x.hour === h).p;
-  assert.ok(p(10) > p(8), `10:00 ${p(10)} should beat 08:00 ${p(8)}`);
-  assert.equal(p(10), Math.round(((60 + (60 / 360) * 60) / (60 + 60)) * 1000) / 1000); // prior mean = 60 stand of 360 tracked
-});
-
-test('rhythmProfile: with desk data a long period is not cut at 180 min', () => {
-  const rows = [row('standing', at(25, 8)), row('sitting', at(25, 12))];
-  const desk = makeDesk([{ a: at(25, 8), b: at(25, 15) }]); // at the desk 08:00-15:00 only
-  const p14 = rhythmProfile(rows, DAY, NOW, 60, desk).find((x) => x.hour === 14).p;
-  assert.equal(p14, 0.286); // 4 h standing of 7 h tracked is the prior; without desk data the standing period would stop at 11:00 and give 0.25
+  assert.deepEqual([r.length, r[0].hour, r[10].hour], [11, 8, 18]);
+  assert.deepEqual([p(8), p(10), p(11)], [0, 1, 0]);
 });
 
 test('recommendation: no data is the starting goal', () => {
@@ -131,9 +119,9 @@ test('buildStats: the sit limit comes from the bouts of the baseline days, not f
 });
 
 const sample = (position, ...mm) => mm.map((height_mm) => ({ position, height_mm }));
-test('favouriteHeights: mode of the density, null under 3 samples, outliers do not win', () => {
+test('favouriteHeights: median rounded to 5 mm, null under 3 samples, outliers do not win', () => {
   const f = favouriteHeights([...sample('sitting', 740, 742, 745, 744, 741, 900), ...sample('standing', 1100, 1105)]);
-  assert.ok(Math.abs(f.sit.mm - 743) <= 5, `sit ${f.sit.mm}`);
+  assert.equal(f.sit.mm, 745); // median 743.5
   assert.equal(f.sit.n, 6);
   assert.equal(f.stand, null);
   assert.deepEqual(favouriteHeights([]), { sit: null, stand: null });
@@ -153,98 +141,4 @@ test('previousHeight: newest height more than 20 mm from the current one, else n
   assert.equal(previousHeight([{ height_mm: 750 }, { height_mm: null }], 745), null);
   assert.equal(previousHeight(rows, null), null);
   assert.equal(previousHeight([], 700), null);
-});
-
-// ===== presence filter =====
-// Runs observations through hmmStep and presenceDecision, from a person who has been active for 10 ticks.
-function run(obs, { warm = 10 } = {}) {
-  let belief = UNIFORM;
-  let shown = null;
-  let silent = 0;
-  const out = [];
-  for (const o of [...Array(warm).fill({ app: 'active' }), ...obs]) {
-    belief = hmmStep(belief, o);
-    silent = o.app ? 0 : silent + 1;
-    const d = presenceDecision(belief, shown, silent);
-    shown = d.shown;
-    out.push(d);
-  }
-  return out.slice(warm);
-}
-const states = (outs) => outs.map((d) => d.state);
-
-test('presence: the model rows add up to 1 and a missing observation only diffuses', () => {
-  const b = hmmStep(UNIFORM, { app: 'locked', moved: true });
-  assert.ok(Math.abs(b.reduce((s, x) => s + x, 0) - 1) < 1e-12);
-  assert.deepEqual(hmmStep([0, 1, 0], {}).map((x) => Math.round(x * 100) / 100), [0.01, 0.95, 0.04]);
-});
-
-test('presence: a lock needs at least 3 ticks to show away, and a longer lock does', () => {
-  const s = states(run(Array(6).fill({ app: 'locked' })));
-  assert.ok(!s.slice(0, 3).includes('away'), s.join());
-  assert.equal(s[3], 'away');
-  assert.equal(s[5], 'away');
-});
-
-test('presence: a single lock blip or a single idle tick never shows away', () => {
-  assert.ok(!states(run([{ app: 'locked' }, { app: 'active' }, { app: 'active' }])).includes('away'));
-  assert.ok(!states(run([{ app: 'idle' }, { app: 'active' }])).includes('away'));
-});
-
-test('presence: one spurious active while away never shows active, two locked ticks bring it back', () => {
-  const s = states(run([...Array(6).fill({ app: 'locked' }), { app: 'active' }, { app: 'locked' }, { app: 'locked' }]));
-  assert.equal(s[5], 'away');
-  assert.ok(!s.slice(6).includes('active'), s.join());
-  assert.equal(s.at(-1), 'away');
-});
-
-test('presence: idle alone never shows away, it shows idle', () => {
-  const s = states(run(Array(200).fill({ app: 'idle' })));
-  assert.ok(!s.includes('away'));
-  assert.equal(s.at(-1), 'idle');
-});
-
-test('presence: a lost heartbeat is uncertain within 4 ticks and stays so', () => {
-  const s = states(run(Array(20).fill({})));
-  assert.equal(s[0], 'active');
-  assert.equal(s[3], 'uncertain');
-  assert.ok(s.slice(3).every((x) => x === 'uncertain'));
-});
-
-test('presence: confidence is the posterior of the shown state, rounded to 2 digits', () => {
-  const d = run([{ app: 'active' }])[0];
-  assert.equal(d.state, 'active');
-  assert.ok(d.confidence >= 0.95 && d.confidence <= 1);
-  assert.equal(presenceDecision([0.5, 0.3, 0.2]).state, 'uncertain');
-  assert.equal(presenceDecision([0.7, 0.2, 0.1], 1).state, 'uncertain'); // the shown state (active) fell under 0.6
-  assert.equal(presenceDecision([0.7, 0.2, 0.1], 0).state, 'away'); // 0.7 is enough to keep a state, not to switch to it
-});
-
-test('presence: desk movement alone makes away less likely', () => {
-  const away = [0.98, 0.01, 0.01];
-  assert.ok(hmmStep(away, { moved: true })[0] < hmmStep(away, {})[0]);
-});
-
-test('presence store: tick runs the filter once per user, view is uncertain before the first tick, remove forgets', () => {
-  const p = createPresence(() => 1000);
-  assert.deepEqual(p.view('u'), { state: 'uncertain', confidence: 0 });
-  p.beat('u', 'active');
-  assert.deepEqual(p.view('u'), { state: 'uncertain', confidence: 0 });
-  p.tick(() => false);
-  assert.equal(p.view('u').state, 'active');
-  for (let i = 0; i < 4; i++) p.tick(() => false); // no heartbeat for 4 ticks
-  assert.equal(p.view('u').state, 'uncertain');
-  p.beat('u', 'active');
-  p.tick(() => false);
-  assert.equal(p.view('u').state, 'active');
-  p.remove('u');
-  assert.deepEqual(p.view('u'), { state: 'uncertain', confidence: 0 });
-  assert.deepEqual(p.all(), []);
-});
-
-test('presence store: the desk moved flag reaches the filter, and old beat(userId) means active', () => {
-  const p = createPresence(() => 1000);
-  p.beat('u');
-  p.tick(() => true);
-  assert.equal(p.view('u').state, 'active');
 });

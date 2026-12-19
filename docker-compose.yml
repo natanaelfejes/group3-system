@@ -46,7 +46,6 @@ services:
       HEALTH_DEFAULT_STAND_MIN: ${HEALTH_DEFAULT_STAND_MIN:-}
       HEALTH_BREAK_MIN: ${HEALTH_BREAK_MIN:-}
       HEALTH_LOOP: ${HEALTH_LOOP:-}
-      HEALTH_ACTIVE_WINDOW_MIN: ${HEALTH_ACTIVE_WINDOW_MIN:-}
       HEALTH_PRESENCE_STALE_MIN: ${HEALTH_PRESENCE_STALE_MIN:-}
       # Empty = off. Set to 1 in .env only for a local demo: logins need HTTPS before this can be on in public (see .env.example).
       ENABLE_USER_ADMIN_API: ${ENABLE_USER_ADMIN_API:-}

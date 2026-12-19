@@ -189,7 +189,7 @@ test('maintenance writes: 401 without a login, 403 for a worker, allowed for a m
   assert.equal((await send('PUT', `/api/desks/${DESK}/position`, { position_mm: 1000 }, null)).status, 200);
 });
 
-test('maintenance writes answer 404 when ENABLE_USER_ADMIN_API is not 1', { skip: SKIP }, async () => {
+test('maintenance writes and the stuck list answer 404 when ENABLE_USER_ADMIN_API is not 1', { skip: SKIP }, async () => {
   const port = 40000 + Math.floor(Math.random() * 20000);
   const off = spawn(process.execPath, ['src/server.js'], {
     env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '0', DATABASE_URL: DB_URL, SIMULATOR_URL: 'http://127.0.0.1:1', SIMULATOR_API_KEY: KEY },
@@ -204,6 +204,7 @@ test('maintenance writes answer 404 when ENABLE_USER_ADMIN_API is not 1', { skip
     const gated = (method, path, body) => fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     assert.equal((await gated('PUT', `/api/desks/${DESK}/power`, { on: false })).status, 404);
     assert.equal((await gated('POST', `/api/desks/${DESK}/errors/fixed`, ALL)).status, 404);
+    assert.equal((await gated('GET', '/api/maintenance/stuck')).status, 404);
   } finally {
     off.kill();
   }

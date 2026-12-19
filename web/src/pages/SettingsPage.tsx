@@ -13,7 +13,7 @@ export function SettingsPage() {
       <PageHeader title="Settings" description="Your account and preferences." />
       <div className="grid max-w-xl gap-4">
         <AppearanceSettings />
-        <ActivitySettings dataAvailable={dataAvailable} />
+        <ActivitySettings />
         {dataAvailable && <YourData />}
       </div>
     </>
@@ -34,14 +34,14 @@ function useDataAvailable(userId: string | undefined) {
   return available
 }
 
-function ActivitySettings({ dataAvailable }: { dataAvailable: boolean }) {
+function ActivitySettings() {
   const userId = loadUser()?.user_id
   const on = useShareActivity(userId)
   return (
     <Section title="Activity sharing">
       <label className="mt-2 flex items-center justify-between gap-4">
         <span>
-          <span className="block text-sm">Count time only at my desk</span>
+          <span className="block text-sm">Share when I am at my desk</span>
           <span className="block text-sm text-neutral-600">{DESK_NOTICE}</span>
         </span>
         <button
@@ -70,7 +70,7 @@ function ActivitySettings({ dataAvailable }: { dataAvailable: boolean }) {
             With "Allow lock detection" (a button, never asked by itself), a locked screen or 5 minutes without input counts
             as away. Without it, an open browser counts as at your desk. A closed laptop or browser counts as away after 2 minutes.
           </li>
-          <li>Stored: only the start and end times of the periods you were at your desk.{dataAvailable && ' You can download or delete them under "Your data".'}</li>
+          <li>Stored: nothing. The signal is kept in memory only and is gone when you turn it off.</li>
         </ul>
       </details>
     </Section>
@@ -166,7 +166,7 @@ function YourData() {
 
   return (
     <Section title="Your data" className="fade-in">
-      <p className="mb-3 text-sm text-neutral-600">Deletes your height history and reminder history. Your stats and adapted reminder start over. Presets, routines, account and desk stay.</p>
+      <p className="mb-3 text-sm text-neutral-600">Deletes your height history. Your stats and personal sit limit start over. Presets, routines, account and desk stay.</p>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn" onClick={download}>
           Download my data

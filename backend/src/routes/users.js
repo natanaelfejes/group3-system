@@ -5,12 +5,10 @@ import { transaction, UUID } from '../repositories/helpers.js';
 import { ROLES } from '../middleware/roles.js';
 import { deleteLoginAccount } from '../services/supabaseAdmin.js';
 
-// ===== User admin endpoints: /api/users and /api/db/desks =====
+// User admin endpoints: /api/users and /api/db/desks
 // Only mounted when ENABLE_USER_ADMIN_API=1, and only for admins (checked in server.js).
 // Errors: the routes throw HttpError (or a pg error) and the error handler at the bottom of this
 // file turns it into JSON {error}. It never sends SQL or connection details, and logs err.message only.
-export const usersRouter = Router();
-
 class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -53,104 +51,109 @@ function checkRole(role) {
 // Admins can't delete or demote themselves, so there is always one left
 const isSelf = (req, userId) => Boolean(req.dbUser) && req.dbUser.user_id.toLowerCase() === userId;
 
-// No pool = no DATABASE_URL. Only for our own paths: the router is mounted on /api, other /api URLs must still 404.
-usersRouter.use(['/users', '/db/desks'], (_req, _res, next) => {
-  next(pool ? undefined : new HttpError(503, 'Database not configured'));
-});
-
-usersRouter.get('/users', async (_req, res, next) => {
-  try {
-    res.json((await pool.query(`${USER_SQL} order by u.name, u.created_at`)).rows);
-  } catch (err) {
-    next(err);
-  }
-});
-
-usersRouter.get('/db/desks', async (_req, res, next) => {
-  try {
-    res.json((await pool.query('select desk_id, manufacturer, user_id, mac_address from desks order by manufacturer, desk_id')).rows);
-  } catch (err) {
-    next(err);
-  }
-});
-
-usersRouter.patch('/users/:user_id', async (req, res, next) => {
-  try {
-    if (!isUuid(req.params.user_id)) throw new HttpError(400, 'user_id must be a uuid');
-    if (!isObject(req.body)) throw new HttpError(400, 'Send a JSON body (Content-Type: application/json)');
-    const keys = Object.keys(req.body);
-    if (!keys.length || keys.some((k) => k !== 'role' && k !== 'desk_id')) {
-      throw new HttpError(400, 'Send role and/or desk_id');
-    }
-    const { role, desk_id } = req.body;
-    if ('role' in req.body) checkRole(role);
-    if ('desk_id' in req.body && desk_id !== null && !isUuid(desk_id)) throw new HttpError(400, 'desk_id must be a uuid or null');
-
-    const userId = req.params.user_id.toLowerCase();
-    if ('role' in req.body && role !== 'admin' && isSelf(req, userId)) throw new HttpError(409, 'You cannot remove your own admin role');
-    const user = await tx(async (client) => {
-      await lockUser(client, userId, req);
-      if ('desk_id' in req.body) {
-        const deskId = desk_id?.toLowerCase() ?? null;
-        if (deskId) await lockFreeDesk(client, deskId, userId);
-        // a user has at most one desk: free the old one (all of them if desk_id is null)
-        await client.query('update desks set user_id = null where user_id = $1 and desk_id is distinct from $2', [userId, deskId]);
-        if (deskId) await client.query('update desks set user_id = $1 where desk_id = $2', [userId, deskId]);
-      }
-      if ('role' in req.body) await client.query('update users set role = $1 where user_id = $2', [role, userId]);
-      return getUser(client, userId);
-    });
-    res.json(user);
-  } catch (err) {
-    next(err);
-  }
-});
-
-usersRouter.delete('/users/:user_id', async (req, res, next) => {
-  try {
-    if (!isUuid(req.params.user_id)) throw new HttpError(400, 'user_id must be a uuid');
-    const userId = req.params.user_id.toLowerCase();
-    if (isSelf(req, userId)) throw new HttpError(409, 'You cannot delete your own account');
-    await tx(async (client) => {
-      await lockUser(client, userId, req);
-      await client.query('update desks set user_id = null where user_id = $1', [userId]);
-      // routines reference presets, so they go first
-      for (const table of ['routines', 'presets', 'health']) {
-        await client.query(`delete from ${table} where user_id = $1`, [userId]);
-      }
-      await client.query('delete from users where user_id = $1', [userId]);
-    });
-    // same in-memory cleanup as DELETE /users/:id/data (userData.js); monitor/presence are set in server.js
-    const { monitor, presence, atDesk } = req.app.locals;
-    forgetUser(userId);
-    monitor?.forget(userId);
-    presence?.remove(userId);
-    atDesk?.forget(userId);
-    // Last, the Google login account in Supabase (auth.users). Without this it stays behind: the person can still sign
-    // in with Google, gets no HeightHub account and can never sign up again. Their data is already gone at this point.
-    try {
-      await deleteLoginAccount(userId);
-    } catch (err) {
-      console.error(`Login account delete error for user ${userId}: ${err.message || err.code}`);
-      throw new HttpError(502, 'User deleted, but their Google login could not be removed. Remove it in Supabase (Authentication > Users).');
-    }
-    res.status(204).end();
-  } catch (err) {
-    next(err);
-  }
-});
-
 // Database unreachable: connection errors, Postgres "shutting down" (57P), "too many connections" (53), connection class (08)
 const DB_DOWN_CODE = /^(08|53|57P)|^(ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|EAI_AGAIN)$/;
 const DB_DOWN_MESSAGE = /timeout exceeded when trying to connect|Connection terminated|connection error/i;
 
-usersRouter.use((err, _req, res, _next) => {
-  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-  if (err.code === '23505') return res.status(409).json({ error: 'Desk is already taken' });
-  // Only the message: pg errors and the pool can mention the host, never log the whole error.
-  console.error(`Users API error: ${err.message}`);
-  if (DB_DOWN_CODE.test(err.code ?? '') || DB_DOWN_MESSAGE.test(err.message)) {
-    return res.status(503).json({ error: 'Database not reachable' });
-  }
-  res.status(500).json({ error: 'Internal server error' });
-});
+// monitor and atDesk: the in-memory state a DELETE clears.
+export function usersRouter({ monitor, atDesk } = {}) {
+  const router = Router();
+
+  // No pool = no DATABASE_URL. Only for our own paths: the router is mounted on /api, other /api URLs must still 404.
+  router.use(['/users', '/db/desks'], (_req, _res, next) => {
+    next(pool ? undefined : new HttpError(503, 'Database not configured'));
+  });
+
+  router.get('/users', async (_req, res, next) => {
+    try {
+      res.json((await pool.query(`${USER_SQL} order by u.name, u.created_at`)).rows);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/db/desks', async (_req, res, next) => {
+    try {
+      res.json((await pool.query('select desk_id, manufacturer, user_id, mac_address from desks order by manufacturer, desk_id')).rows);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch('/users/:user_id', async (req, res, next) => {
+    try {
+      if (!isUuid(req.params.user_id)) throw new HttpError(400, 'user_id must be a uuid');
+      if (!isObject(req.body)) throw new HttpError(400, 'Send a JSON body (Content-Type: application/json)');
+      const keys = Object.keys(req.body);
+      if (!keys.length || keys.some((k) => k !== 'role' && k !== 'desk_id')) {
+        throw new HttpError(400, 'Send role and/or desk_id');
+      }
+      const { role, desk_id } = req.body;
+      if ('role' in req.body) checkRole(role);
+      if ('desk_id' in req.body && desk_id !== null && !isUuid(desk_id)) throw new HttpError(400, 'desk_id must be a uuid or null');
+
+      const userId = req.params.user_id.toLowerCase();
+      if ('role' in req.body && role !== 'admin' && isSelf(req, userId)) throw new HttpError(409, 'You cannot remove your own admin role');
+      const user = await tx(async (client) => {
+        await lockUser(client, userId, req);
+        if ('desk_id' in req.body) {
+          const deskId = desk_id?.toLowerCase() ?? null;
+          if (deskId) await lockFreeDesk(client, deskId, userId);
+          // a user has at most one desk: free the old one (all of them if desk_id is null)
+          await client.query('update desks set user_id = null where user_id = $1 and desk_id is distinct from $2', [userId, deskId]);
+          if (deskId) await client.query('update desks set user_id = $1 where desk_id = $2', [userId, deskId]);
+        }
+        if ('role' in req.body) await client.query('update users set role = $1 where user_id = $2', [role, userId]);
+        return getUser(client, userId);
+      });
+      res.json(user);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/users/:user_id', async (req, res, next) => {
+    try {
+      if (!isUuid(req.params.user_id)) throw new HttpError(400, 'user_id must be a uuid');
+      const userId = req.params.user_id.toLowerCase();
+      if (isSelf(req, userId)) throw new HttpError(409, 'You cannot delete your own account');
+      await tx(async (client) => {
+        await lockUser(client, userId, req);
+        await client.query('update desks set user_id = null where user_id = $1', [userId]);
+        // routines reference presets, so they go first
+        for (const table of ['routines', 'presets', 'health']) {
+          await client.query(`delete from ${table} where user_id = $1`, [userId]);
+        }
+        await client.query('delete from users where user_id = $1', [userId]);
+      });
+      // same in-memory cleanup as DELETE /users/:id/data (userData.js)
+      forgetUser(userId);
+      monitor?.forget(userId);
+      atDesk?.forget(userId);
+      // Last, the Google login account in Supabase (auth.users). Without this it stays behind: the person can still sign
+      // in with Google, gets no HeightHub account and can never sign up again. Their data is already gone at this point.
+      try {
+        await deleteLoginAccount(userId);
+      } catch (err) {
+        console.error(`Login account delete error for user ${userId}: ${err.message || err.code}`);
+        throw new HttpError(502, 'User deleted, but their Google login could not be removed. Remove it in Supabase (Authentication > Users).');
+      }
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.use((err, _req, res, _next) => {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    if (err.code === '23505') return res.status(409).json({ error: 'Desk is already taken' });
+    // Only the message: pg errors and the pool can mention the host, never log the whole error.
+    console.error(`Users API error: ${err.message}`);
+    if (DB_DOWN_CODE.test(err.code ?? '') || DB_DOWN_MESSAGE.test(err.message)) {
+      return res.status(503).json({ error: 'Database not reachable' });
+    }
+    res.status(500).json({ error: 'Internal server error' });
+  });
+
+  return router;
+}

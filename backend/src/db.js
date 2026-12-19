@@ -1,4 +1,4 @@
-// ===== Database connection (Supabase Postgres) =====
+// Database connection (Supabase Postgres)
 // DATABASE_URL comes from .env (see backend/README.md). Without it the API still runs,
 // it just has no database yet (the simulator endpoints don't need one).
 import pg from 'pg';

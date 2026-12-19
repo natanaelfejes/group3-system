@@ -4,13 +4,13 @@ import { createStuckWatch } from '../services/stuckWatch.js';
 import { pool } from '../db.js';
 import { getFixedKeys, markFixed, isPoweredOff, setPoweredOff, readOr, noMaintenanceTable } from '../repositories/maintenance.js';
 
-// ===== Desk endpoints: /api/desks/... =====
+// Desk endpoints: /api/desks/...
 // The Pico W and the website call these.
 // We don't check the desk id or position here. The simulator functions do that.
 // Routes pass errors to next(err); the error handler in server.js picks the status.
 export const desksRouter = Router();
 
-// Desks that did not reach their last target in time, read by GET /api/maintenance/anomalies.
+// Desks that did not reach their last target in time, read by GET /api/maintenance/stuck.
 export const stuckWatch = createStuckWatch(async (mac) => (await simulator.getDeskState(mac)).position_mm);
 
 // Display reads fall back to "nothing fixed, switched on" so a maintenance problem never hides a desk.
@@ -29,8 +29,6 @@ const switchedOffForMove = (id) => (pool ? isPoweredOff(id).catch((err) => {
   }
   return false;
 }) : false);
-// The maintenance write routes answer 404 unless ENABLE_USER_ADMIN_API=1. Their role check is in server.js.
-const maintenanceWrites = (_req, res, next) => (process.env.ENABLE_USER_ADMIN_API === '1' ? next() : res.status(404).json({ error: 'Not found' }));
 // Write routes: no database or table missing is a 503, not a 500.
 const unavailable = (res) => res.status(503).json({ error: 'Maintenance data not available' });
 
@@ -92,7 +90,7 @@ desksRouter.get('/:deskId/errors', async (req, res, next) => {
 });
 
 // Maintenance: mark the listed errors ([{time_s, errorCode}], as shown on the page) as fixed, if the desk still reports them.
-desksRouter.post('/:deskId/errors/fixed', maintenanceWrites, async (req, res, next) => {
+desksRouter.post('/:deskId/errors/fixed', async (req, res, next) => {
   try {
     const list = req.body;
     const valid = (e) => Number.isFinite(e?.time_s) && Number.isInteger(e?.errorCode);
@@ -111,7 +109,7 @@ desksRouter.post('/:deskId/errors/fixed', maintenanceWrites, async (req, res, ne
 });
 
 // Maintenance: switch a desk off or on. Send {"on": false}. While it is off, PUT position answers 409.
-desksRouter.put('/:deskId/power', maintenanceWrites, async (req, res, next) => {
+desksRouter.put('/:deskId/power', async (req, res, next) => {
   try {
     if (typeof req.body?.on !== 'boolean') throw new RangeError('on must be true or false, e.g. {"on": false}');
     if (!pool) return unavailable(res);

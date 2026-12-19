@@ -1,4 +1,4 @@
-// ===== error_fixes table and desks.powered_off (backend/sql/004-maintenance.sql) =====
+// error_fixes table and desks.powered_off (backend/sql/004-maintenance.sql)
 // deskId here is the desk's MAC address as the simulator knows it (lowercase).
 import { pool } from '../db.js';
 import { rows } from './helpers.js';

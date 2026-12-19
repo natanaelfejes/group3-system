@@ -1,7 +1,7 @@
 import express from 'express';
 import { desksRouter, stuckWatch } from './routes/desks.js';
-import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
-import {AuthenticatorService} from "./services/authenticatorService.js";
+import { getDesk, getDeskState, listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
+import { createSupabaseClient } from './services/supabaseClient.js';
 import {config} from "./config/var.js";
 import {authRouter, requireAuth} from "./routes/auth.js";
 import { loadUser, requireRole, requireSelf, requireSelfInBody } from './middleware/roles.js';
@@ -13,18 +13,12 @@ import { userDataRouter } from './routes/userData.js';
 import { presetsRoutinesRouter } from './routes/presetsRoutines.js';
 import { insightsRouter } from './routes/insights.js';
 import { maintenanceRouter } from './routes/maintenance.js';
-import { snapshotUsage } from './services/usageSnapshot.js';
-import { getDesk } from './services/deskSimulatorClient.js';
-import { upsertUsage } from './repositories/usage.js';
 import { heartbeatBody, presenceRouter } from './routes/presence.js';
-import { createPresence } from './services/presence.js';
-import { createAtDesk, FLUSH_MS } from './services/atDesk.js';
-import { insertIntervals, PRESENCE_KEEP_DAYS, purgeOlderThan } from './repositories/presenceIntervals.js';
+import { createAtDesk } from './services/atDesk.js';
 import { createMonitor, startLoop } from './services/healthMonitor.js';
 import { configFromEnv } from './services/healthLogic.js';
 import { getAllDesks } from './repositories/desks.js';
 import { getLastHealth, recordPositionAt } from './repositories/health.js';
-import { getDeskState } from './services/deskSimulatorClient.js';
 import { supabaseAdmin } from './services/supabaseAdmin.js';
 
 const app = express();
@@ -36,8 +30,7 @@ const authConfigured = Boolean(config.supaBase.url && config.supaBase.publishabl
 app.use((req, res, next) => {
   if (!authConfigured) return next();
   try {
-    const authService = new AuthenticatorService(config.supaBase.publishableKey, config.supaBase.url);
-    req.supabase = authService.getClient(req, res);
+    req.supabase = createSupabaseClient(req, res);
 
     next();
   } catch(err) {
@@ -56,11 +49,10 @@ const monitor = createMonitor(
   },
   healthConfig,
 );
-const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // same switch as the users admin routes below
-const presence = createPresence();
-const atDesk = createAtDesk(); // the one at-desk signal: reminders, stats and the admin list all read it
+const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // admin-only routes: off unless exactly "1"
+const atDesk = createAtDesk(Date.now, healthConfig.breakMin); // live presence in memory: the reminder break reset and the admin list
 
-// ===== Who may call what (SCRUM-75) =====
+// Who may call what (SCRUM-75)
 // A route without a rule here is open to everybody. Open on purpose: /api/health, /api/auth/* and the desk routes the Pico calls.
 //   signedIn         any logged-in user, their row is in req.dbUser
 //   only('admin')    only these roles
@@ -78,13 +70,19 @@ if (adminApi) {
   app.all(['/api/presence', '/api/health/activity'], only('admin'));
   app.all('/api/stats/:userId', ownOr());
   app.all(['/api/users/:userId/export', '/api/users/:userId/data'], ownOr('admin'));
-  app.all(['/api/maintenance/anomalies', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], only('maintenance_worker', 'admin'));
+  app.all(['/api/maintenance/stuck', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], only('maintenance_worker', 'admin'));
 }
 
-app.use('/api/presence', presenceRouter({ presence, monitor, config: healthConfig, atDesk, adminApi }));
+// Off: the admin-only routes inside the shared routers answer 404.
+if (!adminApi) {
+  app.all(['/api/presence', '/api/health/activity', '/api/stats/:userId', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], (_req, res) =>
+    res.status(404).json({ error: 'Not found' }),
+  );
+}
 
-app.use(express.json()); // lets us read JSON sent in requests
-// ===== Routes =====
+app.use('/api/presence', presenceRouter({ config: healthConfig, atDesk }));
+
+app.use(express.json());
 
 // Checks if the API, the simulator and the database are working.
 // The database does not change the status code: the Pico only needs the simulator.
@@ -104,31 +102,26 @@ app.get('/api/health', async (_req, res) => {
   res.json({ api: 'ok', simulator: 'ok', db });
 });
 
-// All desk endpoints are in routes/desks.js
 app.use('/api/desks', desksRouter);
 app.use("/api/", authRouter);
-app.use('/api', presetsRoutinesRouter()); // logged-in user's own presets and routines
+app.use('/api', presetsRoutinesRouter());
 
-// User admin (/api/users, /api/db/desks) and the GDPR routes: off unless ENABLE_USER_ADMIN_API=1.
+app.use('/api/health', healthRouter(monitor, healthConfig, { atDesk }));
+app.use('/api', insightsRouter(monitor));
+
+// User admin (/api/users, /api/db/desks), the GDPR routes and maintenance: off unless ENABLE_USER_ADMIN_API=1.
 if (adminApi) {
-  app.use('/api', userDataRouter({ monitor, presence, atDesk }));
-  Object.assign(app.locals, { monitor, presence, atDesk }); // usersRouter DELETE clears them
-  app.use('/api', usersRouter);
+  app.use('/api', userDataRouter({ monitor, atDesk }));
+  app.use('/api', usersRouter({ monitor, atDesk }));
+  app.use('/api', maintenanceRouter({ stuck: stuckWatch, deskName: async (mac) => (await getDesk(mac)).config?.name ?? null }));
   if (!supabaseAdmin) console.warn('SUPABASE_SERVICE_ROLE_KEY is not set: deleting a user keeps their Google login account.');
 }
-
-app.use('/api/health', healthRouter(monitor, healthConfig, { adminApi, atDesk }));
-
-app.use('/api', insightsRouter(monitor, { adminApi, atDesk }));
-
-app.use('/api', maintenanceRouter({ adminApi, stuck: stuckWatch, deskName: async (mac) => (await getDesk(mac)).config?.name }));
 
 // Any other URL gets a 404
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
-// ===== Error handling =====
 app.use((err, _req, res, _next) => {
   if (err instanceof RangeError || err.type === 'entity.parse.failed') {
     // 400 = bad desk id, bad position, or broken JSON
@@ -148,7 +141,6 @@ app.use((err, _req, res, _next) => {
   }
 });
 
-// ===== Start the server =====
 app.listen(config.server.port, config.server.host, (error) => {
   if (error) {
     // EADDRINUSE: the port is taken (change PORT in .env). EADDRNOTAVAIL: HOST in .env is not an address of this computer.
@@ -156,38 +148,9 @@ app.listen(config.server.port, config.server.host, (error) => {
     process.exit(1);
   }
   console.log(`API listening on http://${config.server.host}:${config.server.port}`);
-  // Presence filter: one step per user every 30 s (PRESENCE_TICK_MS is for tests)
-  const tickMs = Number(process.env.PRESENCE_TICK_MS) > 0 ? Number(process.env.PRESENCE_TICK_MS) : 30_000;
-  let lastTick = Date.now();
-  setInterval(() => {
-    const since = lastTick;
-    lastTick = Date.now();
-    presence.tick((userId) => (monitor.snapshot(userId)?.lastMovedAt ?? 0) > since);
-    atDesk.tick();
-  }, tickMs).unref();
-  if (pool) {
-    // Every flush writes the queued intervals plus the open ones up to now (same start, later end), so a crash loses under 5 min.
-    const flush = () => {
-      const batch = atDesk.takeQueue();
-      return insertIntervals([...batch, ...atDesk.checkpoints()]).catch((err) => {
-        console.error(`Presence intervals write error: ${err.message || err.code}`);
-        atDesk.putBack(batch);
-      });
-    };
-    setInterval(flush, Number(process.env.PRESENCE_FLUSH_MS) > 0 ? Number(process.env.PRESENCE_FLUSH_MS) : FLUSH_MS).unref();
-    for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => Promise.race([flush(), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(0))); // 3 s at most: an unreachable database must not block a stop
-    // Retention: 90 days of intervals, checked at start and then daily
-    const purge = () => purgeOlderThan(PRESENCE_KEEP_DAYS).catch((err) => console.error(`Presence retention error: ${err.message || err.code}`));
-    purge();
-    setInterval(purge, 86_400_000).unref();
-  }
   // The health loop needs the database. HEALTH_LOOP=0 turns it off.
   if (pool && process.env.HEALTH_LOOP !== '0') {
     const pollMs = Number(process.env.HEALTH_POLL_MS) > 0 ? Number(process.env.HEALTH_POLL_MS) : 10_000;
     startLoop(monitor, pollMs);
-    // Usage snapshot for the anomaly flags: at start, then hourly (each run overwrites today's row, so the last one wins and lands within an hour of midnight)
-    const snapshot = () => snapshotUsage({ listDesks: getAllDesks, getDesk, save: upsertUsage });
-    snapshot();
-    setInterval(snapshot, 3_600_000).unref();
   }
 });

@@ -1,8 +1,8 @@
-// ===== Sit/stand decisions (pure: no database, no HTTP, no timers) =====
+// Sit/stand decisions (pure: no database, no HTTP, no timers)
 // Rules and chosen numbers: docs/health-logic.md.
 // Times are milliseconds since the epoch. The clock is passed in, so tests can fake it.
 
-import { countedMs } from './atDesk.js';
+import { MAX_PERIOD_MIN } from './insights.js';
 
 export const DEFAULTS = {
   thresholdMm: 900,
@@ -12,8 +12,7 @@ export const DEFAULTS = {
   defaultSitMin: 45,
   defaultStandMin: 45, // no routine: how long standing before "sit down"
   breakMin: 10, // no dashboard poll for this long = the person was away: the sit/stand clock restarts
-  activeWindowMin: 5, // presence: input in the app or a desk move this recently counts as "active"
-  presenceStaleMin: 30, // presence: an app heartbeat older than this is forgotten (not listed, status unknown)
+  presenceStaleMin: 30, // presence: no heartbeat for this long and the person is not listed
 };
 
 // Reads the settings from env variables (strings), falling back to DEFAULTS.
@@ -29,7 +28,6 @@ export function configFromEnv(env = process.env) {
     defaultSitMin: num('HEALTH_DEFAULT_SIT_MIN', DEFAULTS.defaultSitMin),
     defaultStandMin: num('HEALTH_DEFAULT_STAND_MIN', DEFAULTS.defaultStandMin),
     breakMin: num('HEALTH_BREAK_MIN', DEFAULTS.breakMin),
-    activeWindowMin: num('HEALTH_ACTIVE_WINDOW_MIN', DEFAULTS.activeWindowMin),
     presenceStaleMin: num('HEALTH_PRESENCE_STALE_MIN', DEFAULTS.presenceStaleMin),
     moveEpsMm: DEFAULTS.moveEpsMm,
   };
@@ -80,8 +78,7 @@ export function createTracker(config = {}, seed = null) {
 }
 
 // What to tell the user now, or null. period = { position, since }, routine = active routine or null.
-// Returns { action: 'stand' | 'sit', limitMinutes, minutesInPosition, source: 'routine' | 'adaptive' | 'personal' | 'default' }.
-// config.sitSource names what set config.defaultSitMin (see services/adaptive.js sitLimit); no routine and no sitSource is 'default'.
+// Returns { action: 'stand' | 'sit', limitMinutes, minutesInPosition }.
 export function dueReminder(period, routine, nowMs, config = {}) {
   if (!period?.position || period.since == null) return null;
   const { defaultSitMin, defaultStandMin } = { ...DEFAULTS, ...config };
@@ -94,11 +91,10 @@ export function dueReminder(period, routine, nowMs, config = {}) {
     action: sitting ? 'stand' : 'sit',
     limitMinutes,
     minutesInPosition,
-    source: routine ? 'routine' : sitting ? config.sitSource ?? 'default' : 'default', // sitSource only names the sit limit
   };
 }
 
-// ===== Time at the desk =====
+// Time at the desk
 // The route notes every dashboard poll. A gap of breakMin or more means the person was away (lunch, home, laptop
 // closed), so the clock for the reminder restarts when they come back. entry = { lastSeenAt, breakEndedAt } or undefined
 // (first poll since the backend started: no break is assumed). Returns the new entry. Memory only.
@@ -114,8 +110,9 @@ export const atDeskSince = (sinceMs, breakEndedAt) => Math.max(sinceMs, breakEnd
 // Counting starts at the first row recorded today. With no row today, it starts when the backend first saw
 // the desk (trackedSinceMs), if that was today; otherwise there is nothing to count. Without this, a desk left
 // low overnight would show hours of "sitting" at 09:00. The row before startMs only supplies the position.
-// desk = the person's at-desk intervals (atDesk.js makeDesk) or null: then only time at the desk counts.
-export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null, desk = null) {
+// Each period counts at most MAX_PERIOD_MIN, as in the stats, but measured from where counting starts: with
+// trackedSinceMs the backend has watched the desk at that height since then, which the stats cannot know.
+export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null) {
   const sorted = healthRows
     .map((r) => ({ position: r.position, t: new Date(r.recorded_at).getTime() }))
     .sort((a, b) => a.t - b.t);
@@ -125,8 +122,8 @@ export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null
   if (countFrom !== null)
     sorted.forEach((row, i) => {
       const from = Math.max(row.t, countFrom);
-      const to = Math.min(sorted[i + 1]?.t ?? nowMs, nowMs);
-      if (to > from) ms[row.position] += countedMs(from, to, desk);
+      const to = Math.min(sorted[i + 1]?.t ?? nowMs, nowMs, from + MAX_PERIOD_MIN * 60_000);
+      if (to > from) ms[row.position] += to - from;
     });
   return { sittingMinutes: Math.floor(ms.sitting / 60_000), standingMinutes: Math.floor(ms.standing / 60_000) };
 }
@@ -136,21 +133,4 @@ export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null
 export function standTargetMm(standingPreset) {
   const mm = Math.round(Number(standingPreset?.value) * 10);
   return Number.isFinite(mm) ? Math.min(1320, Math.max(680, mm)) : 1100;
-}
-
-// ===== Presence status =====
-// "Active in the app or the desk moved recently". It says nothing about where the person is.
-// appAt = last time the browser sent an input heartbeat, movedAt = last time the desk moved (ms, or null).
-// A person is only known while they have a fresh app heartbeat (they opted in): without one, or with one older than
-// presenceStaleMin, the status is unknown even if the desk moved, so desk movement alone never puts anyone on a list.
-// Returns { status: 'active' | 'idle' | 'unknown', source: 'app' | 'desk' | null, minutesAgo: number | null }.
-// minutesAgo counts from the newer of the two; source names that newer one (app wins a tie).
-export function presenceStatus({ appAt = null, movedAt = null }, nowMs, config = {}) {
-  const windowMs = (config.activeWindowMin ?? DEFAULTS.activeWindowMin) * 60_000;
-  const staleMs = (config.presenceStaleMin ?? DEFAULTS.presenceStaleMin) * 60_000;
-  const unknown = { status: 'unknown', source: null, minutesAgo: null };
-  if (appAt === null || nowMs - appAt > staleMs) return unknown;
-  const source = movedAt !== null && (appAt === null || movedAt > appAt) ? 'desk' : 'app';
-  const age = Math.max(0, nowMs - (source === 'desk' ? movedAt : appAt));
-  return { status: age < windowMs ? 'active' : 'idle', source, minutesAgo: Math.floor(age / 60_000) };
 }
