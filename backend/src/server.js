@@ -63,6 +63,8 @@ const only = (...roles) => [...signedIn, requireRole(...roles)];
 const skipUnlessUuid = (read) => (req, _res, next) => (UUID.test(String(read(req) ?? '')) ? next() : next('route'));
 const ownOr = (...roles) => [skipUnlessUuid((req) => req.params.userId), ...signedIn, requireSelf('userId', ...roles)];
 
+// Express routes /api/presence// to the same handler as /api/presence, but the exact-path rules below miss it
+app.use((req, res, next) => (req.path.includes('//') ? res.status(404).json({ error: 'Not found' }) : next()));
 app.all(['/api/health/:userId', '/api/heights/:userId'], ownOr());
 app.all('/api/presence/heartbeat', heartbeatBody, skipUnlessUuid((req) => req.body?.userId), ...signedIn, requireSelfInBody('userId'));
 if (adminApi) {
