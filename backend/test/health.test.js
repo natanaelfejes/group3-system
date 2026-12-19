@@ -127,6 +127,7 @@ test('admin lists are off by default: /api/health/activity and GET /api/presence
   const on = await startApi({ SIMULATOR_URL: 'http://127.0.0.1:1', ENABLE_USER_ADMIN_API: '1' });
   assert.equal((await fetch(`${on}/api/health/activity`)).status, 401); // switched on: admins only
   assert.equal((await fetch(`${on}/api/presence`)).status, 401);
+  assert.equal((await fetch(`${on}/api/presence//`)).status, 404); // a doubled slash must not skip the admin rule
   assert.equal((await get(on, '/api/presence', ADMIN)).status, 503); // logged in, but no database to check the role
 });
 
