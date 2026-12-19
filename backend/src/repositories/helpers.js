@@ -1,4 +1,4 @@
-// ===== Shared code for the table functions in this folder =====
+// Shared code for the table functions in this folder
 // Every table function takes the database as its LAST argument, `db`. Leave it out to use the shared
 // pool from db.js. Pass a pg.Pool (tests) or a client from pool.connect() (inside your own transaction).
 // Database errors are not caught here: a broken constraint throws the pg error, with its .code

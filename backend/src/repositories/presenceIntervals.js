@@ -1,4 +1,4 @@
-// ===== presence_intervals table (backend/sql/005-presence-intervals.sql) =====
+// presence_intervals table (backend/sql/005-presence-intervals.sql)
 // If the table does not exist yet, the functions return null (and warn once), and presence falls back to desk-height tracking.
 import { pool } from '../db.js';
 import { rows } from './helpers.js';

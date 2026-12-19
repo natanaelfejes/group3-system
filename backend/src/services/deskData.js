@@ -1,4 +1,4 @@
-// ===== The at-desk data of one person, from the database plus what is still in memory =====
+// The at-desk data of one person, from the database plus what is still in memory
 import { getBounds, getIntervals } from '../repositories/presenceIntervals.js';
 import { makeDesk } from './atDesk.js';
 

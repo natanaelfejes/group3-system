@@ -1,4 +1,4 @@
-// ===== users table =====
+// users table
 // user_id must be the id of an existing Supabase Auth account (users.user_id references auth.users).
 // Until Google login is set up there are no such accounts, so createUser fails with a foreign key
 // error (23503) for a made-up id. Deleting the auth account deletes the users row too (cascade).

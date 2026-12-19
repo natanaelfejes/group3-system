@@ -6,7 +6,7 @@ import { MAX_POSITION_MM, MIN_POSITION_MM } from '../services/deskSimulatorClien
 import * as presets from '../repositories/presets.js';
 import * as routines from '../repositories/routines.js';
 
-// ===== /api/presets and /api/routines =====
+// /api/presets and /api/routines
 // The logged-in person's own presets and routines. The user id always comes from the session, never from the
 // request: a row of another user answers 404, the same as a row that does not exist.
 // Bad input throws RangeError, which server.js answers with 400.

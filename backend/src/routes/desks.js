@@ -4,7 +4,7 @@ import { createStuckWatch } from '../services/stuckWatch.js';
 import { pool } from '../db.js';
 import { getFixedKeys, markFixed, isPoweredOff, setPoweredOff, readOr, noMaintenanceTable } from '../repositories/maintenance.js';
 
-// ===== Desk endpoints: /api/desks/... =====
+// Desk endpoints: /api/desks/...
 // The Pico W and the website call these.
 // We don't check the desk id or position here. The simulator functions do that.
 // Routes pass errors to next(err); the error handler in server.js picks the status.

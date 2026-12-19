@@ -1,6 +1,6 @@
 import express from 'express';
 import { desksRouter, stuckWatch } from './routes/desks.js';
-import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
+import { getDesk, getDeskState, listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
 import {AuthenticatorService} from "./services/authenticatorService.js";
 import {config} from "./config/var.js";
 import {authRouter, requireAuth} from "./routes/auth.js";
@@ -13,7 +13,6 @@ import { userDataRouter } from './routes/userData.js';
 import { presetsRoutinesRouter } from './routes/presetsRoutines.js';
 import { insightsRouter } from './routes/insights.js';
 import { maintenanceRouter } from './routes/maintenance.js';
-import { getDesk } from './services/deskSimulatorClient.js';
 import { heartbeatBody, presenceRouter } from './routes/presence.js';
 import { createAtDesk, FLUSH_MS } from './services/atDesk.js';
 import { insertIntervals, PRESENCE_KEEP_DAYS, purgeOlderThan } from './repositories/presenceIntervals.js';
@@ -21,7 +20,6 @@ import { createMonitor, startLoop } from './services/healthMonitor.js';
 import { configFromEnv } from './services/healthLogic.js';
 import { getAllDesks } from './repositories/desks.js';
 import { getLastHealth, recordPositionAt } from './repositories/health.js';
-import { getDeskState } from './services/deskSimulatorClient.js';
 import { supabaseAdmin } from './services/supabaseAdmin.js';
 
 const app = express();
@@ -79,7 +77,7 @@ if (adminApi) {
 
 app.use('/api/presence', presenceRouter({ config: healthConfig, atDesk, adminApi }));
 
-app.use(express.json()); // lets us read JSON sent in requests
+app.use(express.json());
 
 // Checks if the API, the simulator and the database are working.
 // The database does not change the status code: the Pico only needs the simulator.
@@ -99,10 +97,9 @@ app.get('/api/health', async (_req, res) => {
   res.json({ api: 'ok', simulator: 'ok', db });
 });
 
-// All desk endpoints are in routes/desks.js
 app.use('/api/desks', desksRouter);
 app.use("/api/", authRouter);
-app.use('/api', presetsRoutinesRouter()); // logged-in user's own presets and routines
+app.use('/api', presetsRoutinesRouter());
 
 // User admin (/api/users, /api/db/desks) and the GDPR routes: off unless ENABLE_USER_ADMIN_API=1.
 if (adminApi) {

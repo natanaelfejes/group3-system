@@ -1,4 +1,4 @@
-// ===== desks table =====
+// desks table
 // mac_address links a row to the real desk: it is the id the simulator and the Pico use
 // (e.g. cd:fb:1a:53:fb:e6). The database only accepts lowercase, so these functions lowercase it.
 // user_id is unique: a user has at most one desk. Deleting a desk deletes its errors (cascade).

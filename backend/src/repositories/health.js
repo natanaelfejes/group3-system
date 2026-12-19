@@ -1,4 +1,4 @@
-// ===== health table =====
+// health table
 // A log of when a user sat down or stood up. position is 'sitting' or 'standing' (check constraint).
 import { pool } from '../db.js';
 import { rows, first } from './helpers.js';

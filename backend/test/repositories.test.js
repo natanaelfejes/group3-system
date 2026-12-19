@@ -65,15 +65,13 @@ async function addUser(name = 'Amy', role = 'worker') {
   return users.createUser({ user_id: rows[0].id, name, email: `${name.toLowerCase()}@x.dk`, role }, db);
 }
 
-// ===== Without a database =====
-
+// Without a database
 test('without DATABASE_URL the functions say the database is not configured', { skip: !!process.env.DATABASE_URL }, async () => {
   await assert.rejects(users.getAllUsers(), /Database not configured/);
   await assert.rejects(presets.createPreset({ user_id: MISSING, position_name: 'Sit', value: 70 }), /Database not configured/);
 });
 
-// ===== users =====
-
+// users
 dbTest('users: create, get, update, delete', async () => {
   const zed = await addUser('Zed', 'admin');
   const amy = await addUser('Amy');
@@ -123,8 +121,7 @@ dbTest('deleting the login account deletes the user and everything that is their
   assert.equal((await desks.getDeskById(desk.desk_id, db)).user_id, null); // desk is kept, just free
 });
 
-// ===== desks =====
-
+// desks
 dbTest('desks: create, find by MAC (any case) and by user, update, delete', async () => {
   const amy = await addUser('Amy');
   const desk = await desks.createDesk({ manufacturer: 'Linak', mac_address: 'CD:FB:1A:53:FB:E6' }, db);
@@ -154,8 +151,7 @@ dbTest('desks: bad or duplicate MAC, second desk for the same user', async () =>
   await assert.rejects(desks.createDesk({ manufacturer: 'Linak', user_id: amy.user_id }, db), DUPLICATE);
 });
 
-// ===== presets =====
-
+// presets
 dbTest('presets: create, list per user ordered by height, update, delete', async () => {
   const amy = await addUser('Amy');
   const bob = await addUser('Bob');
@@ -185,8 +181,7 @@ dbTest('presets: value must be 50 to 160, user must exist', async () => {
   await assert.rejects(presets.createPreset({ user_id: MISSING, position_name: 'X', value: 70 }, db), NO_SUCH_ROW);
 });
 
-// ===== routines =====
-
+// routines
 async function amyWithPresets() {
   const amy = await addUser('Amy');
   const sit = await presets.createPreset({ user_id: amy.user_id, position_name: 'Sit', value: 72 }, db);
@@ -292,8 +287,7 @@ dbTest('routines: deleting a preset keeps the routine, without that preset', asy
   assert.deepEqual([after.sitting_preset_id, after.standing_preset_id], [null, stand.preset_id]);
 });
 
-// ===== health =====
-
+// health
 dbTest('health: record, list newest first, filter by time', async () => {
   const amy = await addUser('Amy');
   const bob = await addUser('Bob');
@@ -333,8 +327,7 @@ dbTest('health: height_mm is stored, an out-of-range height is stored as null, h
   await assert.rejects(db.query(`insert into health (user_id, position, height_mm) values ($1, 'sitting', 1500)`, [amy.user_id]), CHECK_FAILED);
 });
 
-// ===== errors =====
-
+// errors
 dbTest('errors: log, list newest first with a limit, per desk, delete, removed with the desk', async () => {
   const d1 = await desks.createDesk({ manufacturer: 'Linak' }, db);
   const d2 = await desks.createDesk({ manufacturer: 'Linak' }, db);

@@ -1,4 +1,4 @@
-// ===== presets table =====
+// presets table
 // A user's saved desk heights. The database only accepts value 50 to 160 (check constraint).
 // Deleting a preset sets the routines that used it to null for that phase (on delete set null).
 import { pool } from '../db.js';

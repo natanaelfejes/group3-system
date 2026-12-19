@@ -1,4 +1,4 @@
-// ===== routines table =====
+// routines table
 // A sit/stand cycle. A user can have only one active routine (unique index on user_id where is_active),
 // so is_active is only changed through setActiveRoutine / deactivateRoutine, never through create/update.
 // routine_name is unique per user (23505 on a duplicate). The two presets are optional and must be the

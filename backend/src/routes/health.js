@@ -70,18 +70,19 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null 
       const now = Date.now();
       const startOfDay = new Date(now).setHours(0, 0, 0, 0);
       const live = monitor.snapshot(userId);
-      let period = live?.position ? live : null;
-      if (!period) {
-        const last = await getLastHealth(userId);
-        if (last) period = { position: last.position, since: new Date(last.recorded_at).getTime() };
-      }
-      const routine = await getActiveRoutine(userId);
+      const [last, routine, todayRows, todayDesk, desk] = await Promise.all([
+        live?.position ? null : getLastHealth(userId),
+        getActiveRoutine(userId),
+        getHealthWithPrevious(userId, new Date(startOfDay)),
+        loadDesk(atDesk, userId, startOfDay, now),
+        getDeskByUser(userId),
+      ]);
+      const period = live?.position ? live : last && { position: last.position, since: new Date(last.recorded_at).getTime() };
       // Sit limit: the routine's, else the person's own (from their sitting bouts, once there is data), else the default
       const sitting = period?.position === 'sitting';
       const minutes = (!routine && sitting && (await personalSitMin(userId, now))) || config.defaultSitMin;
       const limits = routine ? config : { ...config, defaultSitMin: minutes };
-      const today = minutesBetween(await getHealthWithPrevious(userId, new Date(startOfDay)), startOfDay, now, live?.firstSeenAt, await loadDesk(atDesk, userId, startOfDay, now));
-      const desk = await getDeskByUser(userId);
+      const today = minutesBetween(todayRows, startOfDay, now, live?.firstSeenAt, todayDesk);
       const standing = routine?.standing_preset_id ? await getPresetById(routine.standing_preset_id) : null;
       const lastMovedAt = live?.lastMovedAt ?? null;
       // The clock only counts time at the desk. With a presence signal (heartbeats): the at-desk intervals, a short
@@ -99,8 +100,8 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null 
       const deskSince = period ? now - atDeskMs : null;
       // Backend just restarted (first break window only, so there is no query per poll later, and people who turned
       // sharing off get the desk-height rule): wait for the first heartbeat instead of counting the gap as desk time
-      const last = atDesk && now - STARTED_AT < breakMin * 60_000 && !atDesk.known(userId) ? (await getBounds(userId))?.last : null;
-      const waitingForBeat = last != null && now - last < breakMin * 60_000;
+      const storedEnd = atDesk && now - STARTED_AT < breakMin * 60_000 && !atDesk.known(userId) ? (await getBounds(userId))?.last : null;
+      const waitingForBeat = storedEnd != null && now - storedEnd < breakMin * 60_000;
       const reminder = waitingForBeat ? null : dueReminder(period && { ...period, since: deskSince }, routine, now, limits);
       res.json({
         userId,

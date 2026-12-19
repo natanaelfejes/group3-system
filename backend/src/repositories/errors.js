@@ -1,4 +1,4 @@
-// ===== errors table =====
+// errors table
 // Faults reported for a desk (desk_id is the desks row, not the MAC address). They are deleted
 // with their desk (cascade).
 import { pool } from '../db.js';
