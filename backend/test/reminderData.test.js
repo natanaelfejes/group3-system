@@ -142,11 +142,10 @@ dbTest('my data: only the person or an admin may export or delete it, and the co
 });
 
 // my data: export and delete
-dbTest('export is an attachment with the user, presets, routines, health rows and reminder events', async () => {
+dbTest('export is an attachment with the user, presets, routines, and health rows', async () => {
   const { rows } = await db.query(`insert into presets (user_id, position_name, value) values ($1, 'Stand', 105) returning preset_id`, [GONE]);
   await db.query(`insert into routines (user_id, routine_name, sit_minutes, stand_minutes, standing_preset_id) values ($1, 'Mornings', 40, 10, $2)`, [GONE, rows[0].preset_id]);
   await db.query(`insert into health (user_id, position, recorded_at, height_mm) values ($1, 'standing', '2026-11-30T08:00:00Z', 1100)`, [GONE]);
-  await db.query(`insert into reminder_events (user_id, fired_at, arm_min, stood_within_10) values ($1, '2026-11-30T09:00:00Z', 40, true)`, [GONE]);
   const url = await api();
   const res = await fetch(`${url}/api/users/${GONE}/export`, { headers: as(GONE) });
   assert.equal(res.status, 200);
@@ -157,7 +156,6 @@ dbTest('export is an attachment with the user, presets, routines, health rows an
   assert.deepEqual(body.presets.map((p) => [p.name, p.heightCm]), [['Stand', 105]]);
   assert.deepEqual([body.routines[0].name, body.routines[0].sitMinutes, body.routines[0].active], ['Mornings', 40, false]);
   assert.deepEqual(body.positionHistory, [{ position: 'standing', recordedAt: '2026-11-30T08:00:00.000Z', heightMm: 1100 }]);
-  assert.deepEqual(body.reminderEvents, [{ firedAt: '2026-11-30T09:00:00.000Z', limitMinutes: 40, stoodWithin10Minutes: true }]);
   assert.equal((await fetch(`${url}/api/users/${NOBODY}/export`, { headers: as(ADMIN) })).status, 404); // an admin asking for an unknown user
 });
 
@@ -171,9 +169,8 @@ dbTest('delete: 400 without the confirm body, nothing deleted; with it, counts c
 
   const { status, body } = await json(await del(target, { confirm: 'DELETE' }, GONE));
   assert.equal(status, 200);
-  assert.deepEqual(body, { deleted: { health: 1, reminderEvents: 1, presenceIntervals: 0 } });
-  for (const t of ['health', 'reminder_events'])
-    assert.equal((await db.query(`select count(*)::int as n from ${t} where user_id = $1`, [GONE])).rows[0].n, 0, t);
+  assert.deepEqual(body, { deleted: { health: 1, presenceIntervals: 0 } });
+  assert.equal((await db.query('select count(*)::int as n from health where user_id = $1', [GONE])).rows[0].n, 0);
   for (const t of ['routines', 'presets']) // settings, not history: they stay
     assert.equal((await db.query(`select count(*)::int as n from ${t} where user_id = $1`, [GONE])).rows[0].n, 1, t);
   assert.equal((await db.query('select count(*)::int as n from users where user_id = $1', [GONE])).rows[0].n, 1);
@@ -191,14 +188,3 @@ dbTest('a routine sets the sit limit', async () => {
   assert.equal(r.limitMinutes, 30);
 });
 
-dbTest('without the reminder_events table the default limit applies and export and delete still work', async () => {
-  await db.query('drop table reminder_events');
-  await sitFor(OTHER, 50);
-  const url = await api();
-  const r = (await (await fetch(`${url}/api/health/${OTHER}`, { headers: as(OTHER) })).json()).reminder;
-  assert.equal(r.limitMinutes, 45);
-  const exported = await (await fetch(`${url}/api/users/${OTHER}/export`, { headers: as(OTHER) })).json();
-  assert.deepEqual(exported.reminderEvents, []);
-  const res = await json(await del(`${url}/api/users/${OTHER}/data`, { confirm: 'DELETE' }, OTHER));
-  assert.deepEqual(res.body.deleted, { health: 1, reminderEvents: 0, presenceIntervals: 0 });
-});

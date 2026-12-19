@@ -121,7 +121,6 @@ Migration, run by hand in Supabase **before deploying** the code: `backend/sql/0
 
 - When the backend moves a desk (`PUT /api/desks/:id/position`) it checks once, after |distance| / 32 mm/s + 5 s (+ 1 s), whether the desk is within 2 mm of the target. If not, the desk is flagged `stuck` until its next move. A newer move of the same desk cancels the earlier check, and a later check that finds the desk at its target clears the flag. The flag is in memory and is lost on restart.
 - Desks have no name in the database, so `name` is the simulator's desk name, or `null` when that lookup fails. A desk moved by the Pico directly at the simulator, not through this backend, is not checked.
-- `desk_usage_daily` (`backend/sql/002-desk-usage-daily.sql`) is no longer written or read; the table is left in place.
 
 ## GDPR
 
@@ -161,7 +160,11 @@ The reminder has a "Not now" button that hides the reminder for 10 min (`SNOOZE_
 
 Only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise), and only to the person themselves or an admin acting for them (401 without a login, 403 for anybody else).
 
-- `GET /api/users/:userId/export` (GDPR art. 15 and 20): a JSON download (`Content-Disposition: attachment`) with `account`, `presets`, `routines`, `positionHistory`, `presenceIntervals` (empty before `005-presence-intervals.sql` is run) and `reminderEvents` (rows logged by an earlier version, no longer written; empty before `003-reminder-events.sql` is run). Dates are ISO 8601. 400 bad uuid, 404 unknown user.
-- `DELETE /api/users/:userId/data` (art. 17) with body `{"confirm":"DELETE"}` (400 without it): in one transaction, deletes the user's health rows, reminder events and presence intervals. Presets, routines, the account and the desk assignment stay (settings, not history). Returns `{"deleted":{"health":n,"reminderEvents":n,"presenceIntervals":n}}`.
-- What it does not cover: `desk_usage_daily` holds desk-level counters (a desk, not a person), so it is not part of the export or the delete. New health rows start again while the desk stays assigned. Deleting also drops the user's cached sit limit in memory.
+- `GET /api/users/:userId/export` (GDPR art. 15 and 20): a JSON download (`Content-Disposition: attachment`) with `account`, `presets`, `routines`, `positionHistory` and `presenceIntervals` (empty before `005-presence-intervals.sql` is run). Dates are ISO 8601. 400 bad uuid, 404 unknown user.
+- `DELETE /api/users/:userId/data` (art. 17) with body `{"confirm":"DELETE"}` (400 without it): in one transaction, deletes the user's health rows and presence intervals. Presets, routines, the account and the desk assignment stay (settings, not history). Returns `{"deleted":{"health":n,"presenceIntervals":n}}`.
+- New health rows start again while the desk stays assigned. Deleting also drops the user's cached sit limit in memory.
 - Settings page, "Your data": "Download my data" and "Delete my history" (second click within 5 s confirms). The section is hidden when the API answers 404.
+
+## Removed tables
+
+`reminder_events` and `desk_usage_daily` are no longer used. `backend/sql/006-drop-unused-tables.sql` drops them; run it once after this code is deployed.
