@@ -25,9 +25,8 @@ const D3 = '33333333-3333-4333-8333-333333333333';
 const MISSING = '99999999-9999-4999-8999-999999999999';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// reset() adds this admin and call() logs in as them. OTHER_USERS leaves them out when a test counts users.
+// reset() adds this admin and call() logs in as them.
 const ADMIN = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const OTHER_USERS = `select * from users where user_id <> '${ADMIN}'`;
 let supabase;
 let adminCookie;
 
@@ -88,7 +87,6 @@ const call = (path, options = {}, server = api) =>
   fetch(server.url + path, { ...options, headers: { cookie: adminCookie, ...options.headers } });
 const send = (method, path, body, server = api) =>
   call(path, { method, headers: { 'Content-Type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) }, server);
-const post = (body) => send('POST', '/api/users', body);
 const patch = (id, body) => send('PATCH', `/api/users/${id}`, body);
 const del = (id) => call(`/api/users/${id}`, { method: 'DELETE' });
 const q = async (sql, params) => (await db.query(sql, params)).rows;
@@ -173,8 +171,6 @@ test('gate off (default): /api/users and /api/db/desks are the normal JSON 404, 
     assert.equal(res.status, 404, `${method} ${path}`);
     assert.deepEqual(await res.json(), { error: 'Not found' });
   }
-  const res = await send('POST', '/api/users', { name: 'A', email: 'a@x.dk', role: 'admin' }, off);
-  assert.equal(res.status, 404);
   // ENABLE_USER_ADMIN_API must be exactly "1"
   const other = await startApi({ ENABLE_USER_ADMIN_API: 'true' });
   assert.equal((await call('/api/users', {}, other)).status, 404);
@@ -187,7 +183,7 @@ dbTest('gate on does not break other /api URLs: unknown one is still 404', async
 // ===== Login and role (SCRUM-75) =====
 // The 401 tests use a database that is down, so they run without Postgres.
 
-const ADMIN_ROUTES = [['GET', '/api/users'], ['GET', '/api/db/desks'], ['POST', '/api/users'], ['PATCH', `/api/users/${MISSING}`], ['DELETE', `/api/users/${MISSING}`]];
+const ADMIN_ROUTES = [['GET', '/api/users'], ['GET', '/api/db/desks'], ['PATCH', `/api/users/${MISSING}`], ['DELETE', `/api/users/${MISSING}`]];
 
 test('admin routes: no login or a forged token is 401, and the database is never asked', async () => {
   const dead = await freePort();
@@ -328,104 +324,6 @@ dbTest('GET /api/db/desks: shape and owner', async () => {
   assert.equal(body.find((d) => d.desk_id === D3).user_id, null);
 });
 
-// ===== Create =====
-
-dbTest('POST creates a user (201), trims the name, assigns the desk', async () => {
-  await reset();
-  const res = await post({ name: '  Amy Jensen ', email: 'amy@x.dk', role: 'worker', desk_id: D1 });
-  assert.equal(res.status, 201);
-  const u = await res.json();
-  assert.match(u.user_id, UUID);
-  assert.deepEqual([u.name, u.email, u.role, u.desk_id], ['Amy Jensen', 'amy@x.dk', 'worker', D1]);
-  assert.ok(!Number.isNaN(Date.parse(u.created_at)));
-  assert.equal(await deskOwner(D1), u.user_id);
-});
-
-dbTest('POST with desk_id null is the same as no desk (201)', async () => {
-  await reset();
-  const res = await post({ name: 'Amy', email: 'amy@x.dk', role: 'worker', desk_id: null });
-  assert.equal(res.status, 201);
-  assert.equal((await res.json()).desk_id, null);
-});
-
-dbTest('POST without a desk gives desk_id null', async () => {
-  await reset();
-  const res = await post({ name: 'Amy', email: 'amy@x.dk', role: 'admin' });
-  assert.equal(res.status, 201);
-  assert.equal((await res.json()).desk_id, null);
-});
-
-dbTest('POST: duplicate email in a different case is 409, only one row stays', async () => {
-  await reset();
-  assert.equal((await post({ name: 'Amy', email: 'Amy@X.dk', role: 'worker' })).status, 201);
-  const res = await post({ name: 'Other', email: 'aMY@x.DK', role: 'worker' });
-  assert.equal(res.status, 409);
-  assert.ok((await res.json()).error);
-  assert.equal((await q(OTHER_USERS)).length, 1);
-});
-
-dbTest('POST: a taken desk is 409 and no user is created; a missing desk is 422', async () => {
-  await reset();
-  await addUser('Amy', 'amy@x.dk', 'worker', D1);
-  assert.equal((await post({ name: 'Bob', email: 'bob@x.dk', role: 'worker', desk_id: D1 })).status, 409);
-  assert.equal((await post({ name: 'Bob', email: 'bob@x.dk', role: 'worker', desk_id: MISSING })).status, 422);
-  assert.equal((await q(OTHER_USERS)).length, 1);
-});
-
-dbTest('POST: bad name, email, role or desk_id is 400 and nothing is stored', async () => {
-  await reset();
-  const ok = { name: 'Amy', email: 'amy@x.dk', role: 'worker' };
-  const bad = [
-    { ...ok, name: '' },
-    { ...ok, name: '   ' },
-    { ...ok, name: 'x'.repeat(101) },
-    { ...ok, name: 5 },
-    { ...ok, email: 'nope' },
-    { ...ok, email: 'a b@x.dk' },
-    { ...ok, email: `${'a'.repeat(250)}@x.dk` },
-    { ...ok, email: undefined },
-    { ...ok, role: 'boss' },
-    { ...ok, role: 'Admin' },
-    { ...ok, role: undefined },
-    { ...ok, desk_id: 'not-a-uuid' },
-    [],
-  ];
-  for (const body of bad) assert.equal((await post(body)).status, 400, JSON.stringify(body));
-  assert.equal((await post('{"name":')).status, 400); // broken JSON
-  assert.equal((await q(OTHER_USERS)).length, 0);
-  // name of exactly 100 characters is fine
-  assert.equal((await post({ ...ok, name: 'x'.repeat(100) })).status, 201);
-});
-
-dbTest('POST with an UPPERCASE desk_id works and assigns the desk', async () => {
-  await reset();
-  const res = await post({ name: 'Amy', email: 'amy@x.dk', role: 'worker', desk_id: D1.toUpperCase() });
-  assert.equal(res.status, 201);
-  assert.equal((await res.json()).desk_id, D1);
-  assert.equal(await deskOwner(D1), (await q(OTHER_USERS))[0].user_id);
-});
-
-dbTest('POST without a JSON content type is 400', async () => {
-  await reset();
-  const res = await call('/api/users', { method: 'POST', body: JSON.stringify({ name: 'Amy', email: 'amy@x.dk', role: 'worker' }) });
-  assert.equal(res.status, 400);
-  assert.ok((await res.json()).error);
-  assert.equal((await q(OTHER_USERS)).length, 0);
-});
-
-dbTest('SQL-injection-looking name and email are stored literally', async () => {
-  await reset();
-  const name = "Robert'); DROP TABLE users;--";
-  const email = "x'||(select/**/1)--@evil.dk"; // no spaces: an email can't have any
-  const res = await post({ name, email, role: 'worker' });
-  assert.equal(res.status, 201);
-  const u = await res.json();
-  assert.deepEqual([u.name, u.email], [name, email]);
-  const [row] = await q('select name, email from users where user_id = $1', [u.user_id]);
-  assert.deepEqual(row, { name, email });
-  assert.equal((await call('/api/users')).status, 200); // the table is still there
-});
-
 // ===== Patch =====
 
 dbTest('PATCH role', async () => {
@@ -497,31 +395,6 @@ dbTest('PATCH: 404 for a missing user, 422 for a missing desk, 400 for bad bodie
 const ROUNDS = 8;
 const statuses = (responses) => responses.map((r) => r.status).sort();
 
-dbTest('race: two POSTs with the same email (different letter case) give one 201 and one 409', async () => {
-  // the test table has a unique index on email, but only on the exact text: just the advisory lock stops Amy@ and amy@
-  for (let i = 0; i < ROUNDS; i++) {
-    await reset();
-    const res = await Promise.all([
-      post({ name: 'A', email: 'Amy@x.dk', role: 'worker' }),
-      post({ name: 'B', email: 'amy@X.dk', role: 'worker' }),
-    ]);
-    assert.deepEqual(statuses(res), [201, 409], `round ${i}`);
-    assert.equal((await q(OTHER_USERS)).length, 1, `round ${i}`);
-  }
-});
-
-dbTest('race: two POSTs for different users with the same free desk give one 201 and one 409', async () => {
-  for (let i = 0; i < ROUNDS; i++) {
-    await reset();
-    const res = await Promise.all([
-      post({ name: 'A', email: 'a@x.dk', role: 'worker', desk_id: D1 }),
-      post({ name: 'B', email: 'b@x.dk', role: 'worker', desk_id: D1 }),
-    ]);
-    assert.deepEqual(statuses(res), [201, 409], `round ${i}`);
-    assert.equal((await q(OTHER_USERS)).length, 1, `round ${i}`);
-  }
-});
-
 dbTest('race: two PATCHes moving different users to the same free desk give one 200 and one 409', async () => {
   for (let i = 0; i < ROUNDS; i++) {
     await reset();
@@ -592,7 +465,6 @@ test('no DATABASE_URL is 503 "Database not configured"', async () => {
     assert.equal(res.status, 503, `${method} ${path}`);
     assert.deepEqual(await res.json(), { error: 'Database not configured' });
   }
-  assert.equal((await send('POST', '/api/users', { name: 'A', email: 'a@x.dk', role: 'admin' }, server)).status, 503);
   assert.equal((await call('/api/nope', {}, server)).status, 404); // other /api URLs still 404
 });
 
@@ -609,8 +481,6 @@ test('database down is 503, password and host nowhere (answer, logs)', async () 
     assert.deepEqual(JSON.parse(text), { error: 'Database not reachable' });
     assert.ok(!text.includes('secretpw123'));
   }
-  const created = await send('POST', '/api/users', { name: 'A', email: 'a@x.dk', role: 'admin' }, server);
-  assert.equal(created.status, 503);
   assert.ok(/Users API error|Login lookup error/.test(server.out), 'expected a log line');
   assert.ok(!server.out.includes('secretpw123'), 'database password found in the server logs');
 });

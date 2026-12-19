@@ -68,6 +68,3 @@ export const PRESENCE_KEEP_DAYS = 90;
 // Retention: drops intervals that ended more than `days` ago. Returns the count, or null when the table is missing.
 export const purgeOlderThan = (days, db = pool) =>
   orNull(async () => (await db.query('delete from presence_intervals where ended_at < now() - make_interval(days => $1)', [days])).rowCount);
-
-export const exportIntervals = (userId, db = pool) =>
-  orNull(() => rows(db, 'select started_at, ended_at from presence_intervals where user_id = $1 order by started_at', [userId]));

@@ -32,7 +32,7 @@ Requires Node.js 22.9 or newer.
 
 ## User admin API (off by default)
 
-`GET/POST /api/users`, `PATCH/DELETE /api/users/:user_id` and `GET /api/db/desks` read and change the `users` and `desks` tables. They are only mounted when `ENABLE_USER_ADMIN_API=1` is set; otherwise they answer the normal JSON 404. With the flag on and no database they answer 503 `Database not configured`.
+`GET /api/users`, `PATCH/DELETE /api/users/:user_id` and `GET /api/db/desks` read and change the `users` and `desks` tables. They are only mounted when `ENABLE_USER_ADMIN_API=1` is set; otherwise they answer the normal JSON 404. With the flag on and no database they answer 503 `Database not configured`.
 
 > **Warning:** there is no authentication. nginx exposes `/api/` publicly on the VM, so anyone could create, change or delete users. Enable it only when requests are authenticated (or locally). It is not set in docker-compose or CI on purpose.
 
@@ -40,11 +40,10 @@ Requires Node.js 22.9 or newer.
 |---|---|---|---|
 | GET | `/api/users` | | `[{user_id, name, email, role, created_at, desk_id}]` ordered by name. `desk_id` is the user's desk or `null` |
 | GET | `/api/db/desks` | | `[{desk_id, manufacturer, user_id}]` (`user_id` is `null` when free) |
-| POST | `/api/users` | `{name, email, role, desk_id?}` | 201 and the user. `desk_id` missing or `null` means no desk. `name` 1 to 100 characters (trimmed), `email` valid and at most 254, `role` is `admin`, `worker` or `maintenance_worker` |
 | PATCH | `/api/users/:user_id` | `{role?, desk_id?}` | 200 and the user. `desk_id: null` unassigns, a uuid moves the user to that (free) desk. Other keys are a 400 |
 | DELETE | `/api/users/:user_id` | | 204. Frees the desk and deletes the user's `routines`, `presets` and `health` rows |
 
-Each write is one transaction. Errors are JSON `{"error": "..."}`: 400 bad body or uuid (also no `Content-Type: application/json`), 404 user not found, 409 email already used (any letter case) or desk already taken, 422 desk from the body not found (not 404, the web app reads every 404 as "API not available"), 503 `Database not configured` or database not reachable.
+Each write is one transaction. Errors are JSON `{"error": "..."}`: 400 bad body or uuid (also no `Content-Type: application/json`), 404 user not found, 409 desk already taken (or an admin removing themselves), 422 desk from the body not found (not 404, the web app reads every 404 as "API not available"), 503 `Database not configured` or database not reachable.
 
 Tests for it need a throwaway Postgres on localhost and skip without `TEST_DATABASE_URL`, see the top of `test/users.test.js`. They drop and re-create tables, so they refuse any URL whose host is not localhost, 127.0.0.1 or ::1 (as pg reads it, including `?host=`) or whose database name does not end in `_test`. Create that database first, for example `POSTGRES_DB=group3_test` on the throwaway container.
 

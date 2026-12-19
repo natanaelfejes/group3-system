@@ -11,8 +11,6 @@ import { deleteLoginAccount } from '../services/supabaseAdmin.js';
 // file turns it into JSON {error}. It never sends SQL or connection details, and logs err.message only.
 export const usersRouter = Router();
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -30,7 +28,7 @@ const tx = (fn) => transaction(pool, fn);
 const getUser = async (client, userId) => (await client.query(`${USER_SQL} where u.user_id = $1`, [userId])).rows[0];
 
 // Locks the desk row. 422 if it doesn't exist (not 404: the web app reads every 404 as "API not available"), 409 if somebody other than userId has it.
-async function lockFreeDesk(client, deskId, userId = null) {
+async function lockFreeDesk(client, deskId, userId) {
   const { rows } = await client.query('select user_id from desks where desk_id = $1 for update', [deskId]);
   if (!rows.length) throw new HttpError(422, 'Desk not found');
   if (rows[0].user_id && rows[0].user_id !== userId) throw new HttpError(409, 'Desk is already taken');
@@ -72,42 +70,6 @@ usersRouter.get('/db/desks', async (_req, res, next) => {
   try {
     res.json((await pool.query('select desk_id, manufacturer, user_id, mac_address from desks order by manufacturer, desk_id')).rows);
   } catch (err) {
-    next(err);
-  }
-});
-
-usersRouter.post('/users', async (req, res, next) => {
-  try {
-    // no JSON content type = express.json leaves req.body undefined
-    if (!isObject(req.body)) throw new HttpError(400, 'Send a JSON body (Content-Type: application/json)');
-    const { role, desk_id } = req.body;
-    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
-    const email = typeof req.body.email === 'string' ? req.body.email.trim() : '';
-    if (name.length < 1 || name.length > 100) throw new HttpError(400, 'name must be 1 to 100 characters');
-    if (email.length > 254 || !EMAIL.test(email)) throw new HttpError(400, 'email is not valid');
-    checkRole(role);
-    if (desk_id != null && !isUuid(desk_id)) throw new HttpError(400, 'desk_id must be a uuid or null');
-
-    const user = await tx(async (client) => {
-      // One at a time, so two requests can't both pass the email check (we can't see a lower(email) index in production).
-      await client.query("select pg_advisory_xact_lock(hashtext('users.email'))");
-      if (desk_id != null) await lockFreeDesk(client, desk_id.toLowerCase());
-      const dup = await client.query('select 1 from users where lower(email) = lower($1)', [email]);
-      if (dup.rows.length) throw new HttpError(409, 'Email already exists');
-      const { rows } = await client.query(
-        'insert into users (user_id, name, email, role, created_at) values (gen_random_uuid(), $1, $2, $3, now()) returning user_id',
-        [name, email, role],
-      );
-      const userId = rows[0].user_id;
-      if (desk_id != null) await client.query('update desks set user_id = $1 where desk_id = $2', [userId, desk_id.toLowerCase()]);
-      return getUser(client, userId);
-    });
-    res.status(201).json(user);
-  } catch (err) {
-    // On Supabase users.user_id references auth.users, so a made-up id is refused. An account needs a Google sign-in first.
-    if (err.code === '23503') {
-      return next(new HttpError(409, 'People get an account when they first sign in with Google'));
-    }
     next(err);
   }
 });
@@ -184,7 +146,7 @@ const DB_DOWN_MESSAGE = /timeout exceeded when trying to connect|Connection term
 
 usersRouter.use((err, _req, res, _next) => {
   if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-  if (err.code === '23505') return res.status(409).json({ error: 'Email already exists or desk already taken' });
+  if (err.code === '23505') return res.status(409).json({ error: 'Desk is already taken' });
   // Only the message: pg errors and the pool can mention the host, never log the whole error.
   console.error(`Users API error: ${err.message}`);
   if (DB_DOWN_CODE.test(err.code ?? '') || DB_DOWN_MESSAGE.test(err.message)) {
