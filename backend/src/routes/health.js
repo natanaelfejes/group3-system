@@ -86,7 +86,10 @@ export function healthRouter(monitor, config, { atDesk = null } = {}) {
       seen.delete(userId);
       seen.set(userId, visit);
       if (seen.size > MAX_CACHED) seen.delete(seen.keys().next().value);
-      const rec = atDesk?.get(userId);
+      // a record without a beat for presenceStaleMin is ignored, as in the admin list (sharing off in another browser)
+      const staleMs = (config.presenceStaleMin ?? DEFAULTS.presenceStaleMin) * 60_000;
+      const beat = atDesk?.get(userId);
+      const rec = beat && now - beat.lastBeatAt <= staleMs ? beat : null;
       const onBreak = rec && deskLabel(rec, now, breakMin) === 'break';
       const deskSince = period && (onBreak ? now : atDeskSince(period.since, rec ? rec.breakEndedAt : visit.breakEndedAt));
       const reminder = dueReminder(period && { ...period, since: deskSince }, routine, now, limits);

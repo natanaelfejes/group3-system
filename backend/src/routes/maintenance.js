@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 // GET /api/maintenance/stuck: desks that did not reach their last target (services/stuckWatch.js).
-// Only served when ENABLE_USER_ADMIN_API=1 (404 otherwise), until maintenance has a login.
+// Only served when ENABLE_USER_ADMIN_API=1 (404 otherwise), to maintenance workers and admins (both in server.js).
 export function maintenanceRouter({ stuck, deskName = async () => null } = {}) {
   const router = Router();
 

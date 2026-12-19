@@ -54,7 +54,8 @@ export async function updateRoutine(routineId, changes, db = pool) {
   const routine = await getRoutineById(routineId, db);
   if (!routine) return null;
   await checkPresetsBelongTo(db, routine.user_id, changes);
-  const r = { ...routine, ...changes };
+  const given = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)); // only null clears
+  const r = { ...routine, ...given };
   return first(
     db,
     `update routines set routine_name = $2, sit_minutes = $3, stand_minutes = $4, sitting_preset_id = $5, standing_preset_id = $6

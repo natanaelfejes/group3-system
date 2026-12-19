@@ -384,7 +384,6 @@ dbTest('PATCH: 404 for a missing user, 422 for a missing desk, 400 for bad bodie
   assert.equal(noType.status, 400);
 });
 
-// Delete
 // Two requests at the same time
 // Each race is repeated a few times, because without the locks it only goes wrong some of the time.
 const ROUNDS = 8;

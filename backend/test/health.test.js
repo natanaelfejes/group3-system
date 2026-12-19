@@ -473,3 +473,28 @@ dbTest('at desk end to end: a break in the heartbeats restarts the clock, a shor
   assert.ok(after.minutesInPosition >= 70); // desk height history is unchanged
   await db.query('delete from users where user_id = $1', [F]);
 });
+
+dbTest('at desk: a record with no beat for HEALTH_PRESENCE_STALE_MIN is ignored, the dashboard-poll rule applies again', async () => {
+  const dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
+  // 1.2 s break, 3 s stale cutoff
+  const url = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', HEALTH_BREAK_MIN: '0.02', HEALTH_PRESENCE_STALE_MIN: '0.05' });
+  const G = '77777777-7777-4777-8777-777777777777';
+  await db.query(`insert into ${AUTH}.users (id) values ($1)`, [G]);
+  await db.query(`insert into users (user_id, name, email, role) values ($1, 'Gus', 'g@x.io', 'worker')`, [G]);
+  await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '70 minutes')`, [G]);
+  const poll = async () => (await get(url, `/api/health/${G}`, G)).json();
+  assert.equal((await post(url, { userId: G, state: 'locked' })).status, 204); // then sharing goes quiet, e.g. another browser
+  const start = Date.now();
+  let during;
+  while (Date.now() - start < 2000) { // polls 0.4 s apart: no gap in polling, so only the record can say break
+    during = await poll();
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  assert.equal(during.reminder, null); // on a break by the record
+  while (Date.now() - start < 3500) {
+    await poll();
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  assert.equal((await poll()).reminder?.action, 'stand'); // stale: ignored, and the dashboard was polled all along
+  await db.query('delete from users where user_id = $1', [G]);
+});

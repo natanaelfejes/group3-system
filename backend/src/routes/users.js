@@ -51,8 +51,7 @@ function checkRole(role) {
 // Admins can't delete or demote themselves, so there is always one left
 const isSelf = (req, userId) => Boolean(req.dbUser) && req.dbUser.user_id.toLowerCase() === userId;
 
-// No pool = no DATABASE_URL. Only for our own paths: the router is mounted on /api, other /api URLs must still 404.
-
+// Database unreachable: connection errors, Postgres "shutting down" (57P), "too many connections" (53), connection class (08)
 const DB_DOWN_CODE = /^(08|53|57P)|^(ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|EAI_AGAIN)$/;
 const DB_DOWN_MESSAGE = /timeout exceeded when trying to connect|Connection terminated|connection error/i;
 
@@ -60,6 +59,7 @@ const DB_DOWN_MESSAGE = /timeout exceeded when trying to connect|Connection term
 export function usersRouter({ monitor, atDesk } = {}) {
   const router = Router();
 
+  // No pool = no DATABASE_URL. Only for our own paths: the router is mounted on /api, other /api URLs must still 404.
   router.use(['/users', '/db/desks'], (_req, _res, next) => {
     next(pool ? undefined : new HttpError(503, 'Database not configured'));
   });
@@ -143,8 +143,6 @@ export function usersRouter({ monitor, atDesk } = {}) {
       next(err);
     }
   });
-
-  // Database unreachable: connection errors, Postgres "shutting down" (57P), "too many connections" (53), connection class (08)
 
   router.use((err, _req, res, _next) => {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });

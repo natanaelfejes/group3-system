@@ -81,7 +81,6 @@ dbTest('deleting the login account deletes the user and everything that is their
   assert.equal((await db.query('select user_id from desks where desk_id = $1', [desk.desk_id])).rows[0].user_id, null); // desk is kept, just free
 });
 
-// desks
 // presets
 dbTest('presets: create, list per user ordered by height, update, delete', async () => {
   const amy = await addUser('Amy');
@@ -134,6 +133,8 @@ dbTest('routines: create, get, update, delete', async () => {
 
   const changed = await routines.updateRoutine(r.routine_id, { stand_minutes: 20, standing_preset_id: null }, db);
   assert.deepEqual([changed.stand_minutes, changed.standing_preset_id, changed.sit_minutes], [20, null, 45]);
+  const kept = await routines.updateRoutine(r.routine_id, { sit_minutes: undefined }, db);
+  assert.equal(kept.sit_minutes, r.sit_minutes); // undefined keeps the value
   assert.equal(await routines.updateRoutine(MISSING, { sit_minutes: 1 }, db), null);
   assert.equal(await routines.updateRoutine(MISSING, { sitting_preset_id: sit.preset_id }, db), null);
 
@@ -228,7 +229,6 @@ dbTest('health: height_mm is stored, an out-of-range height is stored as null, h
   await assert.rejects(db.query(`insert into health (user_id, position, height_mm) values ($1, 'sitting', 1500)`, [amy.user_id]), CHECK_FAILED);
 });
 
-// errors
 dbTest('health: before the height migration recordPositionAt retries without height_mm and warns once', async () => {
   const old = new pg.Pool({ connectionString: DB_URL, options: '-c search_path=repo_old_test', max: 1 });
   const warnings = [];

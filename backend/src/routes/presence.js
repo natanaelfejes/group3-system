@@ -40,7 +40,7 @@ export function presenceRouter({ config, atDesk, now = Date.now }) {
   router.delete('/heartbeat', (req, res) => {
     const userId = req.body?.userId;
     if (typeof userId !== 'string' || !UUID.test(userId)) return res.status(400).json({ error: 'userId must be a uuid' });
-    atDesk.remove(userId.toLowerCase());
+    atDesk.forget(userId.toLowerCase());
     res.status(204).end();
   });
 

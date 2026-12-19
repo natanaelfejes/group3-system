@@ -110,7 +110,8 @@ export const atDeskSince = (sinceMs, breakEndedAt) => Math.max(sinceMs, breakEnd
 // Counting starts at the first row recorded today. With no row today, it starts when the backend first saw
 // the desk (trackedSinceMs), if that was today; otherwise there is nothing to count. Without this, a desk left
 // low overnight would show hours of "sitting" at 09:00. The row before startMs only supplies the position.
-// Each period counts at most MAX_PERIOD_MIN, as in the stats (a desk left alone is not counted for hours).
+// Each period counts at most MAX_PERIOD_MIN, as in the stats, but measured from where counting starts: with
+// trackedSinceMs the backend has watched the desk at that height since then, which the stats cannot know.
 export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null) {
   const sorted = healthRows
     .map((r) => ({ position: r.position, t: new Date(r.recorded_at).getTime() }))

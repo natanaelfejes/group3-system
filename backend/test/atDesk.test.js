@@ -64,7 +64,7 @@ test('tracker: at desk, away, on a break; breakEndedAt is set when the person is
   const back2 = now();
   beats(1);
   assert.equal(rec().breakEndedAt, back2);
-  d.remove('u'); // sharing switched off
+  d.forget('u'); // sharing switched off
   assert.equal(d.label(), null);
 });
 
@@ -92,6 +92,9 @@ test('idle: the person is away exactly 5 min after the last input, not 5 min aft
   const rec = { ...new Map(d.all()).get('u'), lastBeatAt: 5 * MIN }; // still beating
   assert.equal(deskStatus(rec, 5 * MIN - 1).present, true);
   assert.deepEqual(deskStatus(rec, 5 * MIN), { present: false, awaySince: 5 * MIN });
+  t = 0;
+  d.beat('first', 'idle', 2 * MIN); // the first beat ever is idle: its idleMs counts too
+  assert.equal(new Map(d.all()).get('first').stateSince, -2 * MIN);
 });
 
 test('today: each period counts at most 180 min, as in the stats', () => {

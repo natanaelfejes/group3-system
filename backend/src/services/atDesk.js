@@ -30,7 +30,7 @@ export function createAtDesk(now = Date.now, breakMin = DEFAULTS.breakMin) {
     beat(userId, state = 'active', idleMs = 0) {
       const t = now();
       let rec = recs.get(userId);
-      if (!rec) rec = { state, stateSince: t, lastBeatAt: t, lastActiveAt: t, breakEndedAt: null };
+      if (!rec) rec = { state: null, stateSince: t, lastBeatAt: t, lastActiveAt: t, breakEndedAt: null }; // null: the state is set below, with idleMs
       const before = deskStatus(rec, t);
       if (state === 'active') rec.lastActiveAt = t; // idle and locked beats are not input
       recs.delete(userId); // re-insert: the oldest entry comes first
@@ -44,8 +44,7 @@ export function createAtDesk(now = Date.now, breakMin = DEFAULTS.breakMin) {
       if (!before.present && deskStatus(rec, t).present && t - before.awaySince >= breakMin * MIN) rec.breakEndedAt = t;
       if (recs.size > MAX_USERS) recs.delete(recs.keys().next().value);
     },
-    remove: (userId) => recs.delete(userId), // sharing switched off
-    forget: (userId) => recs.delete(userId), // the user's data was erased
+    forget: (userId) => recs.delete(userId), // sharing switched off, or the user's data was erased
     get: (userId) => recs.get(userId),
     all: () => [...recs], // [[userId, rec], ...]
   };
