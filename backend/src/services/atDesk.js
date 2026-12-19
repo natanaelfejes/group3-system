@@ -59,7 +59,7 @@ export function atDeskStretch(list, sinceMs, nowMs, breakMs) {
 
 // In-memory tracker, one record per user who sends heartbeats. now is the clock.
 export function createAtDesk(now = Date.now) {
-  const recs = new Map(); // userId -> { state, stateSince, lastBeatAt, open: ms | null, pending: {a,b} | null }
+  const recs = new Map(); // userId -> { state, stateSince, lastBeatAt, lastActiveAt, open: ms | null, pending: {a,b} | null }
   const queue = []; // closed intervals, not yet written: { userId, a, b }
 
   function observe(userId, rec, t) {
@@ -95,7 +95,8 @@ export function createAtDesk(now = Date.now) {
     beat(userId, state = 'active', idleMs = 0) {
       const t = now();
       let rec = recs.get(userId);
-      if (!rec) rec = { state, stateSince: t, lastBeatAt: t, open: null, pending: null };
+      if (!rec) rec = { state, stateSince: t, lastBeatAt: t, lastActiveAt: t, open: null, pending: null };
+      if (state === 'active') rec.lastActiveAt = t; // idle and locked beats are not input
       recs.delete(userId); // re-insert: the oldest entry comes first
       recs.set(userId, rec);
       if (rec.state !== state) {
@@ -121,6 +122,7 @@ export function createAtDesk(now = Date.now) {
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].userId === userId) queue.splice(i, 1);
     },
     known: (userId) => recs.has(userId),
+    all: () => [...recs], // [[userId, rec], ...]
     // Re-evaluate everyone (heartbeats stop when a laptop closes, so time has to move the state)
     tick() {
       const t = now();
@@ -147,7 +149,5 @@ export function createAtDesk(now = Date.now) {
       if (rec?.open != null) out.push({ a: rec.open, b: now() });
       return out;
     },
-    // 'at_desk' | 'away' | 'break', or null if the user sends no heartbeat
-    label: (userId, breakMin) => (recs.has(userId) ? deskLabel(recs.get(userId), now(), breakMin) : null),
   };
 }

@@ -59,6 +59,8 @@ test('atDeskStretch: a short absence pauses the clock, a break resets it, a brea
 function tracker() {
   let t = 1000 * MIN;
   const d = createAtDesk(() => t);
+  // what the admin list shows, null once the user is gone
+  d.label = () => { const rec = new Map(d.all()).get('u'); return rec ? deskLabel(rec, t, 10) : null; };
   const beats = (min, state = 'active') => {
     for (let i = 0; i < min * 2; i++) {
       d.beat('u', state);
@@ -77,11 +79,11 @@ function tracker() {
 test('tracker: heartbeats open an interval, silence closes it where it ended, a lock of about a minute does not split it', () => {
   const { d, beats, wait } = tracker();
   beats(1);
-  assert.equal(d.label('u', 10), 'at_desk');
+  assert.equal(d.label(), 'at_desk');
   wait(5);
-  assert.equal(d.label('u', 10), 'away');
+  assert.equal(d.label(), 'away');
   wait(6);
-  assert.equal(d.label('u', 10), 'break');
+  assert.equal(d.label(), 'break');
   const closed = d.takeQueue();
   assert.equal(closed.length, 1);
   assert.equal(closed[0].b - closed[0].a, 30_000); // 2 beats, the interval ends at the last one, not when the tick noticed
@@ -93,7 +95,7 @@ test('tracker: heartbeats open an interval, silence closes it where it ended, a 
   const second = d.takeQueue();
   assert.equal(second.length, 1);
   assert.ok(Math.abs(second[0].b - second[0].a - 11 * MIN) <= MIN, `one merged interval, got ${(second[0].b - second[0].a) / MIN} min`);
-  assert.equal(d.label('u', 10), null);
+  assert.equal(d.label(), null);
 });
 
 test('tracker: a lock of 2 min or more splits the interval, idle 5 min is away, and forget drops what is queued', () => {
@@ -106,7 +108,7 @@ test('tracker: a lock of 2 min or more splits the interval, idle 5 min is away, 
   const idle = tracker();
   idle.beats(1);
   idle.beats(7, 'idle');
-  assert.equal(idle.d.label('u', 10), 'away');
+  assert.equal(idle.d.label(), 'away');
   const mem = idle.d.memory('u');
   assert.ok(Math.abs(mem.at(-1).b - mem.at(-1).a - 6 * MIN) <= 30_000); // 1 min active + 5 min idle
   idle.d.remove('u');
@@ -205,4 +207,16 @@ test('getIntervalsMany: one query for all users', async () => {
   const m = await getIntervalsMany(['x', 'y', 'z'], 0, 9000, db);
   assert.equal(calls, 1);
   assert.deepEqual([m.get('x').length, m.get('y').length, m.get('z')], [2, 1, undefined]);
+});
+
+test('tracker: only an active beat moves lastActiveAt, idle and locked beats do not', () => {
+  let t = 1000;
+  const d = createAtDesk(() => t);
+  d.beat('a', 'idle'); // first beat ever counts: the person just switched sharing on
+  t = 2000;
+  d.beat('a', 'locked');
+  assert.equal(new Map(d.all()).get('a').lastActiveAt, 1000);
+  t = 3000;
+  d.beat('a', 'active');
+  assert.equal(new Map(d.all()).get('a').lastActiveAt, 3000);
 });

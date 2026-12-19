@@ -15,7 +15,6 @@ import { insightsRouter } from './routes/insights.js';
 import { maintenanceRouter } from './routes/maintenance.js';
 import { getDesk } from './services/deskSimulatorClient.js';
 import { heartbeatBody, presenceRouter } from './routes/presence.js';
-import { createPresence } from './services/presence.js';
 import { createAtDesk, FLUSH_MS } from './services/atDesk.js';
 import { insertIntervals, PRESENCE_KEEP_DAYS, purgeOlderThan } from './repositories/presenceIntervals.js';
 import { createMonitor, startLoop } from './services/healthMonitor.js';
@@ -55,7 +54,6 @@ const monitor = createMonitor(
   healthConfig,
 );
 const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // same switch as the users admin routes below
-const presence = createPresence();
 const atDesk = createAtDesk(); // the one at-desk signal: reminders, stats and the admin list all read it
 
 // Who may call what (SCRUM-75)
@@ -79,7 +77,7 @@ if (adminApi) {
   app.all(['/api/maintenance/anomalies', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], only('maintenance_worker', 'admin'));
 }
 
-app.use('/api/presence', presenceRouter({ presence, monitor, config: healthConfig, atDesk, adminApi }));
+app.use('/api/presence', presenceRouter({ config: healthConfig, atDesk, adminApi }));
 
 app.use(express.json()); // lets us read JSON sent in requests
 
@@ -108,8 +106,8 @@ app.use('/api', presetsRoutinesRouter()); // logged-in user's own presets and ro
 
 // User admin (/api/users, /api/db/desks) and the GDPR routes: off unless ENABLE_USER_ADMIN_API=1.
 if (adminApi) {
-  app.use('/api', userDataRouter({ monitor, presence, atDesk }));
-  Object.assign(app.locals, { monitor, presence, atDesk }); // usersRouter DELETE clears them
+  app.use('/api', userDataRouter({ monitor, atDesk }));
+  Object.assign(app.locals, { monitor, atDesk }); // usersRouter DELETE clears them
   app.use('/api', usersRouter);
   if (!supabaseAdmin) console.warn('SUPABASE_SERVICE_ROLE_KEY is not set: deleting a user keeps their Google login account.');
 }

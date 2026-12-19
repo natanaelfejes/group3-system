@@ -13,7 +13,7 @@ const hasEvents = async (db) => (await db.query(`select to_regclass('reminder_ev
 
 const hasIntervals = async (db) => (await db.query(`select to_regclass('presence_intervals') is not null as ok`)).rows[0].ok;
 
-export function userDataRouter({ monitor, presence, atDesk } = {}) {
+export function userDataRouter({ monitor, atDesk } = {}) {
   const router = Router();
 
   // The Settings page probes with HEAD to see whether the routes exist. Without this Express would run the whole GET.
@@ -76,7 +76,6 @@ export function userDataRouter({ monitor, presence, atDesk } = {}) {
       if (!deleted) return res.status(404).json({ error: 'User not found' });
       forgetUser(userId);
       monitor?.forget(userId);
-      presence?.remove(userId);
       atDesk?.forget(userId);
       res.json({ deleted });
     } catch (err) {

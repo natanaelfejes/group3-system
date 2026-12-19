@@ -12,8 +12,7 @@ export const DEFAULTS = {
   defaultSitMin: 45,
   defaultStandMin: 45, // no routine: how long standing before "sit down"
   breakMin: 10, // no dashboard poll for this long = the person was away: the sit/stand clock restarts
-  activeWindowMin: 5, // presence: input in the app or a desk move this recently counts as "active"
-  presenceStaleMin: 30, // presence: an app heartbeat older than this is forgotten (not listed, status unknown)
+  presenceStaleMin: 30, // presence: no heartbeat for this long and the person is not listed
 };
 
 // Reads the settings from env variables (strings), falling back to DEFAULTS.
@@ -29,7 +28,6 @@ export function configFromEnv(env = process.env) {
     defaultSitMin: num('HEALTH_DEFAULT_SIT_MIN', DEFAULTS.defaultSitMin),
     defaultStandMin: num('HEALTH_DEFAULT_STAND_MIN', DEFAULTS.defaultStandMin),
     breakMin: num('HEALTH_BREAK_MIN', DEFAULTS.breakMin),
-    activeWindowMin: num('HEALTH_ACTIVE_WINDOW_MIN', DEFAULTS.activeWindowMin),
     presenceStaleMin: num('HEALTH_PRESENCE_STALE_MIN', DEFAULTS.presenceStaleMin),
     moveEpsMm: DEFAULTS.moveEpsMm,
   };
@@ -80,8 +78,7 @@ export function createTracker(config = {}, seed = null) {
 }
 
 // What to tell the user now, or null. period = { position, since }, routine = active routine or null.
-// Returns { action: 'stand' | 'sit', limitMinutes, minutesInPosition, source: 'routine' | 'personal' | 'default' }.
-// config.sitSource names what set config.defaultSitMin (routes/health.js); no routine and no sitSource is 'default'.
+// Returns { action: 'stand' | 'sit', limitMinutes, minutesInPosition }.
 export function dueReminder(period, routine, nowMs, config = {}) {
   if (!period?.position || period.since == null) return null;
   const { defaultSitMin, defaultStandMin } = { ...DEFAULTS, ...config };
@@ -94,7 +91,6 @@ export function dueReminder(period, routine, nowMs, config = {}) {
     action: sitting ? 'stand' : 'sit',
     limitMinutes,
     minutesInPosition,
-    source: routine ? 'routine' : sitting ? config.sitSource ?? 'default' : 'default', // sitSource only names the sit limit
   };
 }
 
@@ -136,21 +132,4 @@ export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null
 export function standTargetMm(standingPreset) {
   const mm = Math.round(Number(standingPreset?.value) * 10);
   return Number.isFinite(mm) ? Math.min(1320, Math.max(680, mm)) : 1100;
-}
-
-// Presence status
-// "Active in the app or the desk moved recently". It says nothing about where the person is.
-// appAt = last time the browser sent an input heartbeat, movedAt = last time the desk moved (ms, or null).
-// A person is only known while they have a fresh app heartbeat (they opted in): without one, or with one older than
-// presenceStaleMin, the status is unknown even if the desk moved, so desk movement alone never puts anyone on a list.
-// Returns { status: 'active' | 'idle' | 'unknown', source: 'app' | 'desk' | null, minutesAgo: number | null }.
-// minutesAgo counts from the newer of the two; source names that newer one (app wins a tie).
-export function presenceStatus({ appAt = null, movedAt = null }, nowMs, config = {}) {
-  const windowMs = (config.activeWindowMin ?? DEFAULTS.activeWindowMin) * 60_000;
-  const staleMs = (config.presenceStaleMin ?? DEFAULTS.presenceStaleMin) * 60_000;
-  const unknown = { status: 'unknown', source: null, minutesAgo: null };
-  if (appAt === null || nowMs - appAt > staleMs) return unknown;
-  const source = movedAt !== null && (appAt === null || movedAt > appAt) ? 'desk' : 'app';
-  const age = Math.max(0, nowMs - (source === 'desk' ? movedAt : appAt));
-  return { status: age < windowMs ? 'active' : 'idle', source, minutesAgo: Math.floor(age / 60_000) };
 }

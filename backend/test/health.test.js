@@ -160,7 +160,7 @@ dbTest('the loop writes the first period and the endpoint reports it, reminder d
 
   const b = await (await get(url, `/api/health/${USER_B}`, USER_B)).json();
   assert.equal(b.reminder.action, 'stand');
-  assert.equal(b.reminder.source, 'default');
+  assert.equal(b.reminder.limitMinutes, 45);
   assert.ok(b.minutesInPosition >= 50 && b.minutesInPosition < 52, `minutesInPosition ${b.minutesInPosition}`);
   assert.ok(b.today.sittingMinutes >= 0);
 
@@ -264,13 +264,13 @@ dbTest('opting out removes the person: DELETE drops the entry at once, and an ol
   assert.equal((await del(url, { userId: USER_A.toUpperCase() }, undefined, USER_A)).status, 204); // case does not matter
   assert.deepEqual(await (await get(url, '/api/presence', ADMIN)).json(), []);
 
-  // retention: a heartbeat older than HEALTH_PRESENCE_STALE_MIN (here 0.02 min = 1.2 s) is not listed
+  // a person with no heartbeat for HEALTH_PRESENCE_STALE_MIN (here 0.02 min = 1.2 s) is not listed
   const short = await startApi({ DATABASE_URL: dbUrl, SIMULATOR_URL: 'http://127.0.0.1:1', HEALTH_LOOP: '0', ENABLE_USER_ADMIN_API: '1', HEALTH_PRESENCE_STALE_MIN: '0.02' });
   assert.equal((await post(short, { userId: USER_A })).status, 204);
   assert.equal((await (await get(short, '/api/presence', ADMIN)).json()).length, 1);
   await new Promise((r) => setTimeout(r, 1500));
   const stale = await (await get(short, '/api/presence', ADMIN)).json();
-  assert.deepEqual(stale.map((r) => [r.name, r.desk]), [['Amy', 'away']]); // listed as away, not hidden
+  assert.deepEqual(stale, []);
 });
 
 dbTest('presence heartbeat: state is active, idle or locked (default active), anything else is 400', async () => {
@@ -411,7 +411,7 @@ dbTest('health reminder: with no routine the sit limit follows the person own si
   await db.query(`insert into health (user_id, position, recorded_at) values ($1, 'sitting', now() - interval '25 minutes')`, [D]);
   const body = await (await get(url, `/api/health/${D}`, D)).json();
   assert.equal(body.reminder?.limitMinutes, 20);
-  assert.equal(body.reminder?.source, 'personal');
+  assert.equal(body.limitMinutes, 20);
   // the limit is cached for 10 min per user: more data does not change it at once
   for (const d of [4, 5, 6, 7, 8]) for (const [pos, h, m] of [['sitting', 9, 0], ['standing', 10, 0], ['sitting', 11, 0], ['standing', 12, 0]])
     await db.query('insert into health (user_id, position, recorded_at) values ($1, $2, $3)', [D, pos, new Date(ago(d, h).getTime() + m * 60_000)]);

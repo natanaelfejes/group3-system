@@ -78,9 +78,8 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null 
       const routine = await getActiveRoutine(userId);
       // Sit limit: the routine's, else the person's own (from their sitting bouts, once there is data), else the default
       const sitting = period?.position === 'sitting';
-      const personalMin = routine ? null : await personalSitMin(userId, now);
-      const minutes = personalMin ?? config.defaultSitMin;
-      const limits = routine ? config : { ...config, defaultSitMin: minutes, sitSource: personalMin == null ? 'default' : 'personal' };
+      const minutes = (!routine && sitting && (await personalSitMin(userId, now))) || config.defaultSitMin;
+      const limits = routine ? config : { ...config, defaultSitMin: minutes };
       const today = minutesBetween(await getHealthWithPrevious(userId, new Date(startOfDay)), startOfDay, now, live?.firstSeenAt, await loadDesk(atDesk, userId, startOfDay, now));
       const desk = await getDeskByUser(userId);
       const standing = routine?.standing_preset_id ? await getPresetById(routine.standing_preset_id) : null;

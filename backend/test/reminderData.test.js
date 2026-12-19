@@ -188,7 +188,7 @@ dbTest('a routine sets the sit limit', async () => {
   await db.query(`insert into routines (user_id, routine_name, sit_minutes, stand_minutes, is_active) values ($1, 'r', 30, 5, true)`, [ROUTINE]);
   const url = await api();
   const r = (await (await fetch(`${url}/api/health/${ROUTINE}`, { headers: as(ROUTINE) })).json()).reminder;
-  assert.deepEqual([r.limitMinutes, r.source], [30, 'routine']);
+  assert.equal(r.limitMinutes, 30);
 });
 
 dbTest('without the reminder_events table the default limit applies and export and delete still work', async () => {
@@ -196,7 +196,7 @@ dbTest('without the reminder_events table the default limit applies and export a
   await sitFor(OTHER, 50);
   const url = await api();
   const r = (await (await fetch(`${url}/api/health/${OTHER}`, { headers: as(OTHER) })).json()).reminder;
-  assert.deepEqual([r.limitMinutes, r.source], [45, 'default']);
+  assert.equal(r.limitMinutes, 45);
   const exported = await (await fetch(`${url}/api/users/${OTHER}/export`, { headers: as(OTHER) })).json();
   assert.deepEqual(exported.reminderEvents, []);
   const res = await json(await del(`${url}/api/users/${OTHER}/data`, { confirm: 'DELETE' }, OTHER));

@@ -120,11 +120,10 @@ usersRouter.delete('/users/:user_id', async (req, res, next) => {
       }
       await client.query('delete from users where user_id = $1', [userId]);
     });
-    // same in-memory cleanup as DELETE /users/:id/data (userData.js); monitor/presence are set in server.js
-    const { monitor, presence, atDesk } = req.app.locals;
+    // same in-memory cleanup as DELETE /users/:id/data (userData.js)
+    const { monitor, atDesk } = req.app.locals;
     forgetUser(userId);
     monitor?.forget(userId);
-    presence?.remove(userId);
     atDesk?.forget(userId);
     // Last, the Google login account in Supabase (auth.users). Without this it stays behind: the person can still sign
     // in with Google, gets no HeightHub account and can never sign up again. Their data is already gone at this point.
