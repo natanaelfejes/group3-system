@@ -22,9 +22,10 @@ import { createAtDesk, FLUSH_MS } from './services/atDesk.js';
 import { insertIntervals, PRESENCE_KEEP_DAYS, purgeOlderThan } from './repositories/presenceIntervals.js';
 import { createMonitor, startLoop } from './services/healthMonitor.js';
 import { configFromEnv } from './services/healthLogic.js';
-import { getAllDesks } from './repositories/desks.js';
+import { addDeskIfMissing, getAllDesks, getKnownMacs } from './repositories/desks.js';
+import { syncDesks } from './services/deskSync.js';
 import { getLastHealth, recordPositionAt } from './repositories/health.js';
-import { getDeskState } from './services/deskSimulatorClient.js';
+import { getDeskConfig, getDeskState } from './services/deskSimulatorClient.js';
 import { supabaseAdmin } from './services/supabaseAdmin.js';
 
 const app = express();
@@ -166,6 +167,10 @@ app.listen(config.server.port, config.server.host, (error) => {
     atDesk.tick();
   }, tickMs).unref();
   if (pool) {
+    // New simulator desks get a free row in desks, so admins can assign them (services/deskSync.js). At start, then every 5 min.
+    const sync = () => syncDesks({ listMacs: listDeskIds, knownMacs: getKnownMacs, getConfig: getDeskConfig, addDesk: addDeskIfMissing });
+    sync();
+    setInterval(sync, Number(process.env.DESK_SYNC_MS) > 0 ? Number(process.env.DESK_SYNC_MS) : 300_000).unref();
     // Every flush writes the queued intervals plus the open ones up to now (same start, later end), so a crash loses under 5 min.
     const flush = () => {
       const batch = atDesk.takeQueue();
