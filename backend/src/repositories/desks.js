@@ -41,3 +41,17 @@ export const getSavedPositions = (db = pool) =>
     `select mac_address as id, last_height as position_mm from desks
      where mac_address is not null and last_height is not null order by mac_address`,
   );
+// The MAC addresses that already have a row (lowercase).
+export const getKnownMacs = async (db = pool) =>
+  (await rows(db, 'select mac_address from desks where mac_address is not null')).map((row) => row.mac_address);
+
+// A free desk row for a simulator desk. Nothing happens if the MAC already has a row, so a second sync
+// or a maintenance power switch at the same moment can't make a duplicate. True if a row was added.
+export async function addDeskIfMissing(mac, manufacturer, db = pool) {
+  const added = await rows(
+    db,
+    'insert into desks (mac_address, manufacturer) values ($1, $2) on conflict (mac_address) do nothing returning desk_id',
+    [String(mac).toLowerCase(), manufacturer],
+  );
+  return added.length > 0;
+}

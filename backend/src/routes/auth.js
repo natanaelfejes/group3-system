@@ -1,8 +1,7 @@
-import { urlNoPath, fullUrl} from "../helpers/urlHelper.js";
+import { urlNoPath } from "../helpers/urlHelper.js";
 import {Router} from "express";
 import {config} from "../config/var.js";
 import { pool } from "../db.js";
-import { pickUserRow } from "../helpers/pickUserRow.js";
 
 
 
@@ -24,8 +23,7 @@ authRouter.get("/auth/google", async (req, res) => {
     })
 
     if(error || !data?.url) {
-        const currentFullUrl = fullUrl(req);
-        console.error(`Error authenticating in ${currentFullUrl}: ${error}`);
+        console.error(`Google sign-in could not start: ${error}`);
 
         return res.status(500).json({error: "Failed to authenticate."})
     }
@@ -67,6 +65,13 @@ export async function requireAuth(req, res, next) {
     }
 }
 
+// Our users row for the logged-in person (verified claims from requireAuth), or null.
+// The Supabase trigger creates the row on the first Google sign-in with the same id as the login, so the id is enough.
+export async function sessionUserRow(claims) {
+    const { rows } = await pool.query('select user_id, name, email, role from users where user_id = $1', [claims.sub]);
+    return rows[0] ?? null;
+}
+
 authRouter.post('/auth/logout', requireAuth, async (req, res) => {
     const { error } = await req.supabase.auth.signOut({
         scope: 'local'
@@ -80,17 +85,12 @@ authRouter.post('/auth/logout', requireAuth, async (req, res) => {
 });
 
 // The web app needs our own user row (user_id, role), not only the Supabase token: the role decides which pages show.
-// Signed in with Google but no row in public.users yet = 403, an admin has to add the person first.
+// Signed in but no row in public.users = 403 (the row is made by the sign-up trigger, or was deleted by an admin).
 authRouter.get('/auth/me', requireAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
-        // An admin-created row has its own id, so Google logins may also match by email (see pickUserRow). The row keeps its id (the other tables point at it).
-        const { rows } = await pool.query(
-            'select user_id, name, email, role from public.users where user_id = $1 or lower(email) = lower($2) order by created_at, user_id',
-            [req.user.sub, req.user.email ?? ''],
-        );
-        const row = pickUserRow(rows, req.user);
+        const row = await sessionUserRow(req.user);
         if (!row) return res.status(403).json({ error: 'No HeightHub account for this login' });
         return res.json(row);
     } catch (err) {

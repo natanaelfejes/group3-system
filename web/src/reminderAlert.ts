@@ -77,6 +77,36 @@ export function notifyReminder(action: 'stand' | 'sit', minutes: number) {
   }
 }
 
+// "Not now": hides a reminder for SNOOZE_MIN minutes. Only in this browser (localStorage, per user), nothing is sent
+// to the backend. If the reminder is still due when the time is up, it shows and alerts again.
+export const SNOOZE_MIN = 10
+export type Snooze = { action: 'stand' | 'sit'; until: number } // until: ms since the epoch
+
+const snoozeKey = (userId: string) => `reminderSnooze:${userId}`
+
+export function loadSnooze(userId: string | undefined): Snooze | null {
+  if (!userId) return null
+  try {
+    const s = JSON.parse(localStorage.getItem(snoozeKey(userId)) ?? 'null')
+    return s && (s.action === 'stand' || s.action === 'sit') && Number.isFinite(s.until) ? s : null
+  } catch {
+    return null
+  }
+}
+
+export function saveSnooze(userId: string | undefined, snooze: Snooze | null) {
+  if (!userId) return
+  try {
+    if (snooze) localStorage.setItem(snoozeKey(userId), JSON.stringify(snooze))
+    else localStorage.removeItem(snoozeKey(userId))
+  } catch {
+    // not saved: the snooze still works until the page is reloaded
+  }
+}
+
+export const isSnoozed = (snooze: Snooze | null, action: 'stand' | 'sit' | null, nowMs: number): boolean =>
+  !!snooze && !!action && snooze.action === action && nowMs < snooze.until
+
 // Sets the title prefix for the active reminder (null clears it); safe to call repeatedly.
 export function setTitleAlert(action: 'stand' | 'sit' | null) {
   const bare = document.title.replace(/^\((Stand up|Sit down)\) /, '')

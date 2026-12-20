@@ -51,7 +51,7 @@ export const insertIntervals = async (list, db = pool) => {
     ? orNull(async () => {
         const values = unique.flatMap((i) => [i.userId, new Date(i.a), new Date(i.b)]);
         const marks = unique.map((_, k) => `($${3 * k + 1}::uuid, $${3 * k + 2}::timestamptz, $${3 * k + 3}::timestamptz)`).join(', ');
-        // join users: a heartbeat for an id that is not a user (there is no login yet) is dropped, not a failed batch
+        // join users: a heartbeat for an id that is not a user (deleted in the meantime) is dropped, not a failed batch
         await db.query(
           `insert into presence_intervals (user_id, started_at, ended_at)
              select v.u, v.s, v.e from (values ${marks}) as v(u, s, e) join users on users.user_id = v.u where v.e > v.s
@@ -68,6 +68,3 @@ export const PRESENCE_KEEP_DAYS = 90;
 // Retention: drops intervals that ended more than `days` ago. Returns the count, or null when the table is missing.
 export const purgeOlderThan = (days, db = pool) =>
   orNull(async () => (await db.query('delete from presence_intervals where ended_at < now() - make_interval(days => $1)', [days])).rowCount);
-
-export const exportIntervals = (userId, db = pool) =>
-  orNull(() => rows(db, 'select started_at, ended_at from presence_intervals where user_id = $1 order by started_at', [userId]));

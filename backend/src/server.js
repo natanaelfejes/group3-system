@@ -1,43 +1,50 @@
 import express from 'express';
-import cors from "cors"
 import { desksRouter, stuckWatch } from './routes/desks.js';
 import { listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
 import {AuthenticatorService} from "./services/authenticatorService.js";
 import {config} from "./config/var.js";
-import {authRouter} from "./routes/auth.js";
+import {authRouter, requireAuth} from "./routes/auth.js";
+import { loadUser, requireRole, requireSelf, requireSelfInBody } from './middleware/roles.js';
+import { UUID } from './repositories/helpers.js';
 import { usersRouter } from './routes/users.js';
 import { checkDb, pool } from './db.js';
 import { healthRouter } from './routes/health.js';
 import { userDataRouter } from './routes/userData.js';
+import { presetsRoutinesRouter } from './routes/presetsRoutines.js';
 import { insightsRouter } from './routes/insights.js';
 import { maintenanceRouter } from './routes/maintenance.js';
 import { snapshotUsage } from './services/usageSnapshot.js';
 import { getDesk } from './services/deskSimulatorClient.js';
 import { upsertUsage } from './repositories/usage.js';
-import { presenceRouter } from './routes/presence.js';
+import { heartbeatBody, presenceRouter } from './routes/presence.js';
 import { createPresence } from './services/presence.js';
 import { createAtDesk, FLUSH_MS } from './services/atDesk.js';
 import { insertIntervals, PRESENCE_KEEP_DAYS, purgeOlderThan } from './repositories/presenceIntervals.js';
 import { createMonitor, startLoop } from './services/healthMonitor.js';
 import { configFromEnv } from './services/healthLogic.js';
-import { getAllDesks } from './repositories/desks.js';
+import { addDeskIfMissing, getAllDesks, getKnownMacs } from './repositories/desks.js';
+import { syncDesks } from './services/deskSync.js';
 import { getLastHealth, recordPositionAt } from './repositories/health.js';
-import { getDeskState } from './services/deskSimulatorClient.js';
+import { getDeskConfig, getDeskState } from './services/deskSimulatorClient.js';
 import { supabaseAdmin } from './services/supabaseAdmin.js';
-
-///!! Important
-///   The requireAuth() method has to be added to all routes that require auth.
-///!!
 
 const app = express();
 
-// Set up cors policy and allow the web client to send cookies
-// - Configures express to allow cross origin requests from the specified url, permitting cookies, authorization headers or certificates
-app.use(cors({
-  origin: config.client.url,
-  credentials: true,
-}));
 app.set('trust proxy', 1); // behind nginx in compose, so req.ip is the real client (nginx sets X-Forwarded-For)
+// Without SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY login is off: req.supabase stays unset and auth routes answer 503,
+// while the desk, health and Pico routes keep working (tests and CI run without Supabase).
+const authConfigured = Boolean(config.supaBase.url && config.supaBase.publishableKey);
+app.use((req, res, next) => {
+  if (!authConfigured) return next();
+  try {
+    const authService = new AuthenticatorService(config.supaBase.publishableKey, config.supaBase.url);
+    req.supabase = authService.getClient(req, res);
+
+    next();
+  } catch(err) {
+    res.status(500).json({error: "Failed internal initialisation"})
+  }
+})
 // Health monitor and presence memory (docs/health-logic.md). Created here because the presence route has its own
 // small body limit and so must be mounted before the app-wide JSON parser below. The loop is started at the end.
 const healthConfig = configFromEnv();
@@ -53,23 +60,31 @@ const monitor = createMonitor(
 const adminApi = process.env.ENABLE_USER_ADMIN_API === '1'; // same switch as the users admin routes below
 const presence = createPresence();
 const atDesk = createAtDesk(); // the one at-desk signal: reminders, stats and the admin list all read it
+
+// ===== Who may call what (SCRUM-75) =====
+// A route without a rule here is open to everybody. Open on purpose: /api/health, /api/auth/* and the desk routes the Pico calls.
+//   signedIn         any logged-in user, their row is in req.dbUser
+//   only('admin')    only these roles
+//   ownOr('admin')   the person in :userId, or these roles
+const signedIn = [(req, res, next) => (req.user ? next() : requireAuth(req, res, next)), loadUser()];
+const only = (...roles) => [...signedIn, requireRole(...roles)];
+// Not a uuid: skip the rule, the route answers 400 or 404 itself
+const skipUnlessUuid = (read) => (req, _res, next) => (UUID.test(String(read(req) ?? '')) ? next() : next('route'));
+const ownOr = (...roles) => [skipUnlessUuid((req) => req.params.userId), ...signedIn, requireSelf('userId', ...roles)];
+
+app.all(['/api/health/:userId', '/api/heights/:userId'], ownOr());
+app.all('/api/presence/heartbeat', heartbeatBody, skipUnlessUuid((req) => req.body?.userId), ...signedIn, requireSelfInBody('userId'));
+if (adminApi) {
+  app.all(['/api/users', '/api/users/:userId', '/api/db/desks'], only('admin'));
+  app.all(['/api/presence', '/api/health/activity'], only('admin'));
+  app.all('/api/stats/:userId', ownOr());
+  app.all(['/api/users/:userId/export', '/api/users/:userId/data'], ownOr('admin'));
+  app.all(['/api/maintenance/anomalies', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], only('maintenance_worker', 'admin'));
+}
+
 app.use('/api/presence', presenceRouter({ presence, monitor, config: healthConfig, atDesk, adminApi }));
 
 app.use(express.json()); // lets us read JSON sent in requests
-// Without SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY login is off: req.supabase stays unset and auth routes answer 503,
-// while the desk, health and Pico routes keep working (tests and CI run without Supabase).
-const authConfigured = Boolean(config.supaBase.url && config.supaBase.publishableKey);
-app.use((req, res, next) => {
-  if (!authConfigured) return next();
-  try {
-    const authService = new AuthenticatorService(config.supaBase.publishableKey, config.supaBase.url);
-    req.supabase = authService.getClient(req, res);
-
-    next();
-  } catch(err) {
-    res.status(500).json({error: "Failed internal initialisation"})
-  }
-})
 // ===== Routes =====
 
 // Checks if the API, the simulator and the database are working.
@@ -93,9 +108,9 @@ app.get('/api/health', async (_req, res) => {
 // All desk endpoints are in routes/desks.js
 app.use('/api/desks', desksRouter);
 app.use("/api/", authRouter);
+app.use('/api', presetsRoutinesRouter()); // logged-in user's own presets and routines
 
-// User admin (/api/users, /api/db/desks): no authentication yet, so it is off unless ENABLE_USER_ADMIN_API=1.
-// Enable it only when requests are authenticated (nginx exposes /api/ publicly).
+// User admin (/api/users, /api/db/desks) and the GDPR routes: off unless ENABLE_USER_ADMIN_API=1.
 if (adminApi) {
   app.use('/api', userDataRouter({ monitor, presence, atDesk }));
   Object.assign(app.locals, { monitor, presence, atDesk }); // usersRouter DELETE clears them
@@ -152,6 +167,10 @@ app.listen(config.server.port, config.server.host, (error) => {
     atDesk.tick();
   }, tickMs).unref();
   if (pool) {
+    // New simulator desks get a free row in desks, so admins can assign them (services/deskSync.js). At start, then every 5 min.
+    const sync = () => syncDesks({ listMacs: listDeskIds, knownMacs: getKnownMacs, getConfig: getDeskConfig, addDesk: addDeskIfMissing });
+    sync();
+    setInterval(sync, Number(process.env.DESK_SYNC_MS) > 0 ? Number(process.env.DESK_SYNC_MS) : 300_000).unref();
     // Every flush writes the queued intervals plus the open ones up to now (same start, later end), so a crash loses under 5 min.
     const flush = () => {
       const batch = atDesk.takeQueue();
