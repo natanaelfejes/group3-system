@@ -80,7 +80,12 @@ jobs:
       - name: The Pico's request moves a desk (see docs/pico-api.md)
         run: |
           id=$(curl -fsS http://localhost:8081/api/desks | jq -r '.[0]')
-          curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"position_mm":1000}' "http://localhost:8081/api/desks/$id/position" | jq -e '.position_mm == 1000'
+          curl -fsS -X PUT -H 'Content-Type: application/json' -H 'X-Desk-Client: pico' -d '{"position_mm":1000}' "http://localhost:8081/api/desks/$id/position" | jq -e '.position_mm == 1000'
+      # The saved positions are tested with Postgres in the backend job (test/maintenance.test.js).
+      - name: The Pico's request for the saved positions reaches the backend (see docs/pico-api.md)
+        run: |
+          test "$(curl -s -o body.json -w '%{http_code}' http://localhost:8081/api/desks/saved-positions)" = 503
+          jq -e '.error == "Database not configured"' body.json
       - if: failure()
         run: docker compose logs --no-color --tail 50 | sed "s/$SIMULATOR_API_KEY/***/g"
       - if: always()

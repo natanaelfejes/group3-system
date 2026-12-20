@@ -60,7 +60,8 @@ Tests for it need a throwaway Postgres on localhost and skip without `TEST_DATAB
 | GET | `/api/desks/:deskId/config` | `{ name, manufacturer }` |
 | GET | `/api/desks/:deskId/usage` | `{ activationsCounter, sitStandCounter }` |
 | GET | `/api/desks/:deskId/errors` | `[{ time_s, errorCode }]`, newest first (93 = collision) |
-| PUT | `/api/desks/:deskId/position` | Body `{"position_mm": 1000}`. Returns `{"position_mm": 1000}`, the target the desk accepted |
+| GET | `/api/desks/saved-positions` | `[{"id": "cd:fb:1a:53:fb:e6", "position_mm": 1000}]`: the height each desk was last moved to from the website, for the Pico's return button. 503 when the database is missing or down |
+| PUT | `/api/desks/:deskId/position` | Body `{"position_mm": 1000}`. Returns `{"position_mm": 1000}`, the target the desk accepted. Saved as the desk's `last_height`, unless the request has the header `X-Desk-Client: pico` |
 
 Errors are always JSON: `{"error": "..."}`.
 

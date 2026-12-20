@@ -212,6 +212,12 @@ test('PUT position with broken JSON is 400', async () => {
   assert.equal(lastPut, undefined);
 });
 
+test('saved positions without a database is 503, not a bad desk id', async () => {
+  const res = await call('/api/desks/saved-positions');
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { error: 'Database not configured' });
+});
+
 test('bad desk id is 400 (also path tricks and ids with extra characters around a real one)', async () => {
   for (const bad of ['not-a-mac', '..%2F..%2Fx', `${DESK}%2F..%2Fx`, `${DESK}x`, `x${DESK}`]) {
     assert.equal((await call(`/api/desks/${bad}`)).status, 400, bad);
