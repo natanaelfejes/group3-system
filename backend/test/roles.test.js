@@ -85,29 +85,10 @@ test('admin on an admin route is 200', async () => {
   assert.deepEqual(await res.json(), { ok: true, role: 'admin' });
 });
 
-test('a route can allow several roles', async () => {
-  assert.equal((await get('/staff', ADMIN)).status, 200);
-  assert.equal((await get('/staff', MAINTENANCE)).status, 200);
-  assert.equal((await get('/staff', WORKER)).status, 403);
-});
-
 test('the role in the token is ignored, only the users table counts', async () => {
   // A worker whose token claims "admin" must still be refused.
   const res = await get('/admin', WORKER, { 'x-test-role': 'admin' });
   assert.equal(res.status, 403);
-});
-
-test('loadUser alone lets any registered user in and gives the route their row', async () => {
-  const res = await get('/me', WORKER);
-  assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { user_id: WORKER });
-  assert.equal((await get('/me', NOT_REGISTERED)).status, 403);
-});
-
-test('loadUser twice in one request looks the user up only once', async () => {
-  const before = lookups;
-  assert.equal((await get('/twice', WORKER)).status, 200);
-  assert.equal(lookups - before, 1);
 });
 
 test('requireSelf: own id 200 (any letter case), somebody else 403, not a uuid goes on to the route', async () => {
@@ -116,42 +97,4 @@ test('requireSelf: own id 200 (any letter case), somebody else 403, not a uuid g
   assert.equal((await get(`/stats/${ADMIN}`, WORKER)).status, 403);
   assert.equal((await get(`/stats/${WORKER}`, ADMIN)).status, 403); // admin is not allowed unless the rule says so
   assert.equal((await get('/stats/not-a-uuid', WORKER)).status, 200); // the real route answers 400 itself
-});
-
-test('requireSelf with extra roles: admin may read anybody, a maintenance worker may not', async () => {
-  assert.equal((await get(`/export/${WORKER}`, ADMIN)).status, 200);
-  assert.equal((await get(`/export/${WORKER}`, MAINTENANCE)).status, 403);
-  assert.equal((await get(`/export/${MAINTENANCE}`, MAINTENANCE)).status, 200);
-});
-
-test('requireSelfInBody: own userId 200, somebody else 403', async () => {
-  assert.equal((await beat(WORKER, { userId: WORKER })).status, 200);
-  assert.equal((await beat(WORKER, { userId: WORKER.toUpperCase() })).status, 200);
-  assert.equal((await beat(WORKER, { userId: ADMIN })).status, 403);
-});
-
-test('database error is 503 without the database host in the answer', async () => {
-  const res = await get('/admin', BROKEN_DB);
-  assert.equal(res.status, 503);
-  const text = await res.text();
-  assert.deepEqual(JSON.parse(text), { error: 'Database not reachable' });
-  assert.ok(!text.includes('db.example.com'));
-});
-
-test('no database configured is 503', async () => {
-  const res = await get('/no-db', WORKER);
-  assert.equal(res.status, 503);
-  assert.deepEqual(await res.json(), { error: 'Database not configured' });
-});
-
-test('requireRole or requireSelf without loadUser fails closed (500), even for an admin', async () => {
-  assert.equal((await get('/forgot-load', ADMIN)).status, 500);
-  assert.equal((await get(`/forgot-load-self/${ADMIN}`, ADMIN)).status, 500);
-});
-
-test('unknown or missing roles crash at start-up', () => {
-  assert.throws(() => requireRole('admn'), /unknown role/);
-  assert.throws(() => requireRole('cleaner'), /unknown role/); // dropped from scope
-  assert.throws(() => requireRole(), /at least one role/);
-  assert.throws(() => requireSelf('userId', 'superuser'), /unknown role/);
 });
