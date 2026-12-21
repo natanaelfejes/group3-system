@@ -8,7 +8,7 @@ const MAX_USERS = 5000;
 export const FLUSH_MS = 5 * MIN; // queued intervals and a checkpoint of the open ones are written this often
 
 // rec = { state: 'active' | 'idle' | 'locked', stateSince, lastBeatAt }. Returns { present, awaySince (ms, or null if present) }.
-export function deskStatus(rec, nowMs) {
+function deskStatus(rec, nowMs) {
   const stateEnd = rec.state === 'locked' ? rec.stateSince : rec.state === 'idle' ? rec.stateSince + IDLE_AWAY_MS : Infinity;
   const present = nowMs < stateEnd && nowMs - rec.lastBeatAt < SILENT_MS;
   // away from the end of the idle (or lock) while beats still come, from the last beat once they stop
@@ -17,7 +17,7 @@ export function deskStatus(rec, nowMs) {
 }
 
 // 'at_desk' | 'away' | 'break'
-export function deskLabel(rec, nowMs, breakMin) {
+function deskLabel(rec, nowMs, breakMin) {
   const { present, awaySince } = deskStatus(rec, nowMs);
   return present ? 'at_desk' : nowMs - awaySince >= breakMin * MIN ? 'break' : 'away';
 }

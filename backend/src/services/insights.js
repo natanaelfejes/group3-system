@@ -10,7 +10,7 @@ const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const round5 = (x) => Math.round(x / 5) * 5;
 
 // Each period is capped at 180 min; with desk, only the time at the desk counts.
-export function periods(healthRows, fromMs, toMs, nowMs, capMin = MAX_PERIOD_MIN, desk = null) {
+function periods(healthRows, fromMs, toMs, nowMs, capMin = MAX_PERIOD_MIN, desk = null) {
   const sorted = healthRows
     .map((r) => ({ position: r.position, t: new Date(r.recorded_at).getTime() }))
     .sort((x, y) => x.t - y.t);

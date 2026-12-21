@@ -157,7 +157,7 @@ app.listen(config.server.port, config.server.host, (error) => {
     process.exit(1);
   }
   console.log(`API listening on http://${config.server.host}:${config.server.port}`);
-  // At-desk tick every 30 s (PRESENCE_TICK_MS is for tests)
+  // At-desk tick every 30 s (PRESENCE_TICK_MS can override it)
   const tickMs = Number(process.env.PRESENCE_TICK_MS) > 0 ? Number(process.env.PRESENCE_TICK_MS) : 30_000;
   setInterval(() => atDesk.tick(), tickMs).unref();
   if (pool) {
