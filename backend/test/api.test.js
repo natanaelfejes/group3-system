@@ -1,6 +1,4 @@
-// Tests for the backend API. Run with: npm test (in backend/)
-// We start the real server (src/server.js) as a child process and talk to it over HTTP.
-// A small fake simulator on another port gives it desks to read, so no Docker is needed.
+// Runs the real server as a child process against a small fake simulator, so no Docker is needed.
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -68,8 +66,7 @@ function freePort() {
   });
 }
 
-// Starts src/server.js on a free port and waits until it says it is listening.
-// `env` overrides the defaults. Rejects (with the server's own output) if it dies or is silent for 5 s.
+// Rejects with the server's own output if it dies or is silent for 5 s.
 async function startApi(simulatorUrl, env = {}) {
   const port = await freePort();
   const child = spawn(process.execPath, ['src/server.js'], {

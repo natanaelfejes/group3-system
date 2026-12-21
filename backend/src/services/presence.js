@@ -1,7 +1,4 @@
-// ===== "Active in the app" memory =====
-// The browser sends a heartbeat every 30 s with its state. We keep one timestamp per user (the last time the state
-// was active), in memory only: nothing is written to the database and nothing but the time is kept.
-// The status rule is presenceStatus() in healthLogic.js. See docs/health-logic.md.
+// Memory only: one timestamp per user, nothing is written to the database.
 
 const MAX_USERS = 5000; // bounds memory
 
@@ -9,8 +6,7 @@ export function createPresence(now = Date.now) {
   const lastAppAt = new Map(); // userId -> ms
   return {
     beat(userId, state = 'active') {
-      // Only input refreshes the time (the first beat counts as one), idle and locked beats do not.
-      // Re-insert at the end, so the oldest entry is the first one.
+      // Only input refreshes the time; re-insert at the end so the oldest entry is first.
       const prev = lastAppAt.get(userId);
       lastAppAt.delete(userId);
       lastAppAt.set(userId, state === 'active' || prev === undefined ? now() : prev);

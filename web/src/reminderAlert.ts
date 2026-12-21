@@ -77,8 +77,7 @@ export function notifyReminder(action: 'stand' | 'sit', minutes: number) {
   }
 }
 
-// "Not now": hides a reminder for SNOOZE_MIN minutes. Only in this browser (localStorage, per user), nothing is sent
-// to the backend. If the reminder is still due when the time is up, it shows and alerts again.
+// Snooze is kept only in this browser (localStorage, per user); nothing is sent to the backend.
 export const SNOOZE_MIN = 10
 export type Snooze = { action: 'stand' | 'sit'; until: number } // until: ms since the epoch
 

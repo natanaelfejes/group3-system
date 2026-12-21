@@ -5,8 +5,7 @@ const POLL_MS = 30_000
 
 type Flag = { deskId: string; name: string | null; mac: string; metric: string; reason: string }
 
-// Desks with unusual usage or errors, or that stopped short of their target. Hidden when there are none,
-// or when the API is off (404) or fails: it is a hint, not a page.
+// Hidden when there are no stuck desks or the API fails: it is a hint, not a page.
 export function NeedsAttention() {
   const [flags, setFlags] = useState<Flag[]>([])
   useEffect(() => {

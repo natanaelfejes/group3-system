@@ -1,3 +1,4 @@
+-- dropped by 006
 -- One row per sit reminder: when it first fired and which limit (arm_min) was used.
 -- stood_within_10 stays null until the backend works it out from the health table (adaptive reminders), and stays null
 -- for good when the person left the desk (resolved = true: not asked again).

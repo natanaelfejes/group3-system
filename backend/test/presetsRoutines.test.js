@@ -1,6 +1,4 @@
-// /api/presets and /api/routines against a real Postgres (TEST_DATABASE_URL) and the real server.
-// Login is faked: SUPABASE_URL points at a small local server that accepts any token, and each request carries a
-// session cookie for user A or B, so the real requireAuth and users lookup run.
+// Login is faked: SUPABASE_URL points at a local server that accepts any token, so the real requireAuth runs.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -53,8 +51,7 @@ async function startApi(env) {
 }
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-// The cookie @supabase/ssr reads for SUPABASE_URL http://127.0.0.1:<port>: an unsigned HS256 token the fake accepts
-// who: a user id
+// Unsigned HS256 session cookie that the fake Supabase accepts, for user id `who`.
 function sessionCookie(who) {
   const claims = typeof who === 'string' ? { sub: who } : who;
   const exp = Math.floor(Date.now() / 1000) + 3600;

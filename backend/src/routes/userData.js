@@ -3,10 +3,7 @@ import { pool } from '../db.js';
 import { transaction, UUID } from '../repositories/helpers.js';
 import { forgetUser } from './health.js';
 
-// ===== GET /api/users/:userId/export and DELETE /api/users/:userId/data =====
-// A person's right to a copy of their data and to have their history erased (GDPR art. 15, 17, 20).
-// Only mounted when ENABLE_USER_ADMIN_API=1. Only for the person themselves or an admin (checked in server.js).
-// See docs/health-logic.md.
+// GDPR art. 15, 17, 20: a copy of a person's data and erasing their history.
 
 const hasIntervals = async (db) => (await db.query(`select to_regclass('presence_intervals') is not null as ok`)).rows[0].ok;
 

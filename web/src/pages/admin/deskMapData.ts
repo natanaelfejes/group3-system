@@ -6,14 +6,11 @@ export const STAND_MM = 900 // same as HEALTH_THRESHOLD_MM in backend/src/servic
 
 export type DbDesk = { desk_id: string; manufacturer: string; user_id: string | null; mac_address: string | null }
 export type DbUser = { user_id: string; name: string }
-// One row of GET /api/health/activity: a desk and when it last moved. Personal data, so it is only served when
-// ENABLE_USER_ADMIN_API=1 (404 otherwise).
+// Personal data, so only served when ENABLE_USER_ADMIN_API=1.
 export type DeskActivity = { deskId: string; manufacturer: string; lastMovedMinutesAgo: number | null }
-// One row of GET /api/presence (people who share activity only): `desk` is the backend's at-desk signal and
-// `deskId` the MAC of the desk assigned to that person (desks.user_id), or null
+// `deskId` is the MAC of the desk assigned to that person, or null.
 export type PresenceRow = { name: string; desk: 'at_desk' | 'away' | 'break'; deskId: string | null }
-// 'free' = nobody assigned (no presence line), 'not sharing' = assigned, but no presence row,
-// 'unavailable' = /api/presence failed, so we do not know (must not look like an opt-out)
+// 'unavailable' means /api/presence failed, which must not look like an opt-out.
 export type Presence = 'at desk' | 'on a break' | 'away' | 'not sharing' | 'unavailable' | 'free'
 
 // The one wording of presence, used by the desk map and the user table
@@ -33,8 +30,7 @@ export type Tile = {
   movedMinAgo: number | null
 }
 
-// One tile per desk in the database, plus any desk the simulator lists that the database does not know.
-// `live` holds the desks that answered this round; a desk missing from it is Off.
+// A desk missing from `live` this round is Off.
 export function buildTiles(live: Map<string, DeskData>, simulatorIds: string[], dbDesks: DbDesk[], users: DbUser[], presence: PresenceRow[] | null, activity: DeskActivity[]): Tile[] {
   const low = (s: string) => s.toLowerCase()
   const rows: { key: string; mac: string | null; db: DbDesk | null }[] = dbDesks.map((db) => ({ key: db.desk_id, mac: db.mac_address, db }))

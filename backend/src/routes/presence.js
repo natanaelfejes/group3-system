@@ -7,12 +7,7 @@ import { DEFAULTS, presenceStatus } from '../services/healthLogic.js';
 import { countedMs, makeDesk } from '../services/atDesk.js';
 import { getIntervalsMany } from '../repositories/presenceIntervals.js';
 
-// ===== Presence signal (docs/health-logic.md) =====
-// POST /api/presence/heartbeat { userId, state?, idleMs? }  active, idle or locked (default active); idleMs = how long it was idle already
-// DELETE /api/presence/heartbeat { userId }  the user switched sharing off: the entry is removed
-// GET  /api/presence                        one row per user who sent a heartbeat: { name, state, minutesAgo, desk, deskId, atDeskMinutes }
-// GET (a list of named people, without user ids) is only mounted when ENABLE_USER_ADMIN_API=1 and is for admins only.
-// POST and DELETE need the person's own login. Both are checked in server.js.
+// GET (admins) only when ENABLE_USER_ADMIN_API=1; POST and DELETE need the person's own login (server.js).
 const STATES = ['active', 'idle', 'locked'];
 
 // Runs in server.js before the login check, which needs the userId. Too big -> 413, broken JSON -> 400.

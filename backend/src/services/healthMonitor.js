@@ -1,10 +1,4 @@
-// ===== Loop that polls the assigned desks and writes sit/stand periods to the health table =====
-// The decisions are in healthLogic.js. This file only does the I/O, and gets its helpers as `deps`
-// so a test can pass fakes:
-//   listAssignedDesks() -> [{ user_id, mac_address }]
-//   getHeight(mac)      -> height in mm
-//   getLast(userId)     -> the user's newest health row or null
-//   record(userId, position, at, heightMm)
+// I/O only (decisions are in healthLogic.js); helpers come in as `deps` so tests can pass fakes.
 import { createTracker } from './healthLogic.js';
 
 export function createMonitor(deps, config = {}) {
@@ -31,8 +25,7 @@ export function createMonitor(deps, config = {}) {
       if (!Number.isFinite(height)) throw new Error('desk gave no height');
       const change = entry.tracker.observe(height);
       if (change) entry.pending.push({ ...change, heightMm: height }); // the height that settled the change
-      // A failed write stays in `pending` and is retried on the next poll with the same change,
-      // so the real period start (and the tracker's lastMovedAt) are kept.
+      // A failed write stays in `pending` and is retried next poll, so the real period start is kept.
       // Stop if the user was forgotten while this poll ran (their data was erased)
       while (entry.pending.length && trackers.get(userId) === entry) {
         const next = entry.pending[0];

@@ -1,8 +1,4 @@
-// Demo data: fake health rows (position and desk height) for the given users, from a small generative model.
-// Usage (in backend/): DATABASE_URL=... node scripts/seed-demo.js --user <uuid> [--user <uuid> ...] [--days 28] [--seed 1] [--write] [--replace]
-// Users get the personas sit-heavy, balanced and stander in turn. Same --seed and same day give the same rows.
-// It never runs without an explicit --user, and it is a dry run unless --write is given. Rows already in the window
-// stop it, unless --replace deletes them first (the summary says how many). Seed dedicated demo accounts only.
+// Fake health rows for demo accounts only; a dry run unless --write. Usage: docs/health-logic.md.
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { UUID } from '../src/repositories/helpers.js';
@@ -28,10 +24,7 @@ export function rng(seed) {
   };
 }
 
-// Rows [{ position, recorded_at: Date, height_mm }] oldest first, for `days` days ending at endMs.
-// Workday about 08:00-17:00 on Monday to Friday, no change during a lunch gap of 45-60 min around 12:00.
-// The desk is lowered when leaving for lunch and at the end of the day.
-// Dwell times are exponential (a Markov chain over sit and stand), heights are the person's own two heights +-8 mm.
+// Workday 08:00-17:00 Mon-Fri with a lunch gap; dwell times are exponential (a Markov chain over sit and stand).
 export function generateRows({ persona, days, endMs, random }) {
   const { sitMin, standMin } = PERSONAS[persona];
   const base = { sitting: 700 + Math.floor(random() * 80), standing: 1000 + Math.floor(random() * 130) };

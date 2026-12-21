@@ -1,5 +1,4 @@
-// Tests for src/services/healthLogic.js and healthMonitor.js. No database, no network, fake clock.
-// Run with: npm test (in backend/)
+// Tests for healthLogic.js and healthMonitor.js. No database, no network, fake clock.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTracker, dueReminder, configFromEnv, DEFAULTS } from '../src/services/healthLogic.js';
@@ -54,8 +53,6 @@ test('reminder: default is 45 min sitting and 45 min standing', () => {
   const stand = { position: 'standing', since: T0 };
   assert.equal(dueReminder(stand, null, T0 + 44 * MIN), null);
   assert.deepEqual(dueReminder(stand, null, T0 + 45 * MIN), { action: 'sit', limitMinutes: 45, minutesInPosition: 45, source: 'default' });
-  // sitSource names the sit limit only
-  assert.equal(dueReminder(stand, null, T0 + 45 * MIN, { sitSource: 'personal' }).source, 'default');
   assert.equal(dueReminder(stand, null, T0 + 20 * MIN, { defaultStandMin: 20 }).limitMinutes, 20);
   assert.equal(configFromEnv({ HEALTH_DEFAULT_STAND_MIN: '30' }).defaultStandMin, 30);
   assert.equal(dueReminder({ position: null, since: null }, null, T0), null);

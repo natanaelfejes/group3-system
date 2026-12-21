@@ -1,6 +1,4 @@
-// ===== Live stuck check =====
-// After the backend moves a desk, look once when the move should be done. If the desk is not at the target (see
-// isStuck), remember it in memory until the next move of that desk. Lost on restart, which is fine: it is a live flag.
+// Flags stay in memory until the desk's next move; lost on restart, which is fine for a live flag.
 import { isStuck, moveBudgetMs } from './anomalies.js';
 
 const realClock = {

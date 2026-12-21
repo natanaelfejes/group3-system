@@ -3,9 +3,7 @@ import { pool } from '../db.js';
 import { getAllDesks } from '../repositories/desks.js';
 import { localDay } from '../services/anomalies.js';
 
-// ===== GET /api/maintenance/anomalies =====
-// Desks that did not reach their last target (services/stuckWatch.js). Only served when ENABLE_USER_ADMIN_API=1
-// (404 otherwise), like /api/stats, until maintenance has a login. See docs/health-logic.md.
+// 404 unless ENABLE_USER_ADMIN_API=1, until maintenance has a login.
 
 export function maintenanceRouter({ adminApi = false, stuck, db = pool, deskName = async () => null, now: clock = Date.now } = {}) {
   const router = Router();

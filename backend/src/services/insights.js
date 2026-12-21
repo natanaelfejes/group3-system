@@ -1,4 +1,3 @@
-// ===== Stats, favourite heights and presence model (pure: no database, no HTTP, no timers) =====
 // Rules and chosen numbers: docs/health-logic.md. Times are milliseconds since the epoch, the clock is passed in.
 import { kernelDensityEstimation, median } from 'simple-statistics';
 import { countedMs } from './atDesk.js';
@@ -10,9 +9,7 @@ export const MIN_TRACKED_MIN = 60; // a day with less is skipped by the streak a
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const round5 = (x) => Math.round(x / 5) * 5;
 
-// Rows (oldest first or not) -> [{ position, a, b, ms }] between fromMs and toMs, each period capped at 180 min.
-// The row before fromMs supplies the position at fromMs. ms is the part of it that counts: with desk (the person's
-// at-desk intervals, see atDesk.js makeDesk) only the time at the desk, else all of it.
+// Each period is capped at 180 min; with desk, only the time at the desk counts.
 export function periods(healthRows, fromMs, toMs, nowMs, capMin = MAX_PERIOD_MIN, desk = null) {
   const sorted = healthRows
     .map((r) => ({ position: r.position, t: new Date(r.recorded_at).getTime() }))
@@ -53,8 +50,7 @@ export function dailySummary(healthRows, dayStartMs, nowMs, desk = null) {
   return { sittingMin: Math.floor(ms.sitting / MIN), standingMin: Math.floor(ms.standing / MIN), transitions };
 }
 
-// Consecutive goal-met days ending yesterday, plus today if already met. days = oldest first, today last,
-// each { sittingMin, standingMin }. A day with under 60 tracked minutes is skipped, it does not break the streak.
+// A day with under 60 tracked minutes is skipped and does not break the streak.
 export function streak(days, goalMin) {
   const tracked = (d) => d.sittingMin + d.standingMin >= MIN_TRACKED_MIN;
   const today = days.at(-1);
@@ -89,9 +85,7 @@ export function rhythmProfile(healthRows, fromMs, nowMs, strengthMin = 60, desk 
   });
 }
 
-// Standing goal and sit-bout limit from the last 7 tracked days (before today). Rules: docs/health-logic.md.
-// days = [{ sittingMin, standingMin, bouts }] oldest first, today last; bouts = lengths in minutes of that day's sitting
-// periods. Baseline and sit limit read the same days.
+// Baseline and sit limit read the same last 7 tracked days (rules: docs/health-logic.md).
 export function recommendation(days) {
   const past = days.slice(0, -1).filter((d) => d.sittingMin + d.standingMin >= MIN_TRACKED_MIN).slice(-7);
   if (!past.length)
@@ -104,8 +98,7 @@ export function recommendation(days) {
   return { goalMin, sitBoutMin, baselineMin, reason: `You stood ${baselineMin} min a day on average last week. Aim for ${goalMin} today.` };
 }
 
-// The whole GET /api/stats answer from HISTORY_DAYS days of rows (oldest first or not). nDays = 7 or 28.
-// The goal of today is used for every day, so a changed goal moves the whole history with it.
+// Today's goal is used for every day, so a changed goal moves the whole history with it.
 export function buildStats(healthRows, nowMs, nDays, desk = null) {
   const starts = dayStarts(nowMs, HISTORY_DAYS);
   const all = starts.map((s) => ({ s, ...dailySummary(healthRows, s, nowMs, desk), bouts: [] }));
@@ -129,9 +122,7 @@ export function buildStats(healthRows, nowMs, nDays, desk = null) {
   };
 }
 
-// Grid mode of a Gaussian KDE (bandwidth 15 mm, 5 mm steps, 600-1400 mm, the range of the column) per position, null under 3 samples.
-// samples = [{ position, height_mm, recorded_at? }]. With desk, a sample counts only if the person was at the desk
-// within 2 min of it (the row time is when the change began).
+// With desk, a sample counts only if the person was at the desk within 2 min of it.
 export function favouriteHeights(samples, desk = null) {
   if (desk) samples = samples.filter((s) => !s.recorded_at || countedMs(new Date(s.recorded_at).getTime() - 2 * MIN, new Date(s.recorded_at).getTime() + 2 * MIN, desk) > 0);
   const one = (position) => {
@@ -145,8 +136,7 @@ export function favouriteHeights(samples, desk = null) {
   return { sit: one('sitting'), stand: one('standing') };
 }
 
-// Most recent recorded height that differs from the current one by more than 20 mm, or null.
-// rows = newest first, { height_mm }.
+// rows newest first; the first height more than 20 mm from the current one, or null.
 export function previousHeight(rows, currentMm) {
   if (currentMm == null) return null;
   return rows.find((r) => r.height_mm != null && Math.abs(r.height_mm - currentMm) > 20)?.height_mm ?? null;

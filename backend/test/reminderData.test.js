@@ -1,6 +1,4 @@
-// Tests for the "my data" routes (GET /api/users/:id/export, DELETE /api/users/:id/data), run against the real server.
-// The database tests need a throwaway Postgres on localhost (TEST_DATABASE_URL) and are skipped without it.
-// They work in their own schema (reminderdata_test). The "gated off" tests always run.
+// DB tests need TEST_DATABASE_URL and use their own schema (reminderdata_test); the gated-off tests always run.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
@@ -16,10 +14,8 @@ const dbTest = (name, fn) => test(name, { skip: SKIP }, fn);
 const SCHEMA = 'reminderdata_test';
 const AUTH = 'reminderdata_test_auth';
 const U = (n) => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`;
-const [FRESH, TRAINED, ROUTINE, RESOLVE, GONE] = [U(1), U(2), U(3), U(4), U(5)];
+const [FRESH, TRAINED] = [U(1), U(2)];
 const NOBODY = U(9);
-const CACHED = U(6);
-const OVERNIGHT = U(7);
 // as(id) logs in as that user
 const ADMIN = 'adadadad-adad-4ada-8ada-adadadadadad';
 let supabase;
@@ -56,7 +52,6 @@ async function startApi(env) {
   return `http://127.0.0.1:${port}`;
 }
 const api = (extra = {}) => startApi({ DATABASE_URL: dbUrl, ENABLE_USER_ADMIN_API: '1', ...extra });
-const json = async (res) => ({ status: res.status, body: await res.json() });
 // user: who is logged in (null = nobody)
 const del = (url, body, user = null) =>
   fetch(url, { method: 'DELETE', headers: { 'Content-Type': 'application/json', ...(user ? as(user) : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -74,7 +69,7 @@ before(async () => {
   dbUrl = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20search_path%3D${SCHEMA}`;
   db = new pg.Pool({ connectionString: DB_URL, options: `-c search_path=${SCHEMA}`, max: 2 });
   await db.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8').replaceAll('auth.users', `${AUTH}.users`));
-  for (const [i, id] of [FRESH, TRAINED, ROUTINE, RESOLVE, GONE, CACHED, OVERNIGHT].entries()) {
+  for (const [i, id] of [FRESH, TRAINED].entries()) {
     await db.query(`insert into ${AUTH}.users (id) values ($1)`, [id]);
     await db.query(`insert into users (user_id, name, email, role) values ($1, $2, $3, 'worker')`, [id, `User ${i}`, `u${i}@x.io`]);
   }

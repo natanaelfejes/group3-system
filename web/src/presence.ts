@@ -1,5 +1,4 @@
-// The presence heartbeat (docs/health-logic.md, "Time at the desk"). On by default; the choice is kept per person in
-// this browser only (localStorage '0' = off), because there is no server-side consent flag until login is connected.
+// The choice is kept in localStorage only: there is no server-side consent flag until login is connected.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 const STORAGE_PREFIX = 'heighthub.shareActivity.'
@@ -56,8 +55,7 @@ export function useShareActivity(userId: string | undefined): boolean {
   )
 }
 
-// Screen-lock detection (Chromium only). Used only once the permission is granted; the prompt opens from a button
-// (the notice, Settings), never by itself.
+// Screen-lock detection (Chromium only); the permission prompt only opens from a button.
 type Detector = {
   userState: 'active' | 'idle'
   screenState: 'locked' | 'unlocked'
@@ -150,9 +148,7 @@ async function startLockDetector(signal: AbortSignal, thresholdMs = DETECTOR_MS)
   }
 }
 
-// While the switch is on, tells the backend every 30 s: the detector's user and screen state when it is allowed,
-// else "active" (an open browser counts as present; a closed laptop or browser stops the beats, and the server then
-// says away after 2 min). It never sends which key, any text or any coordinates.
+// Never sends which key, any text or any coordinates.
 export function useActivityHeartbeat(userId: string | undefined) {
   const on = useShareActivity(userId)
   const epoch = useLockEpoch()
@@ -188,8 +184,7 @@ export function useActivityHeartbeat(userId: string | undefined) {
   }, [on, userId, epoch])
 }
 
-// True while the screen is locked or the person has been idle 5 min, and only when lock detection is allowed.
-// The dashboard stops polling and alerting meanwhile.
+// The dashboard stops polling and alerting while the screen is locked or idle 5 min.
 export function useAway(): boolean {
   const [away, setAway] = useState(false)
   const epoch = useLockEpoch()

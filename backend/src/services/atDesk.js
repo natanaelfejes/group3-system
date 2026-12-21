@@ -31,8 +31,7 @@ export function mergeIntervals(list, gapMs = MERGE_GAP_MS) {
   return out;
 }
 
-// desk = { intervals (merged), from }. Before `from` (the person's earliest stored interval) nothing was tracked, so
-// it counts raw. No from (and no interval) gives null, which counts everything.
+// Before `from` (the earliest stored interval) nothing was tracked, so it counts raw.
 export const makeDesk = (list, from = list.length ? Math.min(...list.map((i) => i.a)) : null) =>
   from === null ? null : { intervals: mergeIntervals(list), from };
 
@@ -44,8 +43,7 @@ export function countedMs(a, b, desk) {
   return ms;
 }
 
-// The current stretch since sinceMs: a gap of breakMs or more (also the open one up to now) starts over, a shorter
-// one only pauses the count. breakEndedAt = when the person came back after the last break (null if none).
+// A gap of breakMs or more starts the stretch over; a shorter one only pauses it.
 export function atDeskStretch(list, sinceMs, nowMs, breakMs) {
   const clipped = mergeIntervals(list, 1)
     .map((i) => ({ a: Math.max(i.a, sinceMs), b: Math.min(i.b, nowMs) }))

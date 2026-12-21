@@ -47,9 +47,9 @@ For manual tests shorten the loop, for example `HEALTH_SETTLE_S=5` and `HEALTH_P
 
 ## Reminder
 
-Due when the current period reaches its limit: the active routine's `sit_minutes` or `stand_minutes`, or, with no active routine, the sit limit below (45 min default) while sitting and `HEALTH_DEFAULT_STAND_MIN` (45 min) while standing.
+Due when the current period reaches its limit: the active routine's `sit_minutes` or `stand_minutes`, or, with no active routine, `HEALTH_DEFAULT_SIT_MIN` (45 min) while sitting and `HEALTH_DEFAULT_STAND_MIN` (45 min) while standing.
 
-**Time at the desk.** "At desk" is the main metric: sit/stand time, goals, the reminder clock, favourite heights all count only while the person is at the desk. One helper decides (`services/atDesk.js`, `deskStatus`), fed by the presence heartbeat (below):
+**Time at the desk.** "At desk" is the main metric: sit/stand time, goals, the reminder clock and favourite heights all count only while the person is at the desk. One helper decides (`services/atDesk.js`, `deskStatus`), fed by the presence heartbeat (below):
 
 - **Present:** `active`, or `idle` under 5 min, and not `locked`, and a heartbeat in the last 2 min.
 - **Away:** `locked`, `idle` 5 min or more, or no heartbeat for 2 min or more (laptop closed, tab closed).
@@ -62,7 +62,9 @@ Due when the current period reaches its limit: the active routine's `sit_minutes
 
 ### Sit limit
 
-Order of precedence for the sit limit: active routine, personal limit (below), 45 min default. `reminder.source` says which one: `routine`, `personal` or `default`. `GET /api/stats` always returns `adaptive: null`.
+The active routine's minutes, else the fixed 45 min. `reminder.source` says which one: `routine` or `default`.
+
+`backend/sql/006-drop-thompson-anomaly-tables.sql` drops `reminder_events` and `desk_usage_daily`; run it in Supabase on deploy.
 
 ## Endpoints
 
@@ -108,12 +110,10 @@ Migration, run by hand in Supabase **before deploying** the code: `backend/sql/0
 **Goal recommendation** (`recommendation`, `goalMin` = `recommendation.goalMin`; no stored goal yet):
 - `baselineMin` = mean standing minutes over the last 7 tracked days (60 min or more tracked, today excluded). The sit limit below reads the sitting bouts of those same days. No data: goal 120, sit bout 30, "starting goal".
 - `goalMin` = `clamp(round5(baseline * 1.15 + 10), 60, 240)`, plus 15 (cap 240) if the goal was met on 5 or more of those days. With 1 or fewer days met there is no extra step. A gradual step above what the person does, never a jump to 4 h.
-- `sitBoutMin` = `clamp(round5(median sitting bout of those 7 tracked days * 0.8), 20, 45)`. `GET /api/health/:userId` uses it as the reminder limit when there is no active routine and there is data; otherwise the 45 min default stays. The value is cached per user for 10 min (memory, at most 5000 users), so new data shows up in the reminder limit after up to 10 min.
+- `sitBoutMin` = `clamp(round5(median sitting bout of those 7 tracked days * 0.8), 20, 45)`.
 - Anchors: Buckley et al. 2015 (Br J Sports Med) expert statement: build up to 2 h/day standing or light activity, then 4 h, over an 8 h day. Cornell ergonomics 20-8-2 (20 min sit, 8 stand, 2 move). Break sitting at least every 30 min. The 1.15 step, the +10 and the 0.8 are our choices, not from those sources.
 
 **`GET /api/heights/:userId`** returns `{sit, stand, previousMm}`. `sit` and `stand` are `{mm, n}`: the mode of a Gaussian KDE (bandwidth 15 mm, 5 mm grid, 600-1400 mm (the column's range), `simple-statistics`) over the heights stored in the last 30 days, `null` under 3 samples. `previousMm` is the newest recorded height more than 20 mm from the desk's current one (the monitor's last reading, else the newest stored), or null. Heights are only stored when the position changes, so a small adjustment inside one position is not learned.
-
-- Never read the presence state as "not working": away only means no input and a locked or silent app.
 
 **Demo data:** `DATABASE_URL=... node scripts/seed-demo.js --user <uuid> [--user <uuid>] [--days 28] [--seed 1] [--write] [--replace]` is a dry run unless `--write` is given; it then writes fake health rows with heights for the given users only (personas sit-heavy, balanced, stander in turn; they get different goals). It refuses without `--user`, and stops if the user already has rows in the window unless `--replace`, which prints how many rows it will delete per user. Seed only dedicated demo accounts: do not give it the id of a real person, the rows would look like their history.
 
