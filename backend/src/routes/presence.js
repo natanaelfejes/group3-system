@@ -10,7 +10,7 @@ import { getIntervalsMany } from '../repositories/presenceIntervals.js';
 // ===== Presence signal (docs/health-logic.md) =====
 // POST /api/presence/heartbeat { userId, state?, idleMs? }  active, idle or locked (default active); idleMs = how long it was idle already
 // DELETE /api/presence/heartbeat { userId }  the user switched sharing off: the entry is removed
-// GET  /api/presence                        one row per user who sent a heartbeat: { name, state, confidence, minutesAgo, desk, deskId, atDeskMinutes }
+// GET  /api/presence                        one row per user who sent a heartbeat: { name, state, minutesAgo, desk, deskId, atDeskMinutes }
 // GET (a list of named people, without user ids) is only mounted when ENABLE_USER_ADMIN_API=1 and is for admins only.
 // POST and DELETE need the person's own login. Both are checked in server.js.
 const STATES = ['active', 'idle', 'locked'];
@@ -62,7 +62,7 @@ export function presenceRouter({ presence, monitor, config, atDesk = null, now =
         const desk = status === 'unknown' ? 'away' : atDesk?.label(userId, config.breakMin ?? DEFAULTS.breakMin) ?? 'away';
         const list = [...(stored.get(userId) ?? []), ...(atDesk?.memory(userId) ?? [])];
         const today = makeDesk(list.map((i) => ({ a: Math.max(i.a, startOfDay), b: Math.min(i.b, at) })).filter((i) => i.b > i.a));
-        return { name: names.get(userId), ...presence.view(userId), minutesAgo, desk, deskId: deskOf.get(userId) ?? null, atDeskMinutes: today ? Math.floor(countedMs(today.from, at, today) / 60_000) : 0 };
+        return { name: names.get(userId), state: status === 'unknown' ? 'away' : status, minutesAgo, desk, deskId: deskOf.get(userId) ?? null, atDeskMinutes: today ? Math.floor(countedMs(today.from, at, today) / 60_000) : 0 };
       });
       rows.sort((a, b) => a.name.localeCompare(b.name)); // by name, not by activity
       res.json(rows);

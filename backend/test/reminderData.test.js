@@ -1,5 +1,4 @@
-// Tests for adaptive reminders (reminder_events, GET /api/health, GET /api/stats) and the "my data" routes
-// (GET /api/users/:id/export, DELETE /api/users/:id/data), run against the real server.
+// Tests for the "my data" routes (GET /api/users/:id/export, DELETE /api/users/:id/data), run against the real server.
 // The database tests need a throwaway Postgres on localhost (TEST_DATABASE_URL) and are skipped without it.
 // They work in their own schema (reminderdata_test). The "gated off" tests always run.
 import { test, before, after } from 'node:test';
@@ -62,14 +61,6 @@ const json = async (res) => ({ status: res.status, body: await res.json() });
 const del = (url, body, user = null) =>
   fetch(url, { method: 'DELETE', headers: { 'Content-Type': 'application/json', ...(user ? as(user) : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
 
-// n resolved events for one arm
-const events = (userId, arm, wins, losses) =>
-  db.query(
-    `insert into reminder_events (user_id, fired_at, arm_min, stood_within_10, resolved)
-     select $1, now() - (g + 100 + $2::int * 20) * interval '1 day', $2::int, g <= $3::int, true from generate_series(1, $3::int + $4::int) g`,
-    [userId, arm, wins, losses],
-  );
-
 before(async () => {
   supabase = await startFakeSupabase();
   if (SKIP) return;
@@ -107,6 +98,7 @@ dbTest('my data: only the person or an admin may export or delete it, and the co
   assert.equal((await fetch(`${url}/api/users/${FRESH}/export`, { headers: as(NOBODY) })).status, 403);
   assert.equal((await del(target, { confirm: 'DELETE' })).status, 401);
   assert.equal((await del(target, { confirm: 'DELETE' }, TRAINED)).status, 403);
+  assert.equal((await fetch(`${url}/api/presence//`)).status, 404); // a double slash must not skip the admin-only rule
   // the person themselves and an admin (on their behalf) may
   assert.equal((await fetch(`${url}/api/users/${FRESH}/export`, { headers: as(FRESH) })).status, 200);
   assert.equal((await fetch(`${url}/api/users/${FRESH}/export`, { headers: as(ADMIN) })).status, 200);

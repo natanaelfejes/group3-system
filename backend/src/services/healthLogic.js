@@ -80,8 +80,8 @@ export function createTracker(config = {}, seed = null) {
 }
 
 // What to tell the user now, or null. period = { position, since }, routine = active routine or null.
-// Returns { action: 'stand' | 'sit', limitMinutes, minutesInPosition, source: 'routine' | 'adaptive' | 'personal' | 'default' }.
-// config.sitSource names what set config.defaultSitMin (see services/adaptive.js sitLimit); no routine and no sitSource is 'default'.
+// Returns { action: 'stand' | 'sit', limitMinutes, minutesInPosition, source: 'routine' | 'personal' | 'default' }.
+// config.sitSource names what set config.defaultSitMin (routes/health.js); no routine and no sitSource is 'default'.
 export function dueReminder(period, routine, nowMs, config = {}) {
   if (!period?.position || period.since == null) return null;
   const { defaultSitMin, defaultStandMin } = { ...DEFAULTS, ...config };

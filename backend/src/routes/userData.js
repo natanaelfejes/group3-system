@@ -8,9 +8,6 @@ import { forgetUser } from './health.js';
 // Only mounted when ENABLE_USER_ADMIN_API=1. Only for the person themselves or an admin (checked in server.js).
 // See docs/health-logic.md.
 
-// The table is only there after backend/sql/003-reminder-events.sql has been run
-const hasEvents = async (db) => (await db.query(`select to_regclass('reminder_events') is not null as ok`)).rows[0].ok;
-
 const hasIntervals = async (db) => (await db.query(`select to_regclass('presence_intervals') is not null as ok`)).rows[0].ok;
 
 export function userDataRouter({ monitor, presence, atDesk } = {}) {
@@ -27,9 +24,6 @@ export function userDataRouter({ monitor, presence, atDesk } = {}) {
       const q = async (text) => (await pool.query(text, [userId])).rows;
       const [user] = await q('select user_id, name, email, role, created_at from users where user_id = $1');
       if (!user) return res.status(404).json({ error: 'User not found' });
-      const events = (await hasEvents(pool))
-        ? await q('select fired_at, arm_min, stood_within_10 from reminder_events where user_id = $1 order by fired_at')
-        : [];
       const intervals = (await hasIntervals(pool))
         ? await q('select started_at, ended_at from presence_intervals where user_id = $1 order by started_at')
         : [];
@@ -47,7 +41,6 @@ export function userDataRouter({ monitor, presence, atDesk } = {}) {
           position: r.position, recordedAt: r.recorded_at, heightMm: r.height_mm,
         })),
         presenceIntervals: intervals.map((r) => ({ startedAt: r.started_at, endedAt: r.ended_at })), // when you were at the desk
-        reminderEvents: events.map((r) => ({ firedAt: r.fired_at, limitMinutes: r.arm_min, stoodWithin10Minutes: r.stood_within_10 })),
       };
       res.set('Content-Disposition', `attachment; filename="heighthub-data-${userId}.json"`);
       res.json(out); // Dates serialise as ISO 8601
@@ -69,9 +62,8 @@ export function userDataRouter({ monitor, presence, atDesk } = {}) {
       const deleted = await transaction(pool, async (db) => {
         if (!(await db.query('select 1 from users where user_id = $1', [userId])).rowCount) return null;
         const del = async (table) => (await db.query(`delete from ${table} where user_id = $1`, [userId])).rowCount; // fixed names
-        const reminderEvents = (await hasEvents(db)) ? await del('reminder_events') : 0;
         const presenceIntervals = (await hasIntervals(db)) ? await del('presence_intervals') : 0;
-        return { health: await del('health'), reminderEvents, presenceIntervals };
+        return { health: await del('health'), presenceIntervals };
       });
       if (!deleted) return res.status(404).json({ error: 'User not found' });
       forgetUser(userId);

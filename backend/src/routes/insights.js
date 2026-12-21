@@ -2,8 +2,6 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { UUID } from '../repositories/helpers.js';
 import { getHealthWithPrevious, getHeightsSince, getRecentHeights } from '../repositories/health.js';
-import { bestArm, MIN_RESOLVED } from '../services/adaptive.js';
-import { getArmStats } from '../repositories/reminderEvents.js';
 import { loadDesk } from '../services/deskData.js';
 import { buildStats, dayStarts, favouriteHeights, HISTORY_DAYS, previousHeight } from '../services/insights.js';
 
@@ -27,10 +25,7 @@ export function insightsRouter(monitor, { adminApi = false, atDesk = null } = {}
       const from = dayStarts(now, HISTORY_DAYS)[0];
       const rows = await getHealthWithPrevious(userId, new Date(from));
       const desk = await loadDesk(atDesk, userId, from, now);
-      // adaptive: the sit limit that has worked best so far, once reminders adapt (docs/health-logic.md), else null
-      const arm = await getArmStats(userId, { loadDesk: (from) => loadDesk(atDesk, userId, from, now) });
-      const best = arm && arm.resolved >= MIN_RESOLVED ? bestArm(arm.arms) : null;
-      res.json({ ...buildStats(rows, now, days, desk), adaptive: best && { bestMin: best } });
+      res.json({ ...buildStats(rows, now, days, desk), adaptive: null }); // reminders no longer adapt; kept for the web type
     } catch (err) {
       console.error(`Stats error: ${err.message || err.code}`);
       res.status(503).json({ error: 'Stats not available' });

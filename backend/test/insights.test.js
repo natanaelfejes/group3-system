@@ -1,4 +1,4 @@
-// Tests for the pure insight functions (services/insights.js) and the presence filter in the memory store.
+// Tests for the pure insight functions (services/insights.js).
 // No database, no network. Times are built from local dates, so the tests do not depend on the time zone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
