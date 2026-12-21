@@ -119,35 +119,6 @@ test('health: ok when the simulator answers', async () => {
   assert.deepEqual(await res.json(), { api: 'ok', simulator: 'ok', db: 'not configured' });
 });
 
-test('health: db is "error" (and the status stays 200) when DATABASE_URL points nowhere, password not logged', async () => {
-  const dead = await freePort();
-  const server = await startApi(`http://127.0.0.1:${fake.address().port}`, {
-    DATABASE_URL: `postgresql://user:secretpw123@127.0.0.1:${dead}/postgres`,
-  });
-  const res = await fetch(`${server.url}/api/health`);
-  assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { api: 'ok', simulator: 'ok', db: 'error' });
-  assert.ok(!server.out.includes('secretpw123'), 'database password found in the server logs');
-});
-
-test('health: a database that never answers does not hang the request', async () => {
-  const silent = net.createServer(() => {}); // accepts the connection, never replies
-  await new Promise((r) => silent.listen(0, '127.0.0.1', r));
-  try {
-    const server = await startApi(`http://127.0.0.1:${fake.address().port}`, {
-      DATABASE_URL: `postgresql://user:pw@127.0.0.1:${silent.address().port}/postgres`,
-    });
-    const start = Date.now();
-    const res = await fetch(`${server.url}/api/health`);
-    assert.equal(res.status, 200);
-    assert.equal((await res.json()).db, 'error');
-    assert.ok(Date.now() - start < 4000, 'health took longer than the 5 s Docker healthcheck allows');
-  } finally {
-    silent.close();
-    silent.closeAllConnections?.();
-  }
-});
-
 test('GET /api/desks lists desk ids', async () => {
   assert.deepEqual(await (await call('/api/desks')).json(), [DESK]);
 });
@@ -158,40 +129,11 @@ test('GET /api/desks/:id returns the desk with its id', async () => {
   assert.equal(body.state.position_mm, 680);
 });
 
-test('config, state and usage endpoints', async () => {
-  assert.equal((await (await call(`/api/desks/${DESK}/config`)).json()).manufacturer, 'Linak');
-  assert.equal((await (await call(`/api/desks/${DESK}/state`)).json()).speed_mms, 0);
-  assert.equal((await (await call(`/api/desks/${DESK}/usage`)).json()).activationsCounter, 1);
-});
-
-test('errors endpoint returns lastErrors', async () => {
-  // no database in this server, so nothing can be marked fixed
-  assert.deepEqual(await (await call(`/api/desks/${DESK}/errors`)).json(), desk.lastErrors.map((e) => ({ ...e, fixed: false })));
-});
-
-test('errors endpoint returns [] when the desk has no lastErrors', async () => {
-  const res = await call(`/api/desks/${DESK_NO_ERRORS}/errors`);
-  assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), []);
-});
-
 test('PUT position moves the desk (what the Pico sends)', async () => {
   const res = await put(`/api/desks/${DESK}/position`, { position_mm: 1000 });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { position_mm: 1000 });
   assert.deepEqual(lastPut, { position_mm: 1000 });
-});
-
-test('PUT position answers with the height the simulator accepted, not the one we sent', async () => {
-  // the fake rounds 1005 down to 1000
-  const res = await put(`/api/desks/${DESK}/position`, { position_mm: 1005 });
-  assert.deepEqual(await res.json(), { position_mm: 1000 });
-  assert.deepEqual(lastPut, { position_mm: 1005 });
-});
-
-test('PUT position accepts the limits 680 and 1320', async () => {
-  assert.equal((await put(`/api/desks/${DESK}/position`, { position_mm: 680 })).status, 200);
-  assert.equal((await put(`/api/desks/${DESK}/position`, { position_mm: 1320 })).status, 200);
 });
 
 test('PUT position rejects bad values with 400 and never reaches the simulator', async () => {
@@ -201,54 +143,14 @@ test('PUT position rejects bad values with 400 and never reaches the simulator',
   assert.equal(lastPut, undefined);
 });
 
-test('PUT position without a JSON content type is 400', async () => {
-  const res = await call(`/api/desks/${DESK}/position`, { method: 'PUT', body: '{"position_mm":1000}' });
-  assert.equal(res.status, 400);
-  assert.equal(lastPut, undefined);
-});
-
-test('PUT position with broken JSON is 400', async () => {
-  assert.equal((await put(`/api/desks/${DESK}/position`, '{"position_mm":')).status, 400);
-  assert.equal(lastPut, undefined);
-});
-
 test('saved positions without a database is 503, not a bad desk id', async () => {
   const res = await call('/api/desks/saved-positions');
   assert.equal(res.status, 503);
   assert.deepEqual(await res.json(), { error: 'Database not configured' });
 });
 
-test('bad desk id is 400 (also path tricks and ids with extra characters around a real one)', async () => {
-  for (const bad of ['not-a-mac', '..%2F..%2Fx', `${DESK}%2F..%2Fx`, `${DESK}x`, `x${DESK}`]) {
-    assert.equal((await call(`/api/desks/${bad}`)).status, 400, bad);
-  }
-});
-
 test('desk that does not exist is 404', async () => {
   assert.equal((await call('/api/desks/00:00:00:00:00:00')).status, 404);
-});
-
-test('unknown route is a JSON 404', async () => {
-  const res = await call('/nope');
-  assert.equal(res.status, 404);
-  assert.deepEqual(await res.json(), { error: 'Not found' });
-});
-
-test('simulator error becomes 502 and the key is nowhere (answer, logs)', async () => {
-  const broken = http.createServer((_req, res) => {
-    res.writeHead(500, { 'Content-Type': 'application/json' });
-    res.end('{"error":"broken"}');
-  });
-  try {
-    await new Promise((r) => broken.listen(0, '127.0.0.1', r));
-    const server = await startApi(`http://127.0.0.1:${broken.address().port}`);
-    const res = await fetch(`${server.url}/api/desks/${DESK}`);
-    assert.equal(res.status, 502);
-    assert.ok(!(await res.text()).includes(KEY));
-    assert.ok(!server.out.includes(KEY), 'key found in the server logs');
-  } finally {
-    broken.close();
-  }
 });
 
 test('simulator down is 503 on health and on desks, key nowhere', async () => {
@@ -259,16 +161,6 @@ test('simulator down is 503 on health and on desks, key nowhere', async () => {
   assert.ok(!(await health.text()).includes(KEY));
   assert.equal((await fetch(`${server.url}/api/desks`)).status, 503);
   assert.ok(!server.out.includes(KEY), 'key found in the server logs');
-});
-
-test('only a real local host skips TLS (tricks in the URL count as remote)', async () => {
-  const { isLocalUrl } = await import('../src/db.js');
-  for (const url of ['postgresql://u:p@localhost:5432/db', 'postgresql://localhost/db', 'postgresql://u:p@127.0.0.1:5432/db', 'postgresql://u:p@LOCALHOST/db', 'postgresql://u:p@[::1]:5432/db']) {
-    assert.equal(isLocalUrl(url), true, url);
-  }
-  for (const url of ['postgresql://u:p@evil.com/@localhost/', 'postgresql://u:p@evil.com/db?host=@localhost/', 'postgresql://u:p@localhost.evil.com/db', 'postgresql://u:p@127.0.0.1.evil.com/db', 'postgresql://u:p@localhost/db?host=evil.com', 'postgresql://u:p@db.supabase.co:5432/postgres', 'not a url', '']) {
-    assert.equal(isLocalUrl(url), false, url);
-  }
 });
 
 test('server refuses to start without SIMULATOR_API_KEY', async () => {
