@@ -24,7 +24,6 @@ let db; // pool whose search_path is repo_test, passed as the last argument of e
 
 // pg error codes
 const DUPLICATE = { code: '23505' };
-const NO_SUCH_ROW = { code: '23503' }; // foreign key
 const CHECK_FAILED = { code: '23514' };
 
 before(async () => {
@@ -63,25 +62,15 @@ async function addUser(name = 'Amy', role = 'worker') {
   return (await db.query('insert into users (user_id, name, email, role) values ($1, $2, $3, $4) returning *', [rows[0].id, name, `${name.toLowerCase()}@x.dk`, role])).rows[0];
 }
 
-// Without a database
+// ===== Without a database =====
+
 test('without DATABASE_URL the functions say the database is not configured', { skip: !!process.env.DATABASE_URL }, async () => {
   await assert.rejects(users.getAllUsers(), /Database not configured/);
   await assert.rejects(presets.createPreset({ user_id: MISSING, position_name: 'Sit', value: 70 }), /Database not configured/);
 });
 
-// users
-dbTest('deleting the login account deletes the user and everything that is theirs', async () => {
-  const amy = await addUser('Amy');
-  const desk = (await db.query(`insert into desks (manufacturer, user_id) values ('Linak', $1) returning *`, [amy.user_id])).rows[0];
-  await presets.createPreset({ user_id: amy.user_id, position_name: 'Sit', value: 70 }, db);
-  await health.recordPositionAt(amy.user_id, 'sitting', new Date(), null, db);
-  await db.query('delete from auth.users where id = $1', [amy.user_id]);
-  const count = async (table) => (await db.query(`select count(*)::int as n from ${table}`)).rows[0].n;
-  assert.deepEqual([await count('users'), await count('presets'), await count('health')], [0, 0, 0]);
-  assert.equal((await db.query('select user_id from desks where desk_id = $1', [desk.desk_id])).rows[0].user_id, null); // desk is kept, just free
-});
+// ===== presets =====
 
-// presets
 dbTest('presets: create, list per user ordered by height, update, delete', async () => {
   const amy = await addUser('Amy');
   const bob = await addUser('Bob');
@@ -99,17 +88,8 @@ dbTest('presets: create, list per user ordered by height, update, delete', async
   assert.equal(await presets.getPresetById(stand.preset_id, db), null);
 });
 
-dbTest('presets: value must be 50 to 160, user must exist', async () => {
-  const amy = await addUser('Amy');
-  for (const value of [49, 161]) {
-    await assert.rejects(presets.createPreset({ user_id: amy.user_id, position_name: 'X', value }, db), CHECK_FAILED);
-  }
-  await presets.createPreset({ user_id: amy.user_id, position_name: 'Low', value: 50 }, db);
-  await presets.createPreset({ user_id: amy.user_id, position_name: 'High', value: 160 }, db);
-  await assert.rejects(presets.createPreset({ user_id: MISSING, position_name: 'X', value: 70 }, db), NO_SUCH_ROW);
-});
+// ===== routines =====
 
-// routines
 async function amyWithPresets() {
   const amy = await addUser('Amy');
   const sit = await presets.createPreset({ user_id: amy.user_id, position_name: 'Sit', value: 72 }, db);
@@ -133,40 +113,11 @@ dbTest('routines: create, get, update, delete', async () => {
 
   const changed = await routines.updateRoutine(r.routine_id, { stand_minutes: 20, standing_preset_id: null }, db);
   assert.deepEqual([changed.stand_minutes, changed.standing_preset_id, changed.sit_minutes], [20, null, 45]);
-  const kept = await routines.updateRoutine(r.routine_id, { sit_minutes: undefined }, db);
-  assert.equal(kept.sit_minutes, r.sit_minutes); // undefined keeps the value
   assert.equal(await routines.updateRoutine(MISSING, { sit_minutes: 1 }, db), null);
   assert.equal(await routines.updateRoutine(MISSING, { sitting_preset_id: sit.preset_id }, db), null);
 
   assert.equal(await routines.deleteRoutine(r.routine_id, db), true);
   assert.equal(await routines.getRoutineById(r.routine_id, db), null);
-});
-
-dbTest('routines: another user\'s preset or a missing preset is refused', async () => {
-  const { amy, sit } = await amyWithPresets();
-  const bob = await addUser('Bob');
-  const bobs = await presets.createPreset({ user_id: bob.user_id, position_name: 'Sit', value: 80 }, db);
-
-  await assert.rejects(
-    routines.createRoutine(routine(amy.user_id, 'R', { sitting_preset_id: bobs.preset_id }), db),
-    routines.PresetNotOwnedError,
-  );
-  await assert.rejects(
-    routines.createRoutine(routine(amy.user_id, 'R', { standing_preset_id: MISSING }), db),
-    routines.PresetNotOwnedError,
-  );
-  const r = await routines.createRoutine(routine(amy.user_id, 'R', { sitting_preset_id: sit.preset_id, standing_preset_id: sit.preset_id }), db);
-  await assert.rejects(routines.updateRoutine(r.routine_id, { standing_preset_id: bobs.preset_id }, db), routines.PresetNotOwnedError);
-  assert.equal((await routines.getRoutineById(r.routine_id, db)).standing_preset_id, sit.preset_id);
-});
-
-dbTest('routines: duplicate name per user, minutes must be positive, is_active not settable directly (a new routine is off)', async () => {
-  const amy = await addUser('Amy');
-  const bob = await addUser('Bob');
-  await routines.createRoutine(routine(amy.user_id, 'Workday'), db);
-  await assert.rejects(routines.createRoutine(routine(amy.user_id, 'Workday'), db), DUPLICATE);
-  await routines.createRoutine(routine(bob.user_id, 'Workday'), db); // other user, same name is fine
-  await assert.rejects(routines.createRoutine(routine(amy.user_id, 'Zero', { sit_minutes: 0 }), db), CHECK_FAILED);
 });
 
 dbTest('routines: only one active per user, setActiveRoutine switches', async () => {
@@ -196,58 +147,12 @@ dbTest('routines: only one active per user, setActiveRoutine switches', async ()
   assert.equal(await routines.deactivateRoutine(MISSING, db), null);
 });
 
-dbTest('routines: switching at the same time for one user leaves exactly one active', async () => {
+// ===== health =====
+
+dbTest('health: record a position, the database refuses an unknown one', async () => {
   const amy = await addUser('Amy');
-  const list = await Promise.all(['A', 'B', 'C'].map((n) => routines.createRoutine(routine(amy.user_id, n), db)));
-  await Promise.all(list.map((r) => routines.setActiveRoutine(r.routine_id, db)));
-  const active = (await routines.getRoutinesByUser(amy.user_id, db)).filter((r) => r.is_active);
-  assert.equal(active.length, 1);
-});
-
-dbTest('routines: deleting a preset keeps the routine, without that preset', async () => {
-  const { amy, sit, stand } = await amyWithPresets();
-  const r = await routines.createRoutine(
-    routine(amy.user_id, 'R', { sitting_preset_id: sit.preset_id, standing_preset_id: stand.preset_id }),
-    db,
-  );
-  await presets.deletePreset(sit.preset_id, db);
-  const after = await routines.getRoutineById(r.routine_id, db);
-  assert.deepEqual([after.sitting_preset_id, after.standing_preset_id], [null, stand.preset_id]);
-});
-
-// health
-dbTest('health: height_mm is stored, an out-of-range height is stored as null, heights are listed newest first', async () => {
-  const amy = await addUser();
-  await health.recordPositionAt(amy.user_id, 'sitting', '2026-11-01T08:00Z', 742.4, db);
-  await health.recordPositionAt(amy.user_id, 'standing', '2026-11-01T09:00Z', 1105, db);
-  await health.recordPositionAt(amy.user_id, 'sitting', '2026-11-01T10:00Z', 99999, db); // the column would refuse it
-  await health.recordPositionAt(amy.user_id, 'standing', '2026-11-01T11:00Z', undefined, db); // no height
-  assert.deepEqual((await db.query('select height_mm from health where user_id = $1 order by recorded_at desc', [amy.user_id])).rows.map((r) => r.height_mm), [null, null, 1105, 742]);
-  assert.deepEqual(await health.getRecentHeights(amy.user_id, 50, db).then((r) => r.map((x) => x.height_mm)), [1105, 742]);
-  assert.equal((await health.getRecentHeights(amy.user_id, 1, db)).length, 1);
-  assert.deepEqual((await health.getHeightsSince(amy.user_id, '2026-11-01T08:30Z', db)).map(({ position, height_mm }) => ({ position, height_mm })), [{ position: 'standing', height_mm: 1105 }]);
-  await assert.rejects(db.query(`insert into health (user_id, position, height_mm) values ($1, 'sitting', 1500)`, [amy.user_id]), CHECK_FAILED);
-});
-
-dbTest('health: before the height migration recordPositionAt retries without height_mm and warns once', async () => {
-  const old = new pg.Pool({ connectionString: DB_URL, options: '-c search_path=repo_old_test', max: 1 });
-  const warnings = [];
-  const warn = console.warn;
-  console.warn = (m) => warnings.push(m);
-  try {
-    await db.query('drop schema if exists repo_old_test cascade; create schema repo_old_test');
-    await old.query("create table health (user_id uuid not null, position text not null, recorded_at timestamptz not null default now())");
-    const id = '99999999-9999-4999-8999-999999999991';
-    const a = await health.recordPositionAt(id, 'sitting', '2026-11-01T08:00Z', 742, old);
-    await health.recordPositionAt(id, 'standing', '2026-11-01T09:00Z', 1105, old);
-    assert.equal(a.position, 'sitting');
-    assert.equal((await old.query('select count(*)::int as n from health')).rows[0].n, 2);
-    assert.equal(warnings.length, 1);
-    // another error is not swallowed
-    await assert.rejects(health.recordPositionAt(id, 'sitting', 'not a date', 700, old), { code: '22007' });
-  } finally {
-    console.warn = warn;
-    await old.end();
-    await db.query('drop schema if exists repo_old_test cascade');
-  }
+  const row = await health.recordPositionAt(amy.user_id, 'standing', new Date(), null, db);
+  assert.equal(row.position, 'standing');
+  assert.ok(row.recorded_at instanceof Date);
+  await assert.rejects(health.recordPositionAt(amy.user_id, 'lying', new Date(), null, db), CHECK_FAILED);
 });

@@ -6,7 +6,7 @@ The backend turns desk height into sit/stand periods, stores them in the `health
 
 | Component | File | Job |
 |---|---|---|
-| Pure logic | `backend/src/services/healthLogic.js` | Threshold + buffer + settle time, reminder rule, minutes per day, stand height. No I/O, injectable clock, fully unit-tested. |
+| Pure logic | `backend/src/services/healthLogic.js` | Threshold + buffer + settle time, reminder rule, minutes per day, stand height. No I/O, injectable clock, unit-tested. |
 | Monitor loop | `backend/src/services/healthMonitor.js` | Every poll: list assigned desks, read each height, feed a per-user tracker, write confirmed changes. Dependencies are injected, so it is tested with fakes. |
 | Repository | `backend/src/repositories/health.js` | `recordPositionAt`, `getLastHealth`, `getHealthWithPrevious` on the `health` table. |
 | Routes | `backend/src/routes/health.js` | `GET /api/health/:userId` and `GET /api/health/activity` (admin switch, see Endpoints). |
