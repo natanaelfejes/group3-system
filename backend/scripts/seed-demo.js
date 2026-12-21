@@ -1,6 +1,5 @@
 // Fake health rows for demo accounts only; a dry run unless --write. Usage: docs/health-logic.md.
 import { parseArgs } from 'node:util';
-import { pathToFileURL } from 'node:url';
 import { UUID } from '../src/repositories/helpers.js';
 import { buildStats, dayStarts, HISTORY_DAYS } from '../src/services/insights.js';
 
@@ -12,39 +11,27 @@ const PERSONAS = {
 };
 const NAMES = Object.keys(PERSONAS);
 
-// Small seeded generator (mulberry32), so a run can be repeated.
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 // Workday 08:00-17:00 Mon-Fri with a lunch gap; dwell times are exponential (a Markov chain over sit and stand).
-function generateRows({ persona, days, endMs, random }) {
+function generateRows(persona, days, endMs) {
   const { sitMin, standMin } = PERSONAS[persona];
-  const base = { sitting: 700 + Math.floor(random() * 80), standing: 1000 + Math.floor(random() * 130) };
-  const height = (position) => base[position] + Math.round((random() + random() - 1) * 8);
+  const base = { sitting: 700 + Math.floor(Math.random() * 80), standing: 1000 + Math.floor(Math.random() * 130) };
+  const height = (position) => base[position] + Math.round((Math.random() + Math.random() - 1) * 8);
   const rows = [];
   for (const dayStart of dayStarts(endMs, days)) {
     const d = new Date(dayStart);
     if (d.getDay() === 0 || d.getDay() === 6) continue;
-    const at = (h, jitterMin) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).getTime() + Math.round((random() - 0.5) * 2 * jitterMin) * MIN;
+    const at = (h, jitterMin) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).getTime() + Math.round((Math.random() - 0.5) * 2 * jitterMin) * MIN;
     const start = at(8, 20);
     const end = at(17, 20);
     const lunchStart = at(12, 15);
-    const lunchEnd = lunchStart + (45 + Math.floor(random() * 16)) * MIN;
-    const pace = 0.8 + 0.4 * random(); // some days are more active than others
+    const lunchEnd = lunchStart + (45 + Math.floor(Math.random() * 16)) * MIN;
+    const pace = 0.8 + 0.4 * Math.random(); // some days are more active than others
     let position = 'sitting';
     let t = start;
     const push = () => start <= endMs && t <= endMs && rows.push({ position, recorded_at: new Date(t), height_mm: height(position) });
     push();
     for (;;) {
-      t += Math.max(5, -(position === 'sitting' ? sitMin : standMin * pace) * Math.log(1 - random())) * MIN;
+      t += Math.max(5, -(position === 'sitting' ? sitMin : standMin * pace) * Math.log(1 - Math.random())) * MIN;
       if (t >= lunchStart && t < lunchEnd) {
         if (position === 'standing') {
           t = lunchStart;
@@ -71,14 +58,12 @@ async function main() {
     options: {
       user: { type: 'string', multiple: true },
       days: { type: 'string', default: String(HISTORY_DAYS) },
-      seed: { type: 'string', default: '1' },
       write: { type: 'boolean', default: false },
       replace: { type: 'boolean', default: false },
     },
   });
   const users = values.user ?? [];
   const days = Number(values.days);
-  const seed = Number(values.seed);
   const fail = (msg) => {
     console.error(`seed-demo: ${msg}`);
     process.exit(1);
@@ -86,12 +71,11 @@ async function main() {
   if (!users.length) fail('give at least one --user <uuid>. Nothing is seeded for "all users".');
   if (users.some((u) => !UUID.test(u))) fail('every --user must be a uuid');
   if (!Number.isInteger(days) || days < 1 || days > 90) fail('--days must be a whole number from 1 to 90');
-  if (!Number.isInteger(seed)) fail('--seed must be a whole number');
 
   const now = Date.now();
   const plan = users.map((userId, i) => {
     const persona = NAMES[i % NAMES.length];
-    const rows = generateRows({ persona, days, endMs: now, random: rng(seed * 1000 + i) });
+    const rows = generateRows(persona, days, now);
     const rec = buildStats(rows, now, 7).recommendation;
     return { userId: userId.toLowerCase(), persona, rows, rec };
   });
@@ -135,4 +119,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+await main();
