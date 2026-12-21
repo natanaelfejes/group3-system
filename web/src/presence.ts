@@ -1,4 +1,4 @@
-// The choice is kept in localStorage only: there is no server-side consent flag until login is connected.
+// The choice is kept in localStorage only; there is no server-side consent flag.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 const STORAGE_PREFIX = 'heighthub.shareActivity.'

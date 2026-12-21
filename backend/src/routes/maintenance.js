@@ -3,7 +3,7 @@ import { pool } from '../db.js';
 import { getAllDesks } from '../repositories/desks.js';
 import { localDay } from '../services/anomalies.js';
 
-// 404 unless ENABLE_USER_ADMIN_API=1, until maintenance has a login.
+// 404 unless ENABLE_USER_ADMIN_API=1. Maintenance workers and admins only (checked in server.js).
 
 export function maintenanceRouter({ adminApi = false, stuck, db = pool, deskName = async () => null, now: clock = Date.now } = {}) {
   const router = Router();

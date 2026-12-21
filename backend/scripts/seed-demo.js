@@ -11,7 +11,7 @@ const PERSONAS = {
 };
 const NAMES = Object.keys(PERSONAS);
 
-// Workday 08:00-17:00 Mon-Fri with a lunch gap; dwell times are exponential (a Markov chain over sit and stand).
+// Workday 08:00-17:00 Mon-Fri with a lunch gap. Each sit or stand lasts 50-150% of the persona's mean.
 function generateRows(persona, days, endMs) {
   const { sitMin, standMin } = PERSONAS[persona];
   const base = { sitting: 700 + Math.floor(Math.random() * 80), standing: 1000 + Math.floor(Math.random() * 130) };
@@ -31,7 +31,8 @@ function generateRows(persona, days, endMs) {
     const push = () => start <= endMs && t <= endMs && rows.push({ position, recorded_at: new Date(t), height_mm: height(position) });
     push();
     for (;;) {
-      t += Math.max(5, -(position === 'sitting' ? sitMin : standMin * pace) * Math.log(1 - Math.random())) * MIN;
+      const mean = position === 'sitting' ? sitMin : standMin * pace;
+      t += Math.max(5, mean * (0.5 + Math.random())) * MIN;
       if (t >= lunchStart && t < lunchEnd) {
         if (position === 'standing') {
           t = lunchStart;

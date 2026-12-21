@@ -164,5 +164,5 @@ Only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise), and only to the pers
 
 - `GET /api/users/:userId/export` (GDPR art. 15 and 20): a JSON download (`Content-Disposition: attachment`) with `account`, `presets`, `routines`, `positionHistory` and `presenceIntervals` (empty before `005-presence-intervals.sql` is run). Dates are ISO 8601. 400 bad uuid, 404 unknown user.
 - `DELETE /api/users/:userId/data` (art. 17) with body `{"confirm":"DELETE"}` (400 without it): in one transaction, deletes the user's health rows and presence intervals. Presets, routines, the account and the desk assignment stay (settings, not history). Returns `{"deleted":{"health":n,"presenceIntervals":n}}`.
-- What it does not cover: new health rows start again while the desk stays assigned. Deleting also drops the user's cached limit in memory.
+- What it does not cover: new health rows start again while the desk stays assigned.
 - Settings page, "Your data": "Download my data" and "Delete my history" (second click within 5 s confirms). The section is hidden when the API answers 404.
