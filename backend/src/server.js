@@ -1,6 +1,6 @@
 import express from 'express';
 import { desksRouter, stuckWatch } from './routes/desks.js';
-import { getDesk, getDeskState, listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
+import { getDesk, getDeskConfig, getDeskState, listDeskIds, SimulatorError } from './services/deskSimulatorClient.js';
 import { createSupabaseClient } from './services/supabaseClient.js';
 import {config} from "./config/var.js";
 import {authRouter, requireAuth} from "./routes/auth.js";
@@ -17,7 +17,8 @@ import { heartbeatBody, presenceRouter } from './routes/presence.js';
 import { createAtDesk } from './services/atDesk.js';
 import { createMonitor, startLoop } from './services/healthMonitor.js';
 import { configFromEnv } from './services/healthLogic.js';
-import { getAllDesks } from './repositories/desks.js';
+import { addDeskIfMissing, getAllDesks, getKnownMacs } from './repositories/desks.js';
+import { syncDesks } from './services/deskSync.js';
 import { getLastHealth, recordPositionAt } from './repositories/health.js';
 import { supabaseAdmin } from './services/supabaseAdmin.js';
 
@@ -150,6 +151,12 @@ app.listen(config.server.port, config.server.host, (error) => {
     process.exit(1);
   }
   console.log(`API listening on http://${config.server.host}:${config.server.port}`);
+  if (pool) {
+    // New simulator desks get a free row in desks, so admins can assign them (services/deskSync.js). At start, then every 5 min.
+    const sync = () => syncDesks({ listMacs: listDeskIds, knownMacs: getKnownMacs, getConfig: getDeskConfig, addDesk: addDeskIfMissing });
+    sync();
+    setInterval(sync, Number(process.env.DESK_SYNC_MS) > 0 ? Number(process.env.DESK_SYNC_MS) : 300_000).unref();
+  }
   // The health loop needs the database. HEALTH_LOOP=0 turns it off.
   if (pool && process.env.HEALTH_LOOP !== '0') {
     const pollMs = Number(process.env.HEALTH_POLL_MS) > 0 ? Number(process.env.HEALTH_POLL_MS) : 10_000;

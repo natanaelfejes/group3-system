@@ -60,7 +60,8 @@ Tests for it need a throwaway Postgres on localhost and skip without `TEST_DATAB
 | GET | `/api/desks/:deskId/config` | `{ name, manufacturer }` |
 | GET | `/api/desks/:deskId/usage` | `{ activationsCounter, sitStandCounter }` |
 | GET | `/api/desks/:deskId/errors` | `[{ time_s, errorCode }]`, newest first (93 = collision) |
-| PUT | `/api/desks/:deskId/position` | Body `{"position_mm": 1000}`. Returns `{"position_mm": 1000}`, the target the desk accepted |
+| GET | `/api/desks/saved-positions` | `[{"id": "cd:fb:1a:53:fb:e6", "position_mm": 1000}]`: the height each desk was last moved to from the website, for the Pico's return button. 503 when the database is missing or down |
+| PUT | `/api/desks/:deskId/position` | Body `{"position_mm": 1000}`. Returns `{"position_mm": 1000}`, the target the desk accepted. Saved as the desk's `last_height`, unless the request has the header `X-Desk-Client: pico` |
 
 Errors are always JSON: `{"error": "..."}`.
 
@@ -87,6 +88,7 @@ The Pico calls the deployed backend through port 80: `http://4.233.89.145/api/..
 | `src/routes/desks.js` | The `/api/desks` endpoints |
 | `src/routes/users.js` | The user admin endpoints (only when `ENABLE_USER_ADMIN_API=1`) |
 | `src/repositories/*.js` | One file per database table (`users`, `desks`, `presets`, `routines`, `health`) with plain functions to read and write it, e.g. `getPresetsByUser(userId)`, `createRoutine({...})`, `setActiveRoutine(routineId)`. Each takes the database as an optional last argument (default: the pool from `db.js`). They throw the pg error when a database rule is broken (e.g. `23505` duplicate). Only the health code uses them so far. Tested in `test/repositories.test.js` against `test/schema.sql`, a copy of the real Supabase tables: keep it in sync when a table changes. |
+| `src/services/deskSync.js` | Gives every simulator desk a row in `desks` (free, maker from the simulator), so admins can assign it. Runs at start and every 5 min (`DESK_SYNC_MS`) when `DATABASE_URL` is set. Only adds rows: a desk that goes offline or disappears keeps its row and its user |
 | `src/services/healthLogic.js` | Pure sit/stand and reminder rules (no I/O, injectable clock). Rules and numbers: [docs/health-logic.md](../docs/health-logic.md) |
 | `src/services/healthMonitor.js` | The loop: polls each assigned desk, writes sit/stand periods to `health`. Needs `DATABASE_URL`; `HEALTH_LOOP=0` turns it off |
 | `src/routes/health.js` | `GET /api/health/:userId` (current reminder, today's minutes, last movement, desk id for "Stand now") and `GET /api/health/activity` (when each desk last moved; only when `ENABLE_USER_ADMIN_API=1`). Settings (`HEALTH_POLL_MS`, `HEALTH_THRESHOLD_MM`, ...) are in the doc |

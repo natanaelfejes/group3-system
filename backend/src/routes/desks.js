@@ -3,6 +3,7 @@ import * as simulator from '../services/deskSimulatorClient.js';
 import { createStuckWatch } from '../services/stuckWatch.js';
 import { pool } from '../db.js';
 import { getFixedKeys, markFixed, isPoweredOff, setPoweredOff, readOr, noMaintenanceTable } from '../repositories/maintenance.js';
+import { getSavedPositions, setLastHeight } from '../repositories/desks.js';
 
 // Desk endpoints: /api/desks/...
 // The Pico W and the website call these.
@@ -38,6 +39,18 @@ desksRouter.get('/', async (_req, res, next) => {
     res.json(await simulator.listDeskIds());
   } catch (err) {
     next(err);
+  }
+});
+
+// For the Pico's return button: [{"id": "cd:fb:1a:53:fb:e6", "position_mm": 1000}], the height each desk was
+// last moved to by its user. The Pico then sends PUT position for each. Before: /:deskId, or that route would catch it.
+desksRouter.get('/saved-positions', async (_req, res) => {
+  if (!pool) return res.status(503).json({ error: 'Database not configured' });
+  try {
+    res.json(await getSavedPositions());
+  } catch (err) {
+    console.error(`Saved positions not readable: ${err.message || err.code}`);
+    res.status(503).json({ error: 'Database not reachable' });
   }
 });
 
@@ -123,6 +136,14 @@ desksRouter.put('/:deskId/power', async (req, res, next) => {
   }
 });
 
+// Moves from the website (and anything else that is not the Pico) are saved as the desk's last_height.
+// The Pico marks its own moves with this header, so turning the knob doesn't overwrite what the user saved.
+const fromPico = (req) => req.get('X-Desk-Client')?.toLowerCase() === 'pico';
+// A failed write is only logged: the desk has already moved.
+const saveLastHeight = (id, heightMm) => (pool ? setLastHeight(id, heightMm).catch((err) => {
+  console.error(`Saved height not written for ${id}: ${err.message || err.code}`);
+}) : null);
+
 // Move a desk. Body: {"position_mm": 1000}.
 // Answers with the height the desk will actually go to.
 desksRouter.put('/:deskId/position', async (req, res, next) => {
@@ -132,6 +153,7 @@ desksRouter.put('/:deskId/position', async (req, res, next) => {
     const startMm = await simulator.getDeskState(id).then((s) => s.position_mm, () => null); // best effort, for the stuck check
     const accepted = await simulator.setDeskPosition(id, req.body?.position_mm);
     if (Number.isFinite(startMm)) stuckWatch.watch(id.toLowerCase(), startMm, accepted);
+    if (!fromPico(req)) await saveLastHeight(id, accepted);
     res.json({ position_mm: accepted });
   } catch (err) {
     next(err);

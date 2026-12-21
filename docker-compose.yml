@@ -2,6 +2,8 @@
 services:
   simulator:
     build: ./simulator
+    # No fake users: desks only move when the web app or the Pico moves them.
+    command: ["--no-user-simulation"]
     environment:
       SIMULATOR_API_KEY: ${SIMULATOR_API_KEY:?copy .env.example to .env and set a key}
     # Localhost only: the key is in the URL path, so the simulator must never be public.

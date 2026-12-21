@@ -20,7 +20,7 @@ It's the course's WiFi2BLE simulator, built from a pinned commit (see `simulator
 
 Desk state lives in memory and is only saved to `data/desks_state.json` on a clean stop (SIGINT, which compose sends). Saving takes a few seconds, so compose gives it 30 s before killing it. A crash or `docker kill` resets the desks.
 
-It also fakes users who move the desks on their own during the simulated day. Add `--no-user-simulation` if you want desks to stay where you put them.
+It can also fake users who move the desks on their own during the simulated day. That is turned off with `--no-user-simulation` in `docker-compose.yml`, so desks only move when the web app or the Pico moves them. Remove the flag to get the fake activity back.
 
 The API key is part of the URL and the simulator logs every request, so the key ends up in `docker logs`. Never expose port 8000. Only the backend talks to it.
 
