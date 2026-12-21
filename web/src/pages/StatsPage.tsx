@@ -56,7 +56,7 @@ function StatsBody({ stats }: { stats: Stats }) {
               {today.goalMet ? ' Goal met.' : ''}
             </p>
             <p className="mt-2">{stats.recommendation.reason}</p>
-            <p className="mt-2">You usually sit for about {stats.recommendation.sitBoutMin} min at a time.</p>
+            <p className="mt-2">Take a standing break every ~{stats.recommendation.sitBoutMin} min.</p>
           </div>
         </div>
       </Section>
