@@ -30,10 +30,8 @@ const HEALTH_POLL_MS = 5000
 
 type HealthState = { kind: 'loading' } | { kind: 'error'; message: string; isError: boolean } | { kind: 'ok'; health: HealthStatus }
 
-// Asks GET /api/health/:userId every few seconds. The user comes from the saved login (auth.ts).
-// A 400 (the demo user is not a real uuid) or 503 (no database) is not a crash, just a line of text.
-// Answers that arrive late (an older request, or one for a user who is no longer logged in) are ignored,
-// and an answer stored for another user is never shown.
+// Polls GET /api/health/:userId. A 400 (demo user) or 503 (no database) is just a line of text.
+// Late answers (older request or another user) are ignored.
 function useHealth(paused: boolean): [HealthState, string | null] {
   const userId = loadUser()?.user_id
   const [stored, setStored] = useState<{ userId: string; state: HealthState; lastDesk: string | null } | null>(null)
@@ -372,7 +370,7 @@ function HealthCard({ state, shared, away }: { state: HealthState; shared: DeskS
             <p className="font-semibold">Time to {reminder.action === 'stand' ? 'stand up' : 'sit down'}</p>
             <p className="text-neutral-600 tabular-nums">
               The desk has been at {health.position} height for {reminder.minutesInPosition} min. The limit is{' '}
-              {reminder.limitMinutes} min{reminder.source === 'adaptive' ? ', adapted to you' : ''}.
+              {reminder.limitMinutes} min.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

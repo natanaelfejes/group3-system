@@ -57,7 +57,6 @@ function StatsBody({ stats }: { stats: Stats }) {
             </p>
             <p className="mt-2">{stats.recommendation.reason}</p>
             <p className="mt-2">Take a standing break every ~{stats.recommendation.sitBoutMin} min.</p>
-            {stats.adaptive && <p className="mt-2">Reminders adapt to you: every ~{stats.adaptive.bestMin} min works best so far.</p>}
           </div>
         </div>
       </Section>
@@ -139,8 +138,7 @@ function DayBars({ stats }: { stats: Stats }) {
   )
 }
 
-// One cell per hour: the more likely you stand, the stronger the blue. The two best hours are full strength.
-// Hover or focus a cell for the percentage.
+// One cell per hour: the more likely you stand, the stronger the blue.
 function Rhythm({ rhythm }: { rhythm: Stats['rhythm'] }) {
   if (rhythm.length === 0) return <p className="mt-2 text-sm text-neutral-500">Not enough data yet.</p>
   const topHours = [...rhythm].sort((a, b) => b.p - a.p).slice(0, 2).map((t) => t.hour).sort((a, b) => a - b)

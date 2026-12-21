@@ -4,7 +4,6 @@ import { Modal } from '../../components/Modal.tsx'
 import { ago } from '../../format.ts'
 import { PRESENCE_TEXT, STAND_MM, type Tile } from './deskMapData.ts'
 
-// ===== The desk map: one tile per desk (admin Desks page) =====
 // The page loads the data (one poller, see AdminDesksPage.tsx). This file only draws it.
 
 const MIN_MM = 680 // the desk's range, same as backend/src/services/deskSimulatorClient.js

@@ -1,6 +1,4 @@
-// /api/presets and /api/routines against a real Postgres (TEST_DATABASE_URL) and the real server.
-// Login is faked: SUPABASE_URL points at a small local server that accepts any token, and each request carries a
-// session cookie for user A or B, so the real requireAuth and users lookup run.
+// Login is faked: SUPABASE_URL points at a local server that accepts any token, so the real requireAuth runs.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';

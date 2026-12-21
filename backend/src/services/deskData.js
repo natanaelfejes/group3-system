@@ -1,4 +1,3 @@
-// ===== The at-desk data of one person, from the database plus what is still in memory =====
 import { getBounds, getIntervals } from '../repositories/presenceIntervals.js';
 import { makeDesk } from './atDesk.js';
 
@@ -8,8 +7,7 @@ export async function loadIntervals(atDesk, userId, fromMs, nowMs) {
   return stored === null ? null : [...stored, ...(atDesk?.memory(userId) ?? [])];
 }
 
-// The same as a desk for the stats (atDesk.js makeDesk). null (count everything) when the person is not sharing now,
-// has no interval at all, or the table is missing. Before their earliest stored interval ever, time counts raw.
+// null (count everything) when not sharing now, no interval at all, or the table is missing.
 export async function loadDesk(atDesk, userId, fromMs, nowMs) {
   if (!atDesk?.known(userId)) return null;
   const list = await loadIntervals(atDesk, userId, fromMs, nowMs);

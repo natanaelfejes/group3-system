@@ -1,17 +1,16 @@
-// The presence heartbeat (docs/health-logic.md, "Time at the desk"). On by default; the choice is kept per person in
-// this browser only (localStorage '0' = off), because there is no server-side consent flag until login is connected.
+// The choice is kept in localStorage only; there is no server-side consent flag.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 const STORAGE_PREFIX = 'heighthub.shareActivity.'
 const CHANGED = 'heighthub:share-activity'
 
-export const HEARTBEAT_MS = 30_000
+const HEARTBEAT_MS = 30_000
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const memory = new Map<string, boolean>() // the choice for this page load, used when localStorage is blocked
 
-export function loadShareActivity(userId: string | undefined): boolean {
+function loadShareActivity(userId: string | undefined): boolean {
   if (!userId) return false
   try {
     const stored = localStorage.getItem(STORAGE_PREFIX + userId)
@@ -56,8 +55,7 @@ export function useShareActivity(userId: string | undefined): boolean {
   )
 }
 
-// Screen-lock detection (Chromium only). Used only once the permission is granted; the prompt opens from a button
-// (the notice, Settings), never by itself.
+// Screen-lock detection (Chromium only); the permission prompt only opens from a button.
 type Detector = {
   userState: 'active' | 'idle'
   screenState: 'locked' | 'unlocked'
@@ -69,14 +67,6 @@ const IdleDetectorApi = (window as unknown as { IdleDetector?: DetectorCtor }).I
 
 export const canDetectLock = IdleDetectorApi !== undefined
 
-export async function requestLockDetection(): Promise<boolean> {
-  try {
-    return (await IdleDetectorApi?.requestPermission()) === 'granted'
-  } catch {
-    return false
-  }
-}
-
 export const DESK_NOTICE = "HeightHub counts time only while you're at your desk. Your admin sees At desk / On a break / Away."
 
 const LOCK_EVENT = 'heighthub:lock-permission'
@@ -85,7 +75,12 @@ const DETECTOR_MS = 60_000 // the smallest threshold IdleDetector allows
 
 // Asks from a button click, then restarts the detectors.
 export async function askLockDetection(): Promise<boolean> {
-  const granted = await requestLockDetection()
+  let granted = false
+  try {
+    granted = (await IdleDetectorApi?.requestPermission()) === 'granted'
+  } catch {
+    // denied or not supported
+  }
   if (granted) window.dispatchEvent(new Event(LOCK_EVENT))
   return granted
 }
@@ -150,9 +145,7 @@ async function startLockDetector(signal: AbortSignal, thresholdMs = DETECTOR_MS)
   }
 }
 
-// While the switch is on, tells the backend every 30 s: the detector's user and screen state when it is allowed,
-// else "active" (an open browser counts as present; a closed laptop or browser stops the beats, and the server then
-// says away after 2 min). It never sends which key, any text or any coordinates.
+// Never sends which key, any text or any coordinates.
 export function useActivityHeartbeat(userId: string | undefined) {
   const on = useShareActivity(userId)
   const epoch = useLockEpoch()
@@ -188,8 +181,7 @@ export function useActivityHeartbeat(userId: string | undefined) {
   }, [on, userId, epoch])
 }
 
-// True while the screen is locked or the person has been idle 5 min, and only when lock detection is allowed.
-// The dashboard stops polling and alerting meanwhile.
+// The dashboard stops polling and alerting while the screen is locked or idle 5 min.
 export function useAway(): boolean {
   const [away, setAway] = useState(false)
   const epoch = useLockEpoch()

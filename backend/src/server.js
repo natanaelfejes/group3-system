@@ -13,9 +13,7 @@ import { userDataRouter } from './routes/userData.js';
 import { presetsRoutinesRouter } from './routes/presetsRoutines.js';
 import { insightsRouter } from './routes/insights.js';
 import { maintenanceRouter } from './routes/maintenance.js';
-import { snapshotUsage } from './services/usageSnapshot.js';
 import { getDesk } from './services/deskSimulatorClient.js';
-import { upsertUsage } from './repositories/usage.js';
 import { heartbeatBody, presenceRouter } from './routes/presence.js';
 import { createPresence } from './services/presence.js';
 import { createAtDesk, FLUSH_MS } from './services/atDesk.js';
@@ -72,6 +70,8 @@ const only = (...roles) => [...signedIn, requireRole(...roles)];
 const skipUnlessUuid = (read) => (req, _res, next) => (UUID.test(String(read(req) ?? '')) ? next() : next('route'));
 const ownOr = (...roles) => [skipUnlessUuid((req) => req.params.userId), ...signedIn, requireSelf('userId', ...roles)];
 
+// A double slash like /api/presence// skips the rules below but still reaches the routers
+app.use((req, res, next) => (req.path.includes('//') ? res.status(404).json({ error: 'Not found' }) : next()));
 app.all(['/api/health/:userId', '/api/heights/:userId'], ownOr());
 app.all('/api/presence/heartbeat', heartbeatBody, skipUnlessUuid((req) => req.body?.userId), ...signedIn, requireSelfInBody('userId'));
 if (adminApi) {
@@ -157,15 +157,9 @@ app.listen(config.server.port, config.server.host, (error) => {
     process.exit(1);
   }
   console.log(`API listening on http://${config.server.host}:${config.server.port}`);
-  // Presence filter: one step per user every 30 s (PRESENCE_TICK_MS is for tests)
+  // At-desk tick every 30 s (PRESENCE_TICK_MS can override it)
   const tickMs = Number(process.env.PRESENCE_TICK_MS) > 0 ? Number(process.env.PRESENCE_TICK_MS) : 30_000;
-  let lastTick = Date.now();
-  setInterval(() => {
-    const since = lastTick;
-    lastTick = Date.now();
-    presence.tick((userId) => (monitor.snapshot(userId)?.lastMovedAt ?? 0) > since);
-    atDesk.tick();
-  }, tickMs).unref();
+  setInterval(() => atDesk.tick(), tickMs).unref();
   if (pool) {
     // New simulator desks get a free row in desks, so admins can assign them (services/deskSync.js). At start, then every 5 min.
     const sync = () => syncDesks({ listMacs: listDeskIds, knownMacs: getKnownMacs, getConfig: getDeskConfig, addDesk: addDeskIfMissing });
@@ -190,9 +184,5 @@ app.listen(config.server.port, config.server.host, (error) => {
   if (pool && process.env.HEALTH_LOOP !== '0') {
     const pollMs = Number(process.env.HEALTH_POLL_MS) > 0 ? Number(process.env.HEALTH_POLL_MS) : 10_000;
     startLoop(monitor, pollMs);
-    // Usage snapshot for the anomaly flags: at start, then hourly (each run overwrites today's row, so the last one wins and lands within an hour of midnight)
-    const snapshot = () => snapshotUsage({ listDesks: getAllDesks, getDesk, save: upsertUsage });
-    snapshot();
-    setInterval(snapshot, 3_600_000).unref();
   }
 });

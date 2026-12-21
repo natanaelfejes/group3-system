@@ -1,7 +1,4 @@
-// Tests for GET /api/health/:userId and the monitor loop inside the real server.
-// The database tests need a throwaway Postgres on localhost (TEST_DATABASE_URL, see the top of users.test.js)
-// and are skipped without it. They work in their own schema (health_test), so they can run next to the other
-// database tests. The "no database" tests always run.
+// DB tests need TEST_DATABASE_URL and use their own schema (health_test); the no-database tests always run.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -94,7 +91,6 @@ after(async () => {
   await db?.end();
 });
 
-// ===== presence heartbeat =====
 // The heartbeat is sent by the person themselves, so by default it logs in as body.userId. user = null sends it without a login.
 const loginFor = (body, user) => (user === undefined ? body?.userId : user);
 const beatHeaders = (headers, user) => ({ ...headers, ...(typeof user === 'string' && user ? as(user) : {}) });

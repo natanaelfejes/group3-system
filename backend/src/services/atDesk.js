@@ -1,14 +1,14 @@
 // One "at desk" signal: pure maths plus an in-memory tracker. Intervals are { a, b } in ms. Rules: docs/health-logic.md.
 
 const MIN = 60_000;
-export const SILENT_MS = 2 * MIN; // no heartbeat for this long = away
-export const IDLE_AWAY_MS = 5 * MIN; // idle for this long = away
-export const MERGE_GAP_MS = 2 * MIN; // gaps shorter than this do not split an interval
+const SILENT_MS = 2 * MIN; // no heartbeat for this long = away
+const IDLE_AWAY_MS = 5 * MIN; // idle for this long = away
+const MERGE_GAP_MS = 2 * MIN; // gaps shorter than this do not split an interval
 const MAX_USERS = 5000;
 export const FLUSH_MS = 5 * MIN; // queued intervals and a checkpoint of the open ones are written this often
 
 // rec = { state: 'active' | 'idle' | 'locked', stateSince, lastBeatAt }. Returns { present, awaySince (ms, or null if present) }.
-export function deskStatus(rec, nowMs) {
+function deskStatus(rec, nowMs) {
   const stateEnd = rec.state === 'locked' ? rec.stateSince : rec.state === 'idle' ? rec.stateSince + IDLE_AWAY_MS : Infinity;
   const present = nowMs < stateEnd && nowMs - rec.lastBeatAt < SILENT_MS;
   // away from the end of the idle (or lock) while beats still come, from the last beat once they stop
@@ -17,13 +17,13 @@ export function deskStatus(rec, nowMs) {
 }
 
 // 'at_desk' | 'away' | 'break'
-export function deskLabel(rec, nowMs, breakMin) {
+function deskLabel(rec, nowMs, breakMin) {
   const { present, awaySince } = deskStatus(rec, nowMs);
   return present ? 'at_desk' : nowMs - awaySince >= breakMin * MIN ? 'break' : 'away';
 }
 
 // Sorted, with gaps shorter than gapMs closed up.
-export function mergeIntervals(list, gapMs = MERGE_GAP_MS) {
+function mergeIntervals(list, gapMs = MERGE_GAP_MS) {
   const out = [];
   for (const i of [...list].sort((x, y) => x.a - y.a))
     if (out.length && i.a - out.at(-1).b < gapMs) out.at(-1).b = Math.max(out.at(-1).b, i.b);
@@ -31,8 +31,7 @@ export function mergeIntervals(list, gapMs = MERGE_GAP_MS) {
   return out;
 }
 
-// desk = { intervals (merged), from }. Before `from` (the person's earliest stored interval) nothing was tracked, so
-// it counts raw. No from (and no interval) gives null, which counts everything.
+// Before `from` (the earliest stored interval) nothing was tracked, so it counts raw.
 export const makeDesk = (list, from = list.length ? Math.min(...list.map((i) => i.a)) : null) =>
   from === null ? null : { intervals: mergeIntervals(list), from };
 
@@ -44,8 +43,7 @@ export function countedMs(a, b, desk) {
   return ms;
 }
 
-// The current stretch since sinceMs: a gap of breakMs or more (also the open one up to now) starts over, a shorter
-// one only pauses the count. breakEndedAt = when the person came back after the last break (null if none).
+// A gap of breakMs or more starts the stretch over; a shorter one only pauses it.
 export function atDeskStretch(list, sinceMs, nowMs, breakMs) {
   const clipped = mergeIntervals(list, 1)
     .map((i) => ({ a: Math.max(i.a, sinceMs), b: Math.min(i.b, nowMs) }))

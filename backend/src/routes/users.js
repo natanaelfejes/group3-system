@@ -5,10 +5,9 @@ import { transaction, UUID } from '../repositories/helpers.js';
 import { ROLES } from '../middleware/roles.js';
 import { deleteLoginAccount } from '../services/supabaseAdmin.js';
 
-// ===== User admin endpoints: /api/users and /api/db/desks =====
+// /api/users and /api/db/desks
 // Only mounted when ENABLE_USER_ADMIN_API=1, and only for admins (checked in server.js).
-// Errors: the routes throw HttpError (or a pg error) and the error handler at the bottom of this
-// file turns it into JSON {error}. It never sends SQL or connection details, and logs err.message only.
+// Errors become JSON {error} in the error handler at the bottom; it never sends SQL or connection details.
 export const usersRouter = Router();
 
 class HttpError extends Error {

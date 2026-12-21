@@ -6,10 +6,7 @@ import { MAX_POSITION_MM, MIN_POSITION_MM } from '../services/deskSimulatorClien
 import * as presets from '../repositories/presets.js';
 import * as routines from '../repositories/routines.js';
 
-// ===== /api/presets and /api/routines =====
-// The logged-in person's own presets and routines. The user id always comes from the session, never from the
-// request: a row of another user answers 404, the same as a row that does not exist.
-// Bad input throws RangeError, which server.js answers with 400.
+// The user id comes from the session, never the request: another user's row answers 404 like a missing one.
 
 const MIN_CM = MIN_POSITION_MM / 10; // a preset is a desk height, so the desk's range (68-132 cm), inside the table's 50-160
 const MAX_CM = MAX_POSITION_MM / 10;

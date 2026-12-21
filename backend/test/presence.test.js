@@ -1,5 +1,4 @@
-// Tests for the presence status rule (healthLogic.js presenceStatus) and the in-memory heartbeat store.
-// No database, no network, fake times. The routes are tested in health.test.js.
+// Presence status rule and the in-memory heartbeat store; the routes are tested in health.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { presenceStatus } from '../src/services/healthLogic.js';

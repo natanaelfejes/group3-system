@@ -1,19 +1,16 @@
-// ===== Stats, favourite heights and presence model (pure: no database, no HTTP, no timers) =====
 // Rules and chosen numbers: docs/health-logic.md. Times are milliseconds since the epoch, the clock is passed in.
 import { kernelDensityEstimation, median } from 'simple-statistics';
 import { countedMs } from './atDesk.js';
 
 const MIN = 60_000;
-export const MAX_PERIOD_MIN = 180; // a period longer than this is not counted beyond it (desk left alone overnight)
+const MAX_PERIOD_MIN = 180; // a period longer than this is not counted beyond it (desk left alone overnight)
 export const HISTORY_DAYS = 28; // how much history the stats and the recommendation read
-export const MIN_TRACKED_MIN = 60; // a day with less is skipped by the streak and the recommendation
+const MIN_TRACKED_MIN = 60; // a day with less is skipped by the streak and the recommendation
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const round5 = (x) => Math.round(x / 5) * 5;
 
-// Rows (oldest first or not) -> [{ position, a, b, ms }] between fromMs and toMs, each period capped at 180 min.
-// The row before fromMs supplies the position at fromMs. ms is the part of it that counts: with desk (the person's
-// at-desk intervals, see atDesk.js makeDesk) only the time at the desk, else all of it.
-export function periods(healthRows, fromMs, toMs, nowMs, capMin = MAX_PERIOD_MIN, desk = null) {
+// Each period is capped at 180 min; with desk, only the time at the desk counts.
+function periods(healthRows, fromMs, toMs, nowMs, capMin = MAX_PERIOD_MIN, desk = null) {
   const sorted = healthRows
     .map((r) => ({ position: r.position, t: new Date(r.recorded_at).getTime() }))
     .sort((x, y) => x.t - y.t);
@@ -34,7 +31,7 @@ export function dayStarts(nowMs, n) {
   return Array.from({ length: n }, (_, i) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - (n - 1 - i)).getTime());
 }
 
-export const dayLabel = (ms) => {
+const dayLabel = (ms) => {
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
@@ -53,8 +50,7 @@ export function dailySummary(healthRows, dayStartMs, nowMs, desk = null) {
   return { sittingMin: Math.floor(ms.sitting / MIN), standingMin: Math.floor(ms.standing / MIN), transitions };
 }
 
-// Consecutive goal-met days ending yesterday, plus today if already met. days = oldest first, today last,
-// each { sittingMin, standingMin }. A day with under 60 tracked minutes is skipped, it does not break the streak.
+// A day with under 60 tracked minutes is skipped and does not break the streak.
 export function streak(days, goalMin) {
   const tracked = (d) => d.sittingMin + d.standingMin >= MIN_TRACKED_MIN;
   const today = days.at(-1);
@@ -68,7 +64,7 @@ export function streak(days, goalMin) {
 }
 
 // P(standing) per hour 08..18. Beta-Binomial: prior mean = overall stand ratio, strength 60 min.
-export function rhythmProfile(healthRows, fromMs, nowMs, strengthMin = 60, desk = null) {
+function rhythmProfile(healthRows, fromMs, nowMs, strengthMin = 60, desk = null) {
   const stand = new Array(24).fill(0);
   const total = new Array(24).fill(0);
   for (const p of periods(healthRows, fromMs, nowMs, nowMs, MAX_PERIOD_MIN, desk))
@@ -89,9 +85,7 @@ export function rhythmProfile(healthRows, fromMs, nowMs, strengthMin = 60, desk 
   });
 }
 
-// Standing goal and sit-bout limit from the last 7 tracked days (before today). Rules: docs/health-logic.md.
-// days = [{ sittingMin, standingMin, bouts }] oldest first, today last; bouts = lengths in minutes of that day's sitting
-// periods. Baseline and sit limit read the same days.
+// Baseline and sit limit read the same last 7 tracked days (rules: docs/health-logic.md).
 export function recommendation(days) {
   const past = days.slice(0, -1).filter((d) => d.sittingMin + d.standingMin >= MIN_TRACKED_MIN).slice(-7);
   if (!past.length)
@@ -104,8 +98,7 @@ export function recommendation(days) {
   return { goalMin, sitBoutMin, baselineMin, reason: `You stood ${baselineMin} min a day on average last week. Aim for ${goalMin} today.` };
 }
 
-// The whole GET /api/stats answer from HISTORY_DAYS days of rows (oldest first or not). nDays = 7 or 28.
-// The goal of today is used for every day, so a changed goal moves the whole history with it.
+// Today's goal is used for every day, so a changed goal moves the whole history with it.
 export function buildStats(healthRows, nowMs, nDays, desk = null) {
   const starts = dayStarts(nowMs, HISTORY_DAYS);
   const all = starts.map((s) => ({ s, ...dailySummary(healthRows, s, nowMs, desk), bouts: [] }));
@@ -129,9 +122,7 @@ export function buildStats(healthRows, nowMs, nDays, desk = null) {
   };
 }
 
-// Grid mode of a Gaussian KDE (bandwidth 15 mm, 5 mm steps, 600-1400 mm, the range of the column) per position, null under 3 samples.
-// samples = [{ position, height_mm, recorded_at? }]. With desk, a sample counts only if the person was at the desk
-// within 2 min of it (the row time is when the change began).
+// With desk, a sample counts only if the person was at the desk within 2 min of it.
 export function favouriteHeights(samples, desk = null) {
   if (desk) samples = samples.filter((s) => !s.recorded_at || countedMs(new Date(s.recorded_at).getTime() - 2 * MIN, new Date(s.recorded_at).getTime() + 2 * MIN, desk) > 0);
   const one = (position) => {
@@ -145,42 +136,8 @@ export function favouriteHeights(samples, desk = null) {
   return { sit: one('sitting'), stand: one('standing') };
 }
 
-// Most recent recorded height that differs from the current one by more than 20 mm, or null.
-// rows = newest first, { height_mm }.
+// rows newest first; the first height more than 20 mm from the current one, or null.
 export function previousHeight(rows, currentMm) {
   if (currentMm == null) return null;
   return rows.find((r) => r.height_mm != null && Math.abs(r.height_mm - currentMm) > 20)?.height_mm ?? null;
-}
-
-// ===== Presence: HMM forward filter, 30 s ticks =====
-// States AWAY, ACTIVE, IDLE. Observations: app state (active / idle / locked) and "desk moved this tick".
-// A missing observation has likelihood 1. Numbers: docs/health-logic.md.
-const TRANSITION = [
-  [0.98, 0.015, 0.005],
-  [0.01, 0.95, 0.04],
-  [0.02, 0.03, 0.95],
-];
-const APP = { active: [0.02, 0.85, 0.05], idle: [0.6, 0.1, 0.8], locked: [0.38, 0.05, 0.15] };
-const MOVED = [0.002, 0.03, 0.03];
-export const UNIFORM = [1 / 3, 1 / 3, 1 / 3];
-const NAMES = ['away', 'active', 'idle'];
-
-// belief = [pAway, pActive, pIdle], obs = { app?: 'active' | 'idle' | 'locked', moved?: boolean }. Returns the new belief.
-export function hmmStep(belief, obs = {}) {
-  const next = [0, 1, 2].map((j) => belief.reduce((s, b, i) => s + b * TRANSITION[i][j], 0));
-  for (let j = 0; j < 3; j++) next[j] *= (APP[obs.app]?.[j] ?? 1) * (obs.moved ? MOVED[j] : 1);
-  const sum = next.reduce((s, x) => s + x, 0);
-  return next.map((x) => x / sum);
-}
-
-// What to show. shown = the state shown so far (index or null). A new state is shown only at posterior >= 0.8;
-// "uncertain" when the shown state is under 0.6, or when the app has been silent for 4 ticks (2 min): a missing
-// observation alone only fades the belief slowly (0.64 after 5 min), which would keep showing a stale state.
-// Returns { shown, state, confidence }, pass shown back in next time.
-export function presenceDecision(belief, shown = null, silentTicks = 0) {
-  const best = belief.indexOf(Math.max(...belief));
-  if (belief[best] >= 0.8) shown = best;
-  const p = belief[shown ?? best];
-  const unsure = shown === null || p < 0.6 || silentTicks >= 4;
-  return { shown, state: unsure ? 'uncertain' : NAMES[shown], confidence: Math.round(p * 100) / 100 };
 }

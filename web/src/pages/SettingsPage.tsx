@@ -166,7 +166,7 @@ function YourData() {
 
   return (
     <Section title="Your data" className="fade-in">
-      <p className="mb-3 text-sm text-neutral-600">Deletes your height history and reminder history. Your stats and adapted reminder start over. Presets, routines, account and desk stay.</p>
+      <p className="mb-3 text-sm text-neutral-600">Deletes your height history and your at-desk history. Presets, routines, account and desk stay.</p>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn" onClick={download}>
           Download my data
