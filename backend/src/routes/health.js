@@ -65,9 +65,8 @@ export function healthRouter(monitor, config, { adminApi = false, atDesk = null 
       // The clock counts only time at the desk; without heartbeats a gap in polling is a break.
       const breakMin = config.breakMin ?? DEFAULTS.breakMin;
       const visit = noteSeen(seen.get(userId), now, breakMin);
-      seen.delete(userId);
+      if (seen.size >= MAX_CACHED) seen.clear(); // rare: everyone just starts a fresh break clock
       seen.set(userId, visit);
-      if (seen.size > MAX_CACHED) seen.delete(seen.keys().next().value);
       let atDeskMs = null;
       if (period) {
         const list = atDesk?.known(userId) ? await loadIntervals(atDesk, userId, period.since, now) : null;
