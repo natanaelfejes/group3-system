@@ -37,7 +37,7 @@ export function configFromEnv(env = process.env) {
 export function createTracker(config = {}, seed = null) {
   const { thresholdMm, bufferMm, settleMs, moveEpsMm } = { ...DEFAULTS, ...config };
   const now = config.now ?? Date.now;
-  let position = seed?.position ?? null; // confirmed position
+  let position = seed?.position ?? null;
   let since = seed?.since ?? null; // when the confirmed period started
   let raw = position; // last class seen outside the dead band (this is the hysteresis)
   let candidate = null; // { position, since }: a different class that is not yet confirmed

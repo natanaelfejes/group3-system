@@ -46,11 +46,11 @@ export function presenceRouter({ presence, monitor, config, atDesk = null, now =
     if (!pool) return res.status(503).json({ error: 'Database not configured' });
     try {
       const names = new Map((await getAllUsers()).map((u) => [u.user_id, u.name]));
-      const deskOf = new Map((await getAllDesks()).filter((d) => d.user_id).map((d) => [d.user_id, d.mac_address])); // desks.user_id
+      const deskOf = new Map((await getAllDesks()).filter((d) => d.user_id).map((d) => [d.user_id, d.mac_address]));
       const at = now();
       const startOfDay = new Date(at).setHours(0, 0, 0, 0);
       const shown = presence.all().filter(([userId]) => names.has(userId)); // heartbeats for ids we do not know are not shown
-      const stored = (await getIntervalsMany(shown.map(([userId]) => userId), startOfDay, at)) ?? new Map(); // one query for everyone
+      const stored = (await getIntervalsMany(shown.map(([userId]) => userId), startOfDay, at)) ?? new Map();
       const rows = shown.map(([userId, appAt]) => {
         const { status, minutesAgo } = presenceStatus({ appAt, movedAt: monitor.snapshot(userId)?.lastMovedAt ?? null }, at, config);
         // no fresh app heartbeat (30 min by default): listed as away, not hidden

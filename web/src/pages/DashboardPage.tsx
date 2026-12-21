@@ -30,10 +30,8 @@ const HEALTH_POLL_MS = 5000
 
 type HealthState = { kind: 'loading' } | { kind: 'error'; message: string; isError: boolean } | { kind: 'ok'; health: HealthStatus }
 
-// Asks GET /api/health/:userId every few seconds. The user comes from the saved login (auth.ts).
-// A 400 (the demo user is not a real uuid) or 503 (no database) is not a crash, just a line of text.
-// Answers that arrive late (an older request, or one for a user who is no longer logged in) are ignored,
-// and an answer stored for another user is never shown.
+// Polls GET /api/health/:userId. A 400 (demo user) or 503 (no database) is just a line of text.
+// Late answers (older request or another user) are ignored.
 function useHealth(paused: boolean): [HealthState, string | null] {
   const userId = loadUser()?.user_id
   const [stored, setStored] = useState<{ userId: string; state: HealthState; lastDesk: string | null } | null>(null)
