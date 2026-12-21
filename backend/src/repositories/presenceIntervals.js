@@ -3,7 +3,7 @@ import { pool } from '../db.js';
 import { rows } from './helpers.js';
 
 let warned = false;
-export async function orNull(fn) {
+async function orNull(fn) {
   try {
     return await fn();
   } catch (err) {

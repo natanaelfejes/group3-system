@@ -4,7 +4,7 @@ import pg from 'pg';
 const { DATABASE_URL } = process.env;
 
 // TLS for remote, unreadable or ?host= URLs. TODO: the certificate is not checked yet; add Supabase's CA.
-export function isLocalUrl(url) {
+function isLocalUrl(url) {
   try {
     const u = new URL(url);
     return ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname.toLowerCase()) && !u.searchParams.has('host');

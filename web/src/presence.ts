@@ -4,13 +4,13 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 const STORAGE_PREFIX = 'heighthub.shareActivity.'
 const CHANGED = 'heighthub:share-activity'
 
-export const HEARTBEAT_MS = 30_000
+const HEARTBEAT_MS = 30_000
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const memory = new Map<string, boolean>() // the choice for this page load, used when localStorage is blocked
 
-export function loadShareActivity(userId: string | undefined): boolean {
+function loadShareActivity(userId: string | undefined): boolean {
   if (!userId) return false
   try {
     const stored = localStorage.getItem(STORAGE_PREFIX + userId)
@@ -67,14 +67,6 @@ const IdleDetectorApi = (window as unknown as { IdleDetector?: DetectorCtor }).I
 
 export const canDetectLock = IdleDetectorApi !== undefined
 
-export async function requestLockDetection(): Promise<boolean> {
-  try {
-    return (await IdleDetectorApi?.requestPermission()) === 'granted'
-  } catch {
-    return false
-  }
-}
-
 export const DESK_NOTICE = "HeightHub counts time only while you're at your desk. Your admin sees At desk / On a break / Away."
 
 const LOCK_EVENT = 'heighthub:lock-permission'
@@ -83,7 +75,12 @@ const DETECTOR_MS = 60_000 // the smallest threshold IdleDetector allows
 
 // Asks from a button click, then restarts the detectors.
 export async function askLockDetection(): Promise<boolean> {
-  const granted = await requestLockDetection()
+  let granted = false
+  try {
+    granted = (await IdleDetectorApi?.requestPermission()) === 'granted'
+  } catch {
+    // denied or not supported
+  }
   if (granted) window.dispatchEvent(new Event(LOCK_EVENT))
   return granted
 }

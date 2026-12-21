@@ -1,9 +1,9 @@
 // One "at desk" signal: pure maths plus an in-memory tracker. Intervals are { a, b } in ms. Rules: docs/health-logic.md.
 
 const MIN = 60_000;
-export const SILENT_MS = 2 * MIN; // no heartbeat for this long = away
-export const IDLE_AWAY_MS = 5 * MIN; // idle for this long = away
-export const MERGE_GAP_MS = 2 * MIN; // gaps shorter than this do not split an interval
+const SILENT_MS = 2 * MIN; // no heartbeat for this long = away
+const IDLE_AWAY_MS = 5 * MIN; // idle for this long = away
+const MERGE_GAP_MS = 2 * MIN; // gaps shorter than this do not split an interval
 const MAX_USERS = 5000;
 export const FLUSH_MS = 5 * MIN; // queued intervals and a checkpoint of the open ones are written this often
 
@@ -23,7 +23,7 @@ export function deskLabel(rec, nowMs, breakMin) {
 }
 
 // Sorted, with gaps shorter than gapMs closed up.
-export function mergeIntervals(list, gapMs = MERGE_GAP_MS) {
+function mergeIntervals(list, gapMs = MERGE_GAP_MS) {
   const out = [];
   for (const i of [...list].sort((x, y) => x.a - y.a))
     if (out.length && i.a - out.at(-1).b < gapMs) out.at(-1).b = Math.max(out.at(-1).b, i.b);

@@ -2,8 +2,8 @@ import type { Preset, Routine } from '../types.ts'
 import { request } from './users.ts'
 
 // The logged-in user's own presets and routines (backend/src/routes/presetsRoutines.js)
-export type PresetInput = Pick<Preset, 'position_name' | 'value'>
-export type RoutineInput = Pick<Routine, 'routine_name' | 'sit_minutes' | 'stand_minutes' | 'sitting_preset_id' | 'standing_preset_id'>
+type PresetInput = Pick<Preset, 'position_name' | 'value'>
+type RoutineInput = Pick<Routine, 'routine_name' | 'sit_minutes' | 'stand_minutes' | 'sitting_preset_id' | 'standing_preset_id'>
 
 export const getPresets = () => request<Preset[]>('/api/presets')
 export const savePreset = (body: Partial<PresetInput>, id?: string) =>

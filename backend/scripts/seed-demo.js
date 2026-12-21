@@ -5,7 +5,7 @@ import { UUID } from '../src/repositories/helpers.js';
 import { buildStats, dayStarts, HISTORY_DAYS } from '../src/services/insights.js';
 
 const MIN = 60_000;
-export const PERSONAS = {
+const PERSONAS = {
   'sit-heavy': { sitMin: 90, standMin: 8 }, // mean minutes per sit and per stand
   balanced: { sitMin: 45, standMin: 15 },
   stander: { sitMin: 30, standMin: 25 },
@@ -13,7 +13,7 @@ export const PERSONAS = {
 const NAMES = Object.keys(PERSONAS);
 
 // Small seeded generator (mulberry32), so a run can be repeated.
-export function rng(seed) {
+function rng(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -25,7 +25,7 @@ export function rng(seed) {
 }
 
 // Workday 08:00-17:00 Mon-Fri with a lunch gap; dwell times are exponential (a Markov chain over sit and stand).
-export function generateRows({ persona, days, endMs, random }) {
+function generateRows({ persona, days, endMs, random }) {
   const { sitMin, standMin } = PERSONAS[persona];
   const base = { sitting: 700 + Math.floor(random() * 80), standing: 1000 + Math.floor(random() * 130) };
   const height = (position) => base[position] + Math.round((random() + random() - 1) * 8);

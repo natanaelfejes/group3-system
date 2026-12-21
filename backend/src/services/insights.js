@@ -3,9 +3,9 @@ import { kernelDensityEstimation, median } from 'simple-statistics';
 import { countedMs } from './atDesk.js';
 
 const MIN = 60_000;
-export const MAX_PERIOD_MIN = 180; // a period longer than this is not counted beyond it (desk left alone overnight)
+const MAX_PERIOD_MIN = 180; // a period longer than this is not counted beyond it (desk left alone overnight)
 export const HISTORY_DAYS = 28; // how much history the stats and the recommendation read
-export const MIN_TRACKED_MIN = 60; // a day with less is skipped by the streak and the recommendation
+const MIN_TRACKED_MIN = 60; // a day with less is skipped by the streak and the recommendation
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const round5 = (x) => Math.round(x / 5) * 5;
 
@@ -31,7 +31,7 @@ export function dayStarts(nowMs, n) {
   return Array.from({ length: n }, (_, i) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - (n - 1 - i)).getTime());
 }
 
-export const dayLabel = (ms) => {
+const dayLabel = (ms) => {
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
@@ -64,7 +64,7 @@ export function streak(days, goalMin) {
 }
 
 // P(standing) per hour 08..18. Beta-Binomial: prior mean = overall stand ratio, strength 60 min.
-export function rhythmProfile(healthRows, fromMs, nowMs, strengthMin = 60, desk = null) {
+function rhythmProfile(healthRows, fromMs, nowMs, strengthMin = 60, desk = null) {
   const stand = new Array(24).fill(0);
   const total = new Array(24).fill(0);
   for (const p of periods(healthRows, fromMs, nowMs, nowMs, MAX_PERIOD_MIN, desk))

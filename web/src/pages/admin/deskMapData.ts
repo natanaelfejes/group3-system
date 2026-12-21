@@ -9,7 +9,7 @@ export type DbUser = { user_id: string; name: string }
 // Personal data, so only served when ENABLE_USER_ADMIN_API=1.
 export type DeskActivity = { deskId: string; manufacturer: string; lastMovedMinutesAgo: number | null }
 // `deskId` is the MAC of the desk assigned to that person, or null.
-export type PresenceRow = { name: string; desk: 'at_desk' | 'away' | 'break'; deskId: string | null }
+type PresenceRow = { name: string; desk: 'at_desk' | 'away' | 'break'; deskId: string | null }
 // 'unavailable' means /api/presence failed, which must not look like an opt-out.
 export type Presence = 'at desk' | 'on a break' | 'away' | 'not sharing' | 'unavailable' | 'free'
 
