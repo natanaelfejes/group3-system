@@ -7,7 +7,8 @@ import { DEFAULTS, presenceStatus } from '../services/healthLogic.js';
 import { countedMs, makeDesk } from '../services/atDesk.js';
 import { getIntervalsMany } from '../repositories/presenceIntervals.js';
 
-// GET (admins) only when ENABLE_USER_ADMIN_API=1; POST and DELETE need the person's own login (server.js).
+// GET (a list of named people, without user ids) is only mounted when ENABLE_USER_ADMIN_API=1 and is for admins only.
+// POST and DELETE need the person's own login. Both are checked in server.js.
 const STATES = ['active', 'idle', 'locked'];
 
 // Runs in server.js before the login check, which needs the userId. Too big -> 413, broken JSON -> 400.

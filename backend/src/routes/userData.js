@@ -4,6 +4,7 @@ import { transaction, UUID } from '../repositories/helpers.js';
 import { forgetUser } from './health.js';
 
 // GDPR art. 15, 17, 20: a copy of a person's data and erasing their history.
+// Only mounted when ENABLE_USER_ADMIN_API=1. Only for the person themselves or an admin (checked in server.js).
 
 const hasIntervals = async (db) => (await db.query(`select to_regclass('presence_intervals') is not null as ok`)).rows[0].ok;
 

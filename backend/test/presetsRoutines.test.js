@@ -51,7 +51,8 @@ async function startApi(env) {
 }
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-// Unsigned HS256 session cookie that the fake Supabase accepts, for user id `who`.
+// The cookie @supabase/ssr reads for SUPABASE_URL http://127.0.0.1:<port>: an unsigned HS256 token the fake accepts
+// who: a user id
 function sessionCookie(who) {
   const claims = typeof who === 'string' ? { sub: who } : who;
   const exp = Math.floor(Date.now() / 1000) + 3600;

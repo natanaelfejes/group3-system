@@ -23,7 +23,9 @@ export function forgetUser(userId) {
 
 export function healthRouter(monitor, config, { adminApi = false, atDesk = null } = {}) {
   const router = Router();
-  // desks.user_id is unique, so desk movement is personal data: admins only, 404 unless ENABLE_USER_ADMIN_API=1.
+  // One row per desk: when it last moved. Not meant as anonymous: a desk belongs to one person (desks.user_id is
+  // unique), so this is personal data: admins only (checked in server.js), and 404 unless ENABLE_USER_ADMIN_API=1.
+  // Movement is shown for every desk, also when the person does not share activity (the desk map needs it).
   router.get('/activity', async (_req, res) => {
     if (!adminApi) return res.status(404).json({ error: 'Not found' });
     if (!pool) return res.status(503).json({ error: 'Database not configured' });

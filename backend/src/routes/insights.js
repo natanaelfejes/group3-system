@@ -5,7 +5,8 @@ import { getHealthWithPrevious, getHeightsSince, getRecentHeights } from '../rep
 import { loadDesk } from '../services/deskData.js';
 import { buildStats, dayStarts, favouriteHeights, HISTORY_DAYS, previousHeight } from '../services/insights.js';
 
-// Own data only (checked in server.js), and 404 unless ENABLE_USER_ADMIN_API=1.
+// Read the health table and the monitor's memory only. Only the person themselves may read them (checked in server.js).
+// Stats are also only served when ENABLE_USER_ADMIN_API=1 (404 otherwise).
 const DAY = 86_400_000;
 
 export function insightsRouter(monitor, { adminApi = false, atDesk = null } = {}) {
