@@ -55,7 +55,7 @@ export type HealthRecord = {
   recorded_at: string
 }
 
-// The answer of GET /api/health/:userId (see docs/health-logic.md). It only knows the desk height and when the
+// The answer of GET /api/health/:userId. It only knows the desk height and when the
 // desk last moved, so "sitting" means "the desk is at sitting height", not that a person is there.
 export type HealthStatus = {
   userId: string

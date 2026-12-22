@@ -1,4 +1,4 @@
-// One "at desk" signal: pure maths plus an in-memory tracker. Intervals are { a, b } in ms. Rules: docs/health-logic.md.
+// One "at desk" signal: pure maths plus an in-memory tracker. Intervals are { a, b } in ms.
 
 const MIN = 60_000;
 const SILENT_MS = 2 * MIN; // no heartbeat for this long = away

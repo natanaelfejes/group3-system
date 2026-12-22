@@ -1,4 +1,4 @@
-// Fake health rows for demo accounts only; a dry run unless --write. Usage: docs/health-logic.md.
+// Fake health rows for demo accounts only; a dry run unless --write. Usage: backend/README.md.
 import { parseArgs } from 'node:util';
 import { UUID } from '../src/repositories/helpers.js';
 import { buildStats, dayStarts, HISTORY_DAYS } from '../src/services/insights.js';

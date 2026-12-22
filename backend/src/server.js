@@ -43,7 +43,7 @@ app.use((req, res, next) => {
     res.status(500).json({error: "Failed internal initialisation"})
   }
 })
-// Health monitor and presence memory (docs/health-logic.md). Created here because the presence route has its own
+// Health monitor and presence memory. Created here because the presence route has its own
 // small body limit and so must be mounted before the app-wide JSON parser below. The loop is started at the end.
 const healthConfig = configFromEnv();
 const monitor = createMonitor(
