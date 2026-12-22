@@ -1,4 +1,4 @@
-// Rules and chosen numbers: docs/health-logic.md. Times are milliseconds since the epoch, the clock is passed in.
+// Daily stats and the standing goal. Times are milliseconds since the epoch, the clock is passed in.
 import { kernelDensityEstimation, median } from 'simple-statistics';
 import { countedMs } from './atDesk.js';
 
@@ -85,7 +85,8 @@ function rhythmProfile(healthRows, fromMs, nowMs, strengthMin = 60, desk = null)
   });
 }
 
-// Baseline and sit limit read the same last 7 tracked days (rules: docs/health-logic.md).
+// Baseline and sit limit read the same last 7 tracked days.
+// The goal goes up slowly towards the 2 to 4 h of standing a day from Buckley et al. 2015 (Br J Sports Med).
 export function recommendation(days) {
   const past = days.slice(0, -1).filter((d) => d.sittingMin + d.standingMin >= MIN_TRACKED_MIN).slice(-7);
   if (!past.length)

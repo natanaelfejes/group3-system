@@ -88,7 +88,7 @@ create table error_fixes (
   primary key (desk_id, error_code, error_time_s)
 );
 
--- When a person was at the desk (docs/health-logic.md)
+-- When a person was at the desk
 create table if not exists presence_intervals (
   id bigint generated always as identity primary key,
   user_id uuid not null references users (user_id) on delete cascade,

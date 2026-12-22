@@ -1,4 +1,4 @@
-// Rules and numbers: docs/health-logic.md. The clock is passed in so tests can fake it.
+// Sit/stand and reminder rules. The clock is passed in so tests can fake it.
 
 import { countedMs } from './atDesk.js';
 
