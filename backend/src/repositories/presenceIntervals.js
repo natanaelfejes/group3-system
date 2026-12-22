@@ -8,7 +8,7 @@ async function orNull(fn) {
     return await fn();
   } catch (err) {
     if (err.code !== '42P01') throw err;
-    if (!warned) console.warn('presence_intervals is missing: run backend/sql/005-presence-intervals.sql. Stats count desk height time only.');
+    if (!warned) console.warn('presence_intervals is missing in the database. Stats count desk height time only.');
     warned = true;
     return null;
   }

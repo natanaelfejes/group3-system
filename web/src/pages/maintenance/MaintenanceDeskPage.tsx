@@ -93,21 +93,16 @@ export function MaintenanceDeskPage() {
                         <p>Likely needs maintenance. {lastErrorText}</p>
                     </div>
                 )}
-                <div className="grid gap-4 md:grid-cols-2 md:mt-3.5" >
-                    <Section title={"Desk info"} className="order-1 md:order-none" >
-                        <div className="flex flex-col" >
-                            {Array.from(deskProps).map(([key, value]) => (
-                                <div key={key} className="flex flex-row justify-between align-middle">
-                                    <p className="text-sm text-neutral-600">{key}</p>
-                                    <p className="text-sm text-neutral-900 tabular-nums">{value}</p>
-                                </div>
-                            ))}
-                        </div>
-                    </Section>
-                    <Section title={"Usage, last 14 days"} className="order-2 md:order-none" >
-                        <p className="text-sm text-neutral-600">Daily usage is not available yet.</p>
-                    </Section>
-                </div>
+                <Section title={"Desk info"} className="md:mt-3.5" >
+                    <div className="flex flex-col" >
+                        {Array.from(deskProps).map(([key, value]) => (
+                            <div key={key} className="flex flex-row justify-between align-middle">
+                                <p className="text-sm text-neutral-600">{key}</p>
+                                <p className="text-sm text-neutral-900 tabular-nums">{value}</p>
+                            </div>
+                        ))}
+                    </div>
+                </Section>
                 <Section title="Error history" className="mt-4 md:col-span-2 md:block md:mt-5.5" >
                     {deskErrors.length === 0 && <p className="text-sm text-neutral-600">No errors.</p>}
                     {deskErrors.length > 0 && <p className="text-sm text-neutral-600">{openErrorCount} open, {deskErrors.length - openErrorCount} fixed.</p>}

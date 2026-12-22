@@ -54,8 +54,8 @@ Due when the current period reaches its limit: the active routine's `sit_minutes
 - **Present:** `active`, or `idle` under 5 min, and not `locked`, and a heartbeat in the last 2 min.
 - **Away:** `locked`, `idle` 5 min or more, or no heartbeat for 2 min or more (laptop closed, tab closed).
 - **A break** is away for `HEALTH_BREAK_MIN` (10) min or more. A short absence pauses the reminder clock; a break resets it, so the reminder is `null` right after one. `atDeskMinutes` in the health response is that clock; `minutesInPosition` stays the desk-height time.
-- **Intervals.** The backend turns heartbeats into closed intervals (`presence_intervals`, `backend/sql/005-presence-intervals.sql`: user, start, end). Gaps under 2 min are merged, so a flickering signal is one interval. Closed intervals are queued in memory and written in one batch every 5 min (`PRESENCE_FLUSH_MS`), never per heartbeat. Each flush also writes the open interval up to now (an upsert on user and start, so the same row grows and then closes), and SIGTERM or SIGINT flushes once more, so a crash loses at most 5 min of the open interval. Reads merge the table with what is still in memory.
-- **Stats.** `dailySummary`, today and week minutes, the goal recommendation, the sit-bout limit and the favourite heights (a height counts only if the person was at the desk within 2 min of it) use the intersection of each sit/stand period with the intervals. The 180-min cap is skipped where the desk signal covers the span. The covered range starts at the user's earliest stored interval ever (not just the one in the window); time before it counts by desk height as before. A user who is not sharing (switched off in Settings, so no live signal) is counted by desk height too, so opting out never zeroes the stats. The reminder is `null` after a backend restart until the person's first heartbeat arrives (for users with stored intervals ended within the break window). Without the table (SQL not run) there is one `console.warn` and everything counts by desk height.
+- **Intervals.** The backend turns heartbeats into closed intervals (`presence_intervals`: user, start, end). Gaps under 2 min are merged, so a flickering signal is one interval. Closed intervals are queued in memory and written in one batch every 5 min (`PRESENCE_FLUSH_MS`), never per heartbeat. Each flush also writes the open interval up to now (an upsert on user and start, so the same row grows and then closes), and SIGTERM or SIGINT flushes once more, so a crash loses at most 5 min of the open interval. Reads merge the table with what is still in memory.
+- **Stats.** `dailySummary`, today and week minutes, the goal recommendation, the sit-bout limit and the favourite heights (a height counts only if the person was at the desk within 2 min of it) use the intersection of each sit/stand period with the intervals. The 180-min cap is skipped where the desk signal covers the span. The covered range starts at the user's earliest stored interval ever (not just the one in the window); time before it counts by desk height as before. A user who is not sharing (switched off in Settings, so no live signal) is counted by desk height too, so opting out never zeroes the stats. The reminder is `null` after a backend restart until the person's first heartbeat arrives (for users with stored intervals ended within the break window). Without the table (missing in the database) there is one `console.warn` and everything counts by desk height.
 - **Without a signal** (sharing off, or an old client): the route notes dashboard polls; a gap of `HEALTH_BREAK_MIN` or more is a break. The poll only comes from the dashboard page, so staying on another page for 10 min also counts as a break there.
 - **Admin list.** `GET /api/presence` rows also have `desk` (`at_desk`, `away` for under 10 min away, `break` for 10 min or more) and `atDeskMinutes` (today). The admin page shows "At desk", "Away" and "On a break" plus the minutes.
 - **Web defaults (on).** Activity sharing is on by default; the choice is kept per user in this browser, in memory if localStorage is blocked. Lock detection is never asked by itself: the first-run banner (shown once per user, on any page) and Settings have an "Allow lock detection" button. With IdleDetector allowed the browser sends its `userState` and `screenState` (locked means `locked`), plus `idleMs`, how long it was idle already, so away starts 5 min after the last input. A hidden tab is not idle. Without IdleDetector (not Chromium, or not allowed) an open browser counts as at the desk; a closed laptop or browser stops the beats and the server says away after 2 min. The banner and Settings say "HeightHub counts time only while you're at your desk. Your admin sees At desk / On a break / Away." with the off switch ("Count time only at my desk") next to it. Off removes the entry and sends nothing.
@@ -63,8 +63,6 @@ Due when the current period reaches its limit: the active routine's `sit_minutes
 ### Sit limit
 
 The active routine's minutes, else the fixed 45 min. `reminder.source` says which one: `routine` or `default`.
-
-`backend/sql/006-drop-thompson-anomaly-tables.sql` drops `reminder_events` and `desk_usage_daily`; run it in Supabase on deploy.
 
 ## Endpoints
 
@@ -80,7 +78,7 @@ The active routine's minutes, else the fixed 45 min. `reminder.source` says whic
 
 - `today` counts minutes at sitting and standing height from the first row recorded today. With no row today it counts from when the backend first saw the desk, if that was today, otherwise 0. A desk left low overnight therefore does not show hours at 09:00. "Today" starts at midnight in the backend's time zone (docker-compose sets `TZ` to `Europe/Copenhagen` unless `TZ` is set in `.env`; the day boundaries of the stats use it too).
 - `reminder` is `null` when nothing is due. `lastMovedAt` is `null` until the desk has moved since the backend started.
-- `deskId` and `standHeightMm` are for "Stand now": `PUT /api/desks/:deskId/position` with `{"position_mm": standHeightMm}`. The height is the active routine's standing preset (cm times 10, clamped to 680-1320 mm), else 1100 mm.
+- `deskId` and `standHeightMm` are for "Stand now": `PUT /api/desks/:deskId/position` with `{"position_mm": standHeightMm}`. The height is the active routine's standing preset (in mm, clamped to 680-1320 mm), else 1100 mm.
 
 `GET /api/health/activity` returns one row per desk with a MAC address: `{deskId, manufacturer, lastMovedMinutesAgo}` (no height, no name, no reminder). Because a desk MAC identifies one person, this is a list of personal data for every worker, including people who never opted in to anything. It is only served when `ENABLE_USER_ADMIN_API=1` (the switch of the users admin routes, off by default) and answers 404 otherwise, and then only to admins (401 without a login, 403 for other roles). The admin page shows "moved N min ago" up to 10 min, "idle N min" after that, "no data" when null.
 
@@ -101,7 +99,7 @@ Answers one question for an admin: did this person use HeightHub recently? Peopl
 
 ## Insights
 
-Migration, run by hand in Supabase **before deploying** the code: `backend/sql/001-health-height.sql` (adds `health.height_mm` if missing, 600-1400 or null; safe to run twice). The monitor writes the settled desk height on every row it inserts; old rows have null.
+`health.height_mm` holds the desk height (600-1400 or null). The monitor writes the settled desk height on every row it inserts; old rows have null.
 
 **`GET /api/stats/:userId?days=7|28`** (default 7, other values 400; 400 bad uuid, 503 no database). It is 28 days of personal history: only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise), and only to the person themselves. `GET /api/heights/:userId` is always served, also only to the person themselves. Returns `goalMin`, `recommendation`, `days` (oldest first, today last, local server day: `{day, sittingMin, standingMin, transitions, goalMet}`), `streak` and `rhythm` (P(standing) per hour 08-18 over 28 days, Beta-Binomial, prior mean = overall stand ratio, strength 60 min).
 - A single period counts at most 180 min (`dailySummary`): a desk left alone overnight or over a weekend does not add hours. The open last period of a day therefore counts up to 3 h after the last change.
@@ -117,12 +115,12 @@ Migration, run by hand in Supabase **before deploying** the code: `backend/sql/0
 
 **Demo data:** `DATABASE_URL=... node scripts/seed-demo.js --user <uuid> [--user <uuid>] [--days 28] [--write] [--replace]` is a dry run unless `--write` is given; it then writes fake health rows with heights for the given users only (personas sit-heavy, balanced, stander in turn; they get different goals). It refuses without `--user`, and stops if the user already has rows in the window unless `--replace`, which prints how many rows it will delete per user. Seed only dedicated demo accounts: do not give it the id of a real person, the rows would look like their history.
 
-## Anomalies
+## Stuck desks
 
-`GET /api/maintenance/anomalies` (needs `ENABLE_USER_ADMIN_API=1`, 404 otherwise) lists desks that did not reach their last target (only `stuck` flags, `value` is where it stopped, `median` the target, `z` null): `[{ deskId, name, metric, value, median, z, day, reason }]`. The card "Needs attention" on the maintenance desks page shows it and hides itself when the list is empty or the call fails.
+`GET /api/maintenance/stuck-desks` (needs `ENABLE_USER_ADMIN_API=1`, 404 otherwise) lists desks that did not reach their last target: `[{ mac, name, reason }]`. The card "Needs attention" on the maintenance desks page shows it and hides itself when the list is empty or the call fails.
 
-- **Stuck.** When the backend moves a desk (`PUT /api/desks/:id/position`) it checks once, after |distance| / 32 mm/s + 5 s (+ 1 s), whether the desk is within 2 mm of the target. If not, the desk is flagged `stuck` until its next move. A newer move of the same desk cancels the earlier check, and a later check that finds the desk at its target clears the flag. The flag is in memory and is lost on restart.
-- **Limits.** Desks have no name in the database, so `name` is the simulator's desk name, or `null` when that lookup fails. A desk moved by the Pico directly at the simulator, not through this backend, is not checked for stuck.
+- When the backend moves a desk (`PUT /api/desks/:id/position`) it checks once, after |distance| / 32 mm/s + 6 s, whether the desk is within 2 mm of the target. If not, the desk is flagged until its next move. A newer move of the same desk cancels the earlier check. The flag is in memory and is lost on restart.
+- `name` is the simulator's desk name, or `null` when that lookup fails.
 
 ## GDPR
 
@@ -136,7 +134,7 @@ On by default, with a notice in Settings and on first run, and an off switch rig
 - Only desks with both a `mac_address` and a `user_id` are tracked. One poll per desk per interval, not load-tested.
 - The heartbeat needs the person's own login: a `userId` in the body that is not the logged-in person's is 403, so nobody can forge or erase somebody else's presence.
 - The screen-lock permission (IdleDetector) belongs to the browser profile, not to the person: someone else using the same profile has it too, and it is not tied to the Settings switch of a given account.
-- Run `backend/sql/001-health-height.sql` before deploying the code. Until then the monitor still records positions (without heights, with one warning in the log), and heights and favourite heights stay empty.
+- Without the column `health.height_mm` the monitor still records positions (without heights, with one warning in the log), and heights and favourite heights stay empty.
 - Consent is scoped to the browser until the server flag exists: another browser or a script is not bound by it.
 - Health, heights and stats are for the person themselves only. Admins can't read them either: no page needs it, and it is personal health data.
 - Without IdleDetector an open browser always counts as at the desk, even when nobody is there, until the browser or laptop closes (then 2 min). With it, the browser's own idle detection decides.
@@ -162,7 +160,7 @@ The reminder has a "Not now" button that hides the reminder for 10 min (`SNOOZE_
 
 Only served when `ENABLE_USER_ADMIN_API=1` (404 otherwise), and only to the person themselves or an admin acting for them (401 without a login, 403 for anybody else).
 
-- `GET /api/users/:userId/export` (GDPR art. 15 and 20): a JSON download (`Content-Disposition: attachment`) with `account`, `presets`, `routines`, `positionHistory` and `presenceIntervals` (empty before `005-presence-intervals.sql` is run). Dates are ISO 8601. 400 bad uuid, 404 unknown user.
+- `GET /api/users/:userId/export` (GDPR art. 15 and 20): a JSON download (`Content-Disposition: attachment`) with `account`, `presets`, `routines`, `positionHistory` and `presenceIntervals` (empty if the table is missing). Dates are ISO 8601. 400 bad uuid, 404 unknown user.
 - `DELETE /api/users/:userId/data` (art. 17) with body `{"confirm":"DELETE"}` (400 without it): in one transaction, deletes the user's health rows and presence intervals. Presets, routines, the account and the desk assignment stay (settings, not history). Returns `{"deleted":{"health":n,"presenceIntervals":n}}`.
 - What it does not cover: new health rows start again while the desk stays assigned.
 - Settings page, "Your data": "Download my data" and "Delete my history" (second click within 5 s confirms). The section is hidden when the API answers 404.

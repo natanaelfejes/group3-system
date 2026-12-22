@@ -18,7 +18,7 @@ export type Desk = {
   desk_id: string
   user_id: string | null
   manufacturer: string
-  // in cm
+  // in mm
   last_height: number | null
 }
 
@@ -27,12 +27,12 @@ export type Preset = {
   preset_id: string
   user_id: string
   position_name: string
-  // The height in cm, within PRESET_HEIGHT below.
+  // The height in mm, within PRESET_HEIGHT below. The pages show it in cm.
   value: number
 }
 
-// The lowest and highest height a preset can have: the desk range (680-1320 mm), checked by the backend. The database allows 50-160.
-export const PRESET_HEIGHT = { min: 68, max: 132 }
+// The lowest and highest height a preset can have, in mm: the desk range, checked by the backend and the database.
+export const PRESET_HEIGHT = { min: 680, max: 1320 }
 
 // The routines table.
 export type Routine = {

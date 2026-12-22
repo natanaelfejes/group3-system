@@ -79,7 +79,7 @@ if (adminApi) {
   app.all(['/api/presence', '/api/health/activity'], only('admin'));
   app.all('/api/stats/:userId', ownOr());
   app.all(['/api/users/:userId/export', '/api/users/:userId/data'], ownOr('admin'));
-  app.all(['/api/maintenance/anomalies', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], only('maintenance_worker', 'admin'));
+  app.all(['/api/maintenance/stuck-desks', '/api/desks/:deskId/errors/fixed', '/api/desks/:deskId/power'], only('maintenance_worker', 'admin'));
 }
 
 app.use('/api/presence', presenceRouter({ presence, monitor, config: healthConfig, atDesk, adminApi }));

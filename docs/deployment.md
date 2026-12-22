@@ -53,10 +53,10 @@ The deploy job runs in the GitHub environment `production`, which only `main` ca
 ### CI on every PR
 
 - web: lint and build
-- backend: install and syntax check
+- backend: install, syntax check and `npm test` against a throwaway Postgres
 - stack: checks that the prod compose file parses (it doesn't run it), runs `docker compose up --build --wait` with a throwaway key, then expects 200 on web, 200 on `/api/health` through web, 404 for an unknown desk and a working Pico PUT
 
-`npm test` runs in `web/` and `backend/` as soon as a `test` script exists there. Deploy waits for all three.
+`web/` has no tests yet; `npm test` runs there as soon as a `test` script exists. Deploy waits for all three.
 
 ### Adding a secret (database, login, ...)
 

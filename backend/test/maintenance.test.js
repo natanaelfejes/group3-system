@@ -1,4 +1,4 @@
-// Tests for the desk routes that use the database: "mark errors as fixed", "power off" (sql/004-maintenance.sql)
+// Tests for the desk routes that use the database: "mark errors as fixed", "power off"
 // and the saved positions for the Pico's return button (routes/desks.js). Run with: npm test (in backend/)
 // Needs a throwaway Postgres on localhost (TEST_DATABASE_URL, see the top of users.test.js), skipped without it.
 // The tables live in their own Postgres schema (maint_test). The real server runs as a child process with a fake simulator.
@@ -6,7 +6,6 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
-import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { testDbProblem } from './testDb.js';
@@ -51,8 +50,9 @@ before(async () => {
   await setup.connect();
   await setup.query(`drop schema if exists ${SCHEMA} cascade; create schema ${SCHEMA}`);
   await setup.end();
-  await admin.query('create table desks (desk_id uuid primary key default gen_random_uuid(), manufacturer text not null, mac_address text unique)');
-  await admin.query(readFileSync(new URL('../sql/004-maintenance.sql', import.meta.url), 'utf8'));
+  await admin.query('create table desks (desk_id uuid primary key default gen_random_uuid(), manufacturer text not null, mac_address text unique, powered_off boolean not null default false)');
+  await admin.query(`create table error_fixes (desk_id text not null, error_code integer not null, error_time_s numeric not null,
+    fixed_at timestamptz not null default now(), primary key (desk_id, error_code, error_time_s))`);
   // The login check reads the users table (only the columns it needs, this schema has no other tables)
   await admin.query(`create table users (user_id uuid primary key, name text, email text unique, role text, created_at timestamptz default now());
     insert into users (user_id, name, email, role) values

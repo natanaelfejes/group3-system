@@ -20,6 +20,7 @@ create table desks (
   manufacturer text not null,
   last_height integer null,
   mac_address text null,
+  powered_off boolean not null default false, -- switched off by maintenance
   constraint desks_pkey primary key (desk_id),
   constraint desks_user_id_key unique (user_id),
   constraint desks_mac_address_key unique (mac_address),
@@ -54,7 +55,7 @@ create table presets (
   value integer not null,
   constraint presets_pkey primary key (preset_id),
   constraint presets_user_id_fkey foreign key (user_id) references users (user_id) on delete cascade,
-  constraint presets_value_check check (value >= 50 and value <= 160)
+  constraint presets_value_check check (value >= 680 and value <= 1320)
 );
 
 create table routines (
@@ -78,7 +79,16 @@ create table routines (
 
 create unique index routines_one_active_per_user on routines (user_id) where is_active;
 
--- presence_intervals: backend/sql/005-presence-intervals.sql
+-- Simulator errors a maintenance worker marked as fixed. desk_id is the desk's MAC address.
+create table error_fixes (
+  desk_id text not null,
+  error_code integer not null,
+  error_time_s numeric not null,
+  fixed_at timestamp with time zone not null default now(),
+  primary key (desk_id, error_code, error_time_s)
+);
+
+-- When a person was at the desk (docs/health-logic.md)
 create table if not exists presence_intervals (
   id bigint generated always as identity primary key,
   user_id uuid not null references users (user_id) on delete cascade,

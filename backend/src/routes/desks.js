@@ -11,7 +11,7 @@ import { getSavedPositions, setLastHeight } from '../repositories/desks.js';
 // Routes pass errors to next(err); the error handler in server.js picks the status.
 export const desksRouter = Router();
 
-// Desks that did not reach their last target in time, read by GET /api/maintenance/anomalies.
+// Desks that did not reach their last target in time, read by GET /api/maintenance/stuck-desks.
 export const stuckWatch = createStuckWatch(async (mac) => (await simulator.getDeskState(mac)).position_mm);
 
 // Display reads fall back to "nothing fixed, switched on" so a maintenance problem never hides a desk.

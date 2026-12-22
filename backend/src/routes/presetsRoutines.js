@@ -8,8 +8,7 @@ import * as routines from '../repositories/routines.js';
 
 // The user id comes from the session, never the request: another user's row answers 404 like a missing one.
 
-const MIN_CM = MIN_POSITION_MM / 10; // a preset is a desk height, so the desk's range (68-132 cm), inside the table's 50-160
-const MAX_CM = MAX_POSITION_MM / 10;
+// A preset is a desk height in mm, so it has the desk's own range (MIN_POSITION_MM to MAX_POSITION_MM)
 const MAX_NAME = 100;
 const MAX_MINUTES = 1440;
 // Count then insert: two creates at the same moment can pass the cap by one. A trigger would close that if it ever matters.
@@ -30,7 +29,7 @@ const presetRef = (v, field) => {
 
 const PRESET_FIELDS = {
   position_name: (v) => name(v, 'position_name'),
-  value: (v) => int(v, 'value', MIN_CM, MAX_CM),
+  value: (v) => int(v, 'value', MIN_POSITION_MM, MAX_POSITION_MM),
 };
 const ROUTINE_FIELDS = {
   routine_name: (v) => name(v, 'routine_name'),

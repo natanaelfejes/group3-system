@@ -67,7 +67,7 @@ async function addUser(name = 'Amy', role = 'worker') {
 
 test('without DATABASE_URL the functions say the database is not configured', { skip: !!process.env.DATABASE_URL }, async () => {
   await assert.rejects(users.getAllUsers(), /Database not configured/);
-  await assert.rejects(presets.createPreset({ user_id: MISSING, position_name: 'Sit', value: 70 }), /Database not configured/);
+  await assert.rejects(presets.createPreset({ user_id: MISSING, position_name: 'Sit', value: 700 }), /Database not configured/);
 });
 
 // ===== users =====
@@ -120,16 +120,16 @@ dbTest('desks: create, find by MAC (any case) and by user, update, delete', asyn
 dbTest('presets: create, list per user ordered by height, update, delete', async () => {
   const amy = await addUser('Amy');
   const bob = await addUser('Bob');
-  const stand = await presets.createPreset({ user_id: amy.user_id, position_name: 'Stand', value: 110 }, db);
-  await presets.createPreset({ user_id: amy.user_id, position_name: 'Sit', value: 72 }, db);
-  await presets.createPreset({ user_id: bob.user_id, position_name: 'Sit', value: 75 }, db);
+  const stand = await presets.createPreset({ user_id: amy.user_id, position_name: 'Stand', value: 1100 }, db);
+  await presets.createPreset({ user_id: amy.user_id, position_name: 'Sit', value: 720 }, db);
+  await presets.createPreset({ user_id: bob.user_id, position_name: 'Sit', value: 750 }, db);
 
-  assert.deepEqual((await presets.getPresetsByUser(amy.user_id, db)).map((p) => p.value), [72, 110]);
+  assert.deepEqual((await presets.getPresetsByUser(amy.user_id, db)).map((p) => p.value), [720, 1100]);
   assert.equal((await presets.getAllPresets(db)).length, 3);
 
-  const changed = await presets.updatePreset(stand.preset_id, { value: 115 }, db);
-  assert.deepEqual([changed.value, changed.position_name], [115, 'Stand']);
-  assert.equal((await presets.getPresetById(stand.preset_id, db)).value, 115);
+  const changed = await presets.updatePreset(stand.preset_id, { value: 1150 }, db);
+  assert.deepEqual([changed.value, changed.position_name], [1150, 'Stand']);
+  assert.equal((await presets.getPresetById(stand.preset_id, db)).value, 1150);
   await assert.rejects(presets.updatePreset(stand.preset_id, { user_id: bob.user_id }, db), /unknown column/);
 
   assert.equal(await presets.deletePreset(stand.preset_id, db), true);
@@ -140,8 +140,8 @@ dbTest('presets: create, list per user ordered by height, update, delete', async
 
 async function amyWithPresets() {
   const amy = await addUser('Amy');
-  const sit = await presets.createPreset({ user_id: amy.user_id, position_name: 'Sit', value: 72 }, db);
-  const stand = await presets.createPreset({ user_id: amy.user_id, position_name: 'Stand', value: 110 }, db);
+  const sit = await presets.createPreset({ user_id: amy.user_id, position_name: 'Sit', value: 720 }, db);
+  const stand = await presets.createPreset({ user_id: amy.user_id, position_name: 'Stand', value: 1100 }, db);
   return { amy, sit, stand };
 }
 
