@@ -3,17 +3,17 @@ import { Section } from '../../../components/Section.tsx'
 
 const POLL_MS = 30_000
 
-type Flag = { deskId: string; name: string | null; mac: string; metric: string; reason: string }
+type StuckDesk = { mac: string; name: string | null; reason: string }
 
 // Hidden when there are no stuck desks or the API fails: it is a hint, not a page.
 export function NeedsAttention() {
-  const [flags, setFlags] = useState<Flag[]>([])
+  const [desks, setDesks] = useState<StuckDesk[]>([])
   useEffect(() => {
     const controller = new AbortController()
     const load = () =>
-      fetch('/api/maintenance/anomalies', { signal: controller.signal })
+      fetch('/api/maintenance/stuck-desks', { signal: controller.signal })
         .then((res) => (res.ok ? res.json() : []))
-        .then((data) => Array.isArray(data) && setFlags(data))
+        .then((data) => Array.isArray(data) && setDesks(data))
         .catch(() => {})
     load()
     const timer = setInterval(load, POLL_MS)
@@ -22,28 +22,21 @@ export function NeedsAttention() {
       clearInterval(timer)
     }
   }, [])
-  if (!flags.length) return null
-  // one row per desk, its reasons joined
-  const byDesk = new Map<string, { name: string | null; mac: string; reasons: string[] }>()
-  for (const f of flags) {
-    const row = byDesk.get(f.deskId) ?? { name: f.name, mac: f.mac, reasons: [] }
-    row.reasons.push(f.reason)
-    byDesk.set(f.deskId, row)
-  }
+  if (!desks.length) return null
   return (
     <Section
       title="Needs attention"
       className="mb-4"
-      action={<span className="status status-attention">{byDesk.size} {byDesk.size === 1 ? 'desk' : 'desks'}</span>}
+      action={<span className="status status-attention">{desks.length} {desks.length === 1 ? 'desk' : 'desks'}</span>}
     >
       <ul className="mt-2 divide-y divide-neutral-200 text-sm">
-        {[...byDesk].map(([deskId, d]) => (
-          <li key={deskId} className="flex justify-between gap-4 py-2">
+        {desks.map((d) => (
+          <li key={d.mac} className="flex justify-between gap-4 py-2">
             <span>
               <span className="font-medium">{d.name ?? d.mac}</span>
               {d.name && <span className="ml-2 text-xs text-neutral-500">{d.mac}</span>}
             </span>
-            <span className="text-neutral-600">{d.reasons.join(' · ')}</span>
+            <span className="text-neutral-600">{d.reason}</span>
           </li>
         ))}
       </ul>

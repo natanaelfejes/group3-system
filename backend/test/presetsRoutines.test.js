@@ -75,7 +75,7 @@ before(async () => {
   await db.query(`insert into ${AUTH}.users (id) values ($1), ($2), ($3)`, [USER_A, USER_B, USER_C]);
   await db.query(`insert into users (user_id, name, email, role) values ($1, 'Amy', 'a@x.io', 'worker'), ($2, 'Bob', 'b@x.io', 'worker'),
     ($3, 'Cat', 'c@x.io', 'worker')`, [USER_A, USER_B, USER_C]);
-  await db.query(`insert into presets (user_id, position_name, value) select $1, 'p' || i, 100 from generate_series(1, 49) i`, [USER_C]);
+  await db.query(`insert into presets (user_id, position_name, value) select $1, 'p' || i, 1000 from generate_series(1, 49) i`, [USER_C]);
   await db.query(`insert into routines (user_id, routine_name, sit_minutes, stand_minutes) select $1, 'r' || i, 30, 10 from generate_series(1, 49) i`, [USER_C]);
   // Fake Supabase Auth: GET /auth/v1/user answers with the token's own sub
   supabase = await new Promise((resolve) => {
@@ -110,12 +110,12 @@ dbTest('presets and routines: create, list, update, activate, delete, only for t
   // [who, method, path, body, status, check(json)]. who null = no session. Paths and bodies may use earlier ids.
   const steps = [
     [null, 'GET', '/api/presets', undefined, 401],
-    [A, 'POST', '/api/presets', { position_name: ' Sit ', value: 72 }, 201, (p) => { id.sit = p.preset_id; assert.deepEqual([p.user_id, p.position_name, p.value], [A, 'Sit', 72]); }],
-    [A, 'POST', '/api/presets', { position_name: 'Stand', value: 115 }, 201, (p) => (id.stand = p.preset_id)],
-    [A, 'POST', '/api/presets', { position_name: 'Too high', value: 133 }, 400], // above the desk's 132 cm
-    [A, 'POST', '/api/presets', { position_name: 'Sneaky', value: 100, user_id: B }, 400], // owner never from the body
-    [A, 'PATCH', () => `/api/presets/${id.sit}`, { value: 75 }, 200, (p) => assert.equal(p.value, 75)],
-    [A, 'GET', '/api/presets', undefined, 200, (list) => assert.deepEqual(list.map((p) => [p.position_name, p.value]), [['Sit', 75], ['Stand', 115]])],
+    [A, 'POST', '/api/presets', { position_name: ' Sit ', value: 720 }, 201, (p) => { id.sit = p.preset_id; assert.deepEqual([p.user_id, p.position_name, p.value], [A, 'Sit', 720]); }],
+    [A, 'POST', '/api/presets', { position_name: 'Stand', value: 1150 }, 201, (p) => (id.stand = p.preset_id)],
+    [A, 'POST', '/api/presets', { position_name: 'Too high', value: 1330 }, 400], // above the desk's 1320 mm
+    [A, 'POST', '/api/presets', { position_name: 'Sneaky', value: 1000, user_id: B }, 400], // owner never from the body
+    [A, 'PATCH', () => `/api/presets/${id.sit}`, { value: 750 }, 200, (p) => assert.equal(p.value, 750)],
+    [A, 'GET', '/api/presets', undefined, 200, (list) => assert.deepEqual(list.map((p) => [p.position_name, p.value]), [['Sit', 750], ['Stand', 1150]])],
     [A, 'POST', '/api/routines', () => ({ routine_name: 'Day', sit_minutes: 45, stand_minutes: 15, sitting_preset_id: id.sit, standing_preset_id: id.stand }), 201,
       (r) => { id.day = r.routine_id; assert.equal(r.is_active, false); }],
     [A, 'POST', '/api/routines', { routine_name: 'Focus', sit_minutes: 30, stand_minutes: 10 }, 201, (r) => (id.focus = r.routine_id)],
@@ -128,7 +128,7 @@ dbTest('presets and routines: create, list, update, activate, delete, only for t
     // B sees none of A's rows and can't touch them
     [B, 'GET', '/api/presets', undefined, 200, (list) => assert.deepEqual(list, [])],
     [B, 'GET', '/api/routines', undefined, 200, (list) => assert.deepEqual(list, [])],
-    [B, 'PATCH', () => `/api/presets/${id.sit}`, { value: 100 }, 404],
+    [B, 'PATCH', () => `/api/presets/${id.sit}`, { value: 1000 }, 404],
     [B, 'DELETE', () => `/api/presets/${id.sit}`, undefined, 404],
     [B, 'PATCH', () => `/api/routines/${id.day}`, { sit_minutes: 5 }, 404],
     [B, 'POST', () => `/api/routines/${id.day}/activate`, undefined, 404],
@@ -139,8 +139,8 @@ dbTest('presets and routines: create, list, update, activate, delete, only for t
     [B, 'PATCH', () => `/api/routines/${id.bOwn}`, () => ({ standing_preset_id: id.stand }), 404], // own routine, A's preset
     [A, 'DELETE', `/api/presets/${MISSING}`, undefined, 404],
     // At most 50 presets and 50 routines per user
-    [USER_C, 'POST', '/api/presets', { position_name: 'p50', value: 100 }, 201],
-    [USER_C, 'POST', '/api/presets', { position_name: 'p51', value: 100 }, 409],
+    [USER_C, 'POST', '/api/presets', { position_name: 'p50', value: 1000 }, 201],
+    [USER_C, 'POST', '/api/presets', { position_name: 'p51', value: 1000 }, 409],
     [USER_C, 'POST', '/api/routines', { routine_name: 'r50', sit_minutes: 30, stand_minutes: 10 }, 201],
     [USER_C, 'POST', '/api/routines', { routine_name: 'r51', sit_minutes: 30, stand_minutes: 10 }, 409],
     [A, 'POST', () => `/api/routines/${id.focus}/deactivate`, undefined, 200, (r) => assert.equal(r.is_active, false)],

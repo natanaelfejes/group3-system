@@ -5,15 +5,14 @@ import { PRESET_HEIGHT, type Preset, type Routine } from '../types.ts'
 import { deletePreset, deleteRoutine, getPresets, getRoutines, savePreset, saveRoutine, setRoutineActive } from '../api/presetsRoutines.ts'
 
 // Everyone sees this page, and each user manages their own presets and routines.
-// The input names are the same as the column names in the database, so the form data is sent as it is.
+// The input names are the same as the column names in the database, so the form data is sent as it is (only the height is converted from cm to mm).
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 
 // The form on the right: a new or an existing preset or routine
 type Editing = { kind: 'preset'; row?: Preset } | { kind: 'routine'; row?: Routine }
 
-// An edit sends only the fields that changed, so an older preset outside today's height range can still be renamed
-// (the height input's min also allows that preset's own height)
+// An edit sends only the fields that changed
 function changedOnly<T extends object>(body: T, row?: object): Partial<T> {
   if (!row) return body
   const old = row as Record<string, unknown>
@@ -82,7 +81,7 @@ export function PresetsRoutinesPage() {
             ) : (
               <ul className="mt-3 divide-y divide-neutral-200">
                 {presets.map((p) => (
-                  <Row key={p.preset_id} title={p.position_name} detail={`${p.value} cm`}>
+                  <Row key={p.preset_id} title={p.position_name} detail={`${p.value / 10} cm`}>
                     <button type="button" className="btn" disabled={busy} onClick={() => setEditing({ kind: 'preset', row: p })}>Edit</button>
                     <button type="button" className="btn" disabled={busy} onClick={() => change(() => deletePreset(p.preset_id))}>Delete</button>
                   </Row>
@@ -171,7 +170,7 @@ const fieldsOf = (event: FormEvent<HTMLFormElement>) => {
 function PresetForm({ row, busy, onSave }: { row?: Preset; busy: boolean; onSave: (body: { position_name: string; value: number }) => void }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     const field = fieldsOf(event)
-    onSave({ position_name: field('position_name'), value: Number(field('value')) })
+    onSave({ position_name: field('position_name'), value: Math.round(Number(field('value')) * 10) }) // typed in cm, saved in mm
   }
   return (
     <Section title={row ? 'Edit preset' : 'New preset'}>
@@ -188,11 +187,12 @@ function PresetForm({ row, busy, onSave }: { row?: Preset; busy: boolean; onSave
             name="value"
             type="number"
             required
-            min={Math.min(PRESET_HEIGHT.min, row?.value ?? PRESET_HEIGHT.min)}
-            max={PRESET_HEIGHT.max}
-            defaultValue={row?.value}
+            min={PRESET_HEIGHT.min / 10}
+            max={PRESET_HEIGHT.max / 10}
+            step={0.1}
+            defaultValue={row && row.value / 10}
             className="input"
-            placeholder={`${PRESET_HEIGHT.min}-${PRESET_HEIGHT.max}`}
+            placeholder={`${PRESET_HEIGHT.min / 10}-${PRESET_HEIGHT.max / 10}`}
           />
         </div>
         <FormButtons saveLabel="Save preset" busy={busy} />
@@ -217,11 +217,11 @@ function RoutineForm({ row, presets, busy, onSave }: { row?: Routine; presets: P
       field('is_active') === 'on',
     )
   }
-  const options = presets.map((p) => <option key={p.preset_id} value={p.preset_id}>{p.position_name} ({p.value} cm)</option>)
+  const options = presets.map((p) => <option key={p.preset_id} value={p.preset_id}>{p.position_name} ({p.value / 10} cm)</option>)
   return (
     <Section title={row ? 'Edit routine' : 'New routine'}>
       <form onSubmit={submit} className="grid gap-4">
-        <p className="text-sm text-neutral-600">A routine moves your desk between sitting and standing automatically.</p>
+        <p className="text-sm text-neutral-600">A routine reminds you when it is time to sit or stand. Your desk does not move by itself.</p>
         <div>
           <label htmlFor="routine_name" className="label">Name</label>
           <input id="routine_name" name="routine_name" required maxLength={100} defaultValue={row?.routine_name} className="input" placeholder="e.g. Morning routine" />

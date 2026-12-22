@@ -29,7 +29,7 @@ export function userDataRouter({ monitor, presence, atDesk } = {}) {
         exportedAt: new Date().toISOString(),
         account: { userId: user.user_id, name: user.name, email: user.email, role: user.role, createdAt: user.created_at },
         presets: (await q('select preset_id, position_name, value from presets where user_id = $1 order by position_name')).map((r) => ({
-          presetId: r.preset_id, name: r.position_name, heightCm: r.value,
+          presetId: r.preset_id, name: r.position_name, heightMm: r.value,
         })),
         routines: (await q('select * from routines where user_id = $1 order by created_at')).map((r) => ({
           routineId: r.routine_id, name: r.routine_name, sitMinutes: r.sit_minutes, standMinutes: r.stand_minutes,

@@ -33,7 +33,7 @@ export const setPoweredOff = (deskId, poweredOff, manufacturer, db = pool) =>
     [mac(deskId), poweredOff, manufacturer],
   );
 
-// True for "table or column does not exist": sql/004-maintenance.sql has not been run yet.
+// True for "table or column does not exist": error_fixes or desks.powered_off is missing in the database.
 export const noMaintenanceTable = (err) => err?.code === '42P01' || err?.code === '42703';
 
 export async function readOr(fallback, fn) {

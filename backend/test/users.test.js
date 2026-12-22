@@ -3,7 +3,7 @@
 // in _test (create it first), e.g.
 //   docker run -d --rm --name g3-test-pg -e POSTGRES_PASSWORD=x -e POSTGRES_DB=group3_test -p 127.0.0.1:55432:5432 postgres:16
 //   TEST_DATABASE_URL=postgresql://postgres:x@127.0.0.1:55432/group3_test npm test
-// Without it the database tests are skipped (CI has no Postgres); the gate, "no DATABASE_URL",
+// Without it the database tests are skipped (CI starts its own Postgres); the gate, "no DATABASE_URL",
 // "database down" and guard tests need no Postgres and always run. The database tests DROP and re-create the
 // users/desks/presets/routines/health tables, so testDbProblem() (test/testDb.js) refuses anything that is not
 // localhost with a database called *_test (an SSH tunnel to localhost can lead to production).

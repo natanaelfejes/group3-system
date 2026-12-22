@@ -117,9 +117,9 @@ export function minutesBetween(healthRows, startMs, nowMs, trackedSinceMs = null
   return { sittingMinutes: Math.floor(ms.sitting / 60_000), standingMinutes: Math.floor(ms.standing / 60_000) };
 }
 
-// Presets are in cm, the desk in mm, so convert and clamp; no preset gives 1100 mm.
+// The standing preset's height in mm, clamped to the desk's range; no preset gives 1100 mm.
 export function standTargetMm(standingPreset) {
-  const mm = Math.round(Number(standingPreset?.value) * 10);
+  const mm = Math.round(Number(standingPreset?.value));
   return Number.isFinite(mm) ? Math.min(1320, Math.max(680, mm)) : 1100;
 }
 
